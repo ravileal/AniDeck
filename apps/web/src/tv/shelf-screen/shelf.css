@@ -1,6 +1,6 @@
 /*
- * The 10-foot shelf: the full-width «Continuar assistindo» band, the episode carousel and the poster
- * carousel.
+ * The 10-foot shelf: the full-width «Continuar assistindo» band, the episode carousel and the
+ * library wall (a vertical grid of posters).
  *
  * Loaded by `TvShelfPage.tsx`, after `tv.css` (which `main.tsx` loads first), and every rule is
  * scoped to `.tv-shelf` — the page's own root. That scope is not cosmetic: `/tv/season` renders the
@@ -11,9 +11,11 @@
  * – the band and «Lançando recentemente» are whole on the first screen, and «Biblioteca» starts
  *   below the fold — the page scrolls vertically, never horizontally;
  * – the margin stays `64px`; the poster is 210×315 (2:3), the episode still 16:9 at 320px;
- * – a section is **one line** that scrolls sideways (`overflow-x` on the row, never on the
- *   document), the focused card lands whole between the margins, and the slide is 240 ms
- *   (`ROW_SLIDE_MS`, `shelf-screen/slide.ts`) or instantaneous under reduced motion;
+ * – «Lançando recentemente» is **one line** that scrolls sideways (`overflow-x` on the row, never
+ *   on the document) and only paints its arrows while the line really overflows; «Biblioteca» is a
+ *   grid of several lines inside that same 64px margin. The focused card lands whole between the
+ *   margins, and the slide is 240 ms (`ROW_SLIDE_MS`, `shelf-screen/slide.ts`) or instantaneous
+ *   under reduced motion;
  * – colours come from `theme.css` tokens, plus the mode's own black scrim for text over artwork
  *   (`rgb(0 0 0 / …)`, the same literal `tv.css` already paints under a badge).
  */
@@ -67,6 +69,26 @@
 .tv-shelf .tv-poster-row .tv-tile-slot {
   flex: 0 0 auto;
   width: var(--tv-shelf-poster-w);
+}
+
+/*
+ * «Biblioteca» is a wall, not a carousel: several lines of 210px posters, the page scrolls down and
+ * the ring's ↑/↓ walks the lines. No lateral arrows, no horizontal scroll — the wall is exactly as
+ * wide as its tracks need, and the 64px safe margin is the only thing it has to respect.
+ */
+.tv-shelf .tv-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--tv-shelf-poster-w));
+  gap: 26px var(--tv-shelf-gutter);
+  justify-content: start;
+  min-width: 0;
+  padding: 14px var(--tv-shelf-margin) 12px;
+  overflow: visible;
+}
+
+.tv-shelf .tv-library-grid .tv-tile-slot {
+  flex: none;
+  width: auto;
 }
 
 /* Type for a 210px poster: two 20px lines read at three metres, and nothing goes under 12. */

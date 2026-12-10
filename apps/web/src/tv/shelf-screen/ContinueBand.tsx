@@ -10,8 +10,9 @@ import type { TvHomeCard, TvHomeSection } from './types';
  * show they were watching, not a wall of half-finished ones. ←/→ are the pager (`onCycle`), ↑/↓
  * leave the card (`useShelfMoves`), and OK opens the series, the same destination the poster card of
  * this shelf opens. The two arrows are icon-only and sit on opposite edges of the banner, inside the
- * HUD; a remote never focuses them (`tabIndex -1`), because the card itself is the ring stop. The
- * dots read as Stories: how many entries there are, and which one is on screen.
+ * HUD; a remote never focuses them (`tabIndex -1`), because the card itself is the ring stop. Both
+ * the arrows and the Stories dots exist only while there is more than one entry: a band with a
+ * single show has nothing to page, and a one-dot pager is chrome that lies.
  *
  * The art is `card.wide` — the series' banner when it has one, the poster when it does not. The 2:3
  * `cover` stays the poster tile's art: a banner cropped into 2:3 is the «only the hair» bug.
@@ -115,48 +116,54 @@ export function ContinueBand(props: ContinueBandProps): ReactElement {
                   />
                 </span>
               )}
-              <span
-                className="tv-continue-dots"
-                role="img"
-                aria-label={`Episódio ${String(index + 1)} de ${String(count)}`}
-                data-tv-band-dots
-              >
-                {Array.from({ length: count }, (_, dot) => (
-                  <span
-                    className="tv-continue-dot"
-                    key={dot}
-                    data-tv-band-dot
-                    data-active={flag(dot === index)}
-                  />
-                ))}
-              </span>
+              {count <= 1 ? null : (
+                <span
+                  className="tv-continue-dots"
+                  role="img"
+                  aria-label={`Episódio ${String(index + 1)} de ${String(count)}`}
+                  data-tv-band-dots
+                >
+                  {Array.from({ length: count }, (_, dot) => (
+                    <span
+                      className="tv-continue-dot"
+                      key={dot}
+                      data-tv-band-dot
+                      data-active={flag(dot === index)}
+                    />
+                  ))}
+                </span>
+              )}
             </span>
           </span>
         </div>
-        <button
-          type="button"
-          className="tv-continue-arrow"
-          data-tv-band-step="prev"
-          tabIndex={-1}
-          aria-label="Episódio anterior"
-          onClick={() => {
-            onCycle(-1);
-          }}
-        >
-          <Chevron direction={-1} />
-        </button>
-        <button
-          type="button"
-          className="tv-continue-arrow"
-          data-tv-band-step="next"
-          tabIndex={-1}
-          aria-label="Próximo episódio"
-          onClick={() => {
-            onCycle(1);
-          }}
-        >
-          <Chevron direction={1} />
-        </button>
+        {count <= 1 ? null : (
+          <>
+            <button
+              type="button"
+              className="tv-continue-arrow"
+              data-tv-band-step="prev"
+              tabIndex={-1}
+              aria-label="Episódio anterior"
+              onClick={() => {
+                onCycle(-1);
+              }}
+            >
+              <Chevron direction={-1} />
+            </button>
+            <button
+              type="button"
+              className="tv-continue-arrow"
+              data-tv-band-step="next"
+              tabIndex={-1}
+              aria-label="Próximo episódio"
+              onClick={() => {
+                onCycle(1);
+              }}
+            >
+              <Chevron direction={1} />
+            </button>
+          </>
+        )}
       </div>
     </section>
   );

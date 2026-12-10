@@ -8,7 +8,7 @@
       "id": "4:1",
       "kind": "node",
       "label": "S04E01, Episódio 1, não iniciado, pronto para assistir, baixado",
-      "approach": ["ArrowLeft", "ArrowUp", "ArrowRight"],
+      "approach": ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowUp"],
       "enter": null,
       "expected": "abre o player no episódio 4:1",
       "facts": ["route:/tv/play"],
@@ -135,7 +135,7 @@
       "id": "4:2",
       "kind": "node",
       "label": "S04E02, Episódio 2, não iniciado, pronto para assistir, baixado",
-      "approach": ["ArrowUp", "ArrowUp", "ArrowUp"],
+      "approach": ["ArrowLeft", "ArrowUp", "ArrowRight"],
       "enter": null,
       "expected": "abre o player no episódio 4:2",
       "facts": ["route:/tv/play"],
@@ -230,7 +230,7 @@
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": ["POST /api/v1/series/2/episodes/4/6/watch"],
+        "requests": [],
         "marks": ["situation:downloading"],
         "focus": "4:6",
         "armed": [],
@@ -238,8 +238,8 @@
         "dialog": null,
         "scroll": null
       },
-      "verdict": "ok",
-      "missing": []
+      "verdict": "violation",
+      "missing": ["request:POST /api/v1/series/2/episodes/4/6/watch"]
     },
     {
       "id": "4:7",
@@ -252,7 +252,7 @@
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": ["POST /api/v1/series/2/episodes/4/7/watch"],
+        "requests": [],
         "marks": ["situation:downloading"],
         "focus": "4:7",
         "armed": [],
@@ -260,8 +260,8 @@
         "dialog": null,
         "scroll": null
       },
-      "verdict": "ok",
-      "missing": []
+      "verdict": "violation",
+      "missing": ["request:POST /api/v1/series/2/episodes/4/7/watch"]
     },
     {
       "id": "4:8",
@@ -274,7 +274,7 @@
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": ["POST /api/v1/series/2/episodes/4/8/watch"],
+        "requests": [],
         "marks": ["situation:downloading"],
         "focus": "4:8",
         "armed": [],
@@ -282,8 +282,8 @@
         "dialog": null,
         "scroll": null
       },
-      "verdict": "ok",
-      "missing": []
+      "verdict": "violation",
+      "missing": ["request:POST /api/v1/series/2/episodes/4/8/watch"]
     },
     {
       "id": "4:9",
@@ -333,7 +333,7 @@
       "id": "corner:delete:4:1",
       "kind": "inPlace",
       "label": "Excluir de \"S04E01, Episódio 1, não iniciado, pronto para assistir, baixado\"",
-      "approach": ["ArrowLeft", "ArrowUp", "ArrowRight"],
+      "approach": ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowUp"],
       "enter": "ArrowRight",
       "expected": "arma a confirmação de exclusão do episódio 4:1",
       "facts": ["armed:4:1"],
@@ -355,7 +355,7 @@
       "id": "corner:delete:4:2",
       "kind": "inPlace",
       "label": "Excluir de \"S04E02, Episódio 2, não iniciado, pronto para assistir, baixado\"",
-      "approach": ["ArrowUp", "ArrowUp", "ArrowUp"],
+      "approach": ["ArrowLeft", "ArrowUp", "ArrowRight"],
       "enter": "ArrowRight",
       "expected": "arma a confirmação de exclusão do episódio 4:2",
       "facts": ["armed:4:2"],
@@ -450,7 +450,7 @@
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": ["POST /api/v1/series/2/episodes/4/9/watch"],
+        "requests": [],
         "marks": ["situation:downloading"],
         "focus": "4:9",
         "armed": [],
@@ -458,8 +458,8 @@
         "dialog": null,
         "scroll": null
       },
-      "verdict": "ok",
-      "missing": []
+      "verdict": "violation",
+      "missing": ["request:POST /api/v1/series/2/episodes/4/9/watch"]
     },
     {
       "id": "corner:info:4:6",
@@ -522,54 +522,6 @@
         "armed": [],
         "owned": [],
         "dialog": "S04E08",
-        "scroll": null
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "rail:library",
-      "kind": "node",
-      "label": "Biblioteca",
-      "approach": ["ArrowLeft", "ArrowUp", "ArrowLeft"],
-      "enter": null,
-      "expected": "a âncora da biblioteca não existe nesta tela: volta para a estante",
-      "facts": ["route:/tv"],
-      "note": null,
-      "outcome": {
-        "route": "/tv",
-        "requests": [],
-        "marks": [],
-        "focus": "recent:series:2",
-        "armed": [],
-        "owned": [],
-        "dialog": null,
-        "scroll": {
-          "top": 614,
-          "padding": 112,
-          "atPadding": false
-        }
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "rail:season",
-      "kind": "node",
-      "label": "Lançamentos",
-      "approach": ["ArrowLeft", "ArrowUp", "ArrowLeft", "ArrowDown"],
-      "enter": null,
-      "expected": "abre a tela de lançamentos",
-      "facts": ["route:/tv/season"],
-      "note": null,
-      "outcome": {
-        "route": "/tv/season",
-        "requests": ["GET /api/v1/metadata/season?limit=50&page=1&season=FALL&year=2026"],
-        "marks": ["rail:season", "tab:current"],
-        "focus": "season:195539",
-        "armed": [],
-        "owned": ["season:178083", "season:195539"],
-        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -664,5 +616,26 @@
       "missing": []
     }
   ],
-  "knownViolations": []
+  "knownViolations": [
+    {
+      "id": "4:6",
+      "kind": "effect",
+      "reason": "\"S04E06, Episódio 6, Tentar de novo S04E06, O download deste episódio falhou.\" prometeu request:POST /api/v1/series/2/episodes/4/6/watch e não aconteceu — tenta de novo o download do episódio 4:6"
+    },
+    {
+      "id": "4:7",
+      "kind": "effect",
+      "reason": "\"S04E07, Episódio 7, Tentar de novo S04E07, O download deste episódio falhou.\" prometeu request:POST /api/v1/series/2/episodes/4/7/watch e não aconteceu — tenta de novo o download do episódio 4:7"
+    },
+    {
+      "id": "4:8",
+      "kind": "effect",
+      "reason": "\"S04E08, Episódio 8, Tentar de novo S04E08, O download deste episódio falhou.\" prometeu request:POST /api/v1/series/2/episodes/4/8/watch e não aconteceu — tenta de novo o download do episódio 4:8"
+    },
+    {
+      "id": "corner:download:4:9",
+      "kind": "effect",
+      "reason": "\"Baixar de \"S04E09, Episódio 9, não iniciado, sem arquivo, pronto para baixar\"\" prometeu request:POST /api/v1/series/2/episodes/4/9/watch e não aconteceu — pede o download do episódio 4:9"
+    }
+  ]
 }

@@ -205,6 +205,14 @@
  * «Adicionar» is part of the tile, not a chip under it: a pill on the cover, visible at rest and a
  * stop of its own when the ring steps into it (`data-focused`). The transparent 3 px border is the
  * ring's reserved box, so the pill does not move when it becomes the focused control.
+ *
+ * It rests on the theme`s own surface, not on the accent (run anime-tracker-ui-v3): a row paints
+ * twelve of these at once, and twelve accent blocks turned the one highlight colour of the theme
+ * into the wallpaper. The accent belongs to the verb the viewer is on — hover, or the ring's stop —
+ * which is exactly when the pill lights.
+ *
+ * The 78 % navy is a scrim over artwork, like the other literals in this file (`rgb(11 20 34 / …%)`
+ * above): it is not a surface token, so it stays a literal on purpose.
  */
 [data-tv-season] .tv-season-add {
   position: absolute;
@@ -215,8 +223,8 @@
   padding: 0 18px;
   border: 3px solid transparent;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--bg);
+  background: rgb(11 20 34 / 78%);
+  color: var(--text);
   font: inherit;
   font-size: 16px;
   font-weight: 700;
@@ -225,6 +233,8 @@
   box-shadow: 0 10px 24px -10px rgb(0 0 0 / 62%);
   transition:
     border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
     box-shadow 140ms ease,
     transform 140ms ease;
 }
@@ -235,7 +245,14 @@
   outline: none;
 }
 
+[data-tv-season] .tv-season-add:hover {
+  background: var(--accent);
+  color: var(--bg);
+}
+
 [data-tv-season] .tv-season-add[data-focused='true'] {
+  background: var(--accent);
+  color: var(--bg);
   border-color: rgb(255 255 255);
   box-shadow:
     0 0 0 3px rgb(255 255 255 / 20%),
@@ -248,6 +265,29 @@
   color: var(--muted);
   cursor: default;
   box-shadow: none;
+}
+
+/*
+ * At rest the wall shows the poster, its title and its meta — nothing else (run
+ * anime-tracker-ui-v3). The verb belongs to the tile the viewer is on: it appears when the ring is
+ * inside the tile (`:focus-within`, which is also when `→` can reach it) or the pointer hovers it.
+ * It stays in the DOM either way, so a remote and an assistive device find it exactly as before.
+ */
+[data-tv-season] .tv-season-slot .tv-season-add {
+  opacity: 0;
+  transition:
+    opacity 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+[data-tv-season] .tv-season-slot:hover .tv-season-add,
+[data-tv-season] .tv-season-slot:focus-within .tv-season-add,
+[data-tv-season] .tv-season-add[data-focused='true'] {
+  opacity: 1;
 }
 
 /* --- foot of the lazy list ------------------------------------------------- */

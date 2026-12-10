@@ -10,43 +10,14 @@
   ],
   "nodes": [
     {
-      "id": "rail:library",
-      "label": "Biblioteca",
-      "region": "rail",
-      "box": {
-        "x": 10,
-        "y": 83,
-        "width": 67,
-        "height": 52
-      },
-      "approach": [
-        "ArrowLeft"
-      ]
-    },
-    {
-      "id": "rail:season",
-      "label": "Lançamentos",
-      "region": "rail",
-      "box": {
-        "x": 10,
-        "y": 143,
-        "width": 67,
-        "height": 52
-      },
-      "approach": [
-        "ArrowLeft",
-        "ArrowDown"
-      ]
-    },
-    {
       "id": "recent:series:2",
-      "label": "Tokyo Revengers: Santen Sensou-hen, S04E10, TV · 2026 · 13 eps, hoje",
+      "label": "Tokyo Revengers: Santen Sensou-hen, S04E10, hoje",
       "region": "recent",
       "box": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "approach": []
     },
@@ -55,10 +26,10 @@
       "label": "Ane Naru Mono, OVA · ano desconhecido · episódios desconhecidos",
       "region": "library",
       "box": {
-        "x": 136,
-        "y": 659,
-        "width": 269,
-        "height": 453
+        "x": 64,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown"
@@ -69,10 +40,10 @@
       "label": "BLEACH, TV · 2004 · 366 eps",
       "region": "library",
       "box": {
-        "x": 429,
-        "y": 659,
-        "width": 269,
-        "height": 453
+        "x": 302,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
@@ -84,10 +55,10 @@
       "label": "Cyberpunk: Edgerunners, ONA · 2022 · 10 eps",
       "region": "library",
       "box": {
-        "x": 723,
-        "y": 659,
-        "width": 269,
-        "height": 453
+        "x": 540,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
@@ -100,10 +71,10 @@
       "label": "Cyberpunk: Edgerunners 2, ONA · 2026 · 10 eps",
       "region": "library",
       "box": {
-        "x": 1016,
-        "y": 659,
-        "width": 269,
-        "height": 453
+        "x": 778,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
@@ -117,10 +88,10 @@
       "label": "DEATH NOTE, TV · 2006 · 37 eps",
       "region": "library",
       "box": {
-        "x": 1309,
-        "y": 659,
-        "width": 269,
-        "height": 453
+        "x": 1016,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
@@ -135,10 +106,10 @@
       "label": "Hagane no Renkinjutsushi: FULLMETAL ALCHEMIST, TV · 2009 · 64 eps",
       "region": "library",
       "box": {
-        "x": 1603,
-        "y": 659,
-        "width": 269,
-        "height": 453
+        "x": 1254,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
@@ -154,14 +125,19 @@
       "label": "Inuyasha, TV · 2000 · 167 eps",
       "region": "library",
       "box": {
-        "x": 136,
-        "y": 1136,
-        "width": 269,
-        "height": 453
+        "x": 1492,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
-        "ArrowDown"
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight"
       ]
     },
     {
@@ -169,14 +145,13 @@
       "label": "NANA, TV · 2006 · 47 eps",
       "region": "library",
       "box": {
-        "x": 429,
-        "y": 1136,
-        "width": 269,
-        "height": 453
+        "x": 64,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
-        "ArrowRight",
         "ArrowDown"
       ]
     },
@@ -185,14 +160,13 @@
       "label": "NARUTO×NINKU, TV · ano desconhecido · 4 eps",
       "region": "library",
       "box": {
-        "x": 723,
-        "y": 1136,
-        "width": 269,
-        "height": 453
+        "x": 302,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
-        "ArrowRight",
         "ArrowRight",
         "ArrowDown"
       ]
@@ -202,14 +176,13 @@
       "label": "Sakurasou no Pet na Kanojo, TV · 2012 · 24 eps",
       "region": "library",
       "box": {
-        "x": 1016,
-        "y": 1136,
-        "width": 269,
-        "height": 453
+        "x": 540,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
-        "ArrowRight",
         "ArrowRight",
         "ArrowRight",
         "ArrowDown"
@@ -220,14 +193,13 @@
       "label": "Super no Ura de Yani Suu Futari, TV · 2026 · 12 eps",
       "region": "library",
       "box": {
-        "x": 1309,
-        "y": 1136,
-        "width": 269,
-        "height": 453
+        "x": 778,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
-        "ArrowRight",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight",
@@ -239,14 +211,13 @@
       "label": "Sword Art Online, TV · 2012 · 25 eps",
       "region": "library",
       "box": {
-        "x": 1603,
-        "y": 1136,
-        "width": 269,
-        "height": 453
+        "x": 1016,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
-        "ArrowRight",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight",
@@ -259,14 +230,18 @@
       "label": "Tokyo Revengers: Santen Sensou-hen, TV · 2026 · 13 eps, em exibição",
       "region": "library",
       "box": {
-        "x": 136,
-        "y": 1613,
-        "width": 269,
-        "height": 453
+        "x": 1254,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
-        "ArrowDown",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
         "ArrowDown"
       ]
     },
@@ -275,234 +250,44 @@
       "label": "Yagate Kimi ni Naru, TV · 2018 · 13 eps",
       "region": "library",
       "box": {
-        "x": 429,
-        "y": 1613,
-        "width": 269,
-        "height": 453
+        "x": 1492,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "approach": [
         "ArrowDown",
         "ArrowRight",
-        "ArrowDown",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
         "ArrowDown"
       ]
     }
   ],
   "edges": [
     {
-      "from": "rail:library",
-      "key": "ArrowLeft",
-      "to": null,
-      "inPlace": null,
-      "repeat": "rail:library",
-      "fromBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
-      },
-      "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:library",
-      "key": "ArrowRight",
-      "to": "recent:series:2",
-      "inPlace": null,
-      "repeat": "recent:series:2",
-      "fromBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
-      },
-      "toBox": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
-      },
-      "expected": null,
-      "expectedRegion": "content",
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:library",
-      "key": "ArrowUp",
-      "to": null,
-      "inPlace": null,
-      "repeat": "rail:library",
-      "fromBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
-      },
-      "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:library",
-      "key": "ArrowDown",
-      "to": "rail:season",
-      "inPlace": null,
-      "repeat": "rail:season",
-      "fromBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
-      },
-      "toBox": {
-        "x": 18,
-        "y": 214,
-        "width": 227,
-        "height": 52
-      },
-      "expected": "rail:season",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 18,
-        "y": 214,
-        "width": 227,
-        "height": 52
-      },
-      "remembered": null
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowLeft",
-      "to": null,
-      "inPlace": null,
-      "repeat": "rail:season",
-      "fromBox": {
-        "x": 18,
-        "y": 214,
-        "width": 227,
-        "height": 52
-      },
-      "toBox": {
-        "x": 18,
-        "y": 214,
-        "width": 227,
-        "height": 52
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowRight",
-      "to": "recent:series:2",
-      "inPlace": null,
-      "repeat": "recent:series:2",
-      "fromBox": {
-        "x": 18,
-        "y": 214,
-        "width": 227,
-        "height": 52
-      },
-      "toBox": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
-      },
-      "expected": null,
-      "expectedRegion": "content",
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowUp",
-      "to": "rail:library",
-      "inPlace": null,
-      "repeat": "rail:library",
-      "fromBox": {
-        "x": 18,
-        "y": 214,
-        "width": 227,
-        "height": 52
-      },
-      "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
-      },
-      "expected": "rail:library",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
-      },
-      "remembered": null
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowDown",
-      "to": null,
-      "inPlace": null,
-      "repeat": "rail:season",
-      "fromBox": {
-        "x": 18,
-        "y": 214,
-        "width": 227,
-        "height": 52
-      },
-      "toBox": {
-        "x": 18,
-        "y": 214,
-        "width": 227,
-        "height": 52
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
       "from": "recent:series:2",
       "key": "ArrowLeft",
-      "to": "rail:library",
+      "to": null,
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "recent:series:2",
       "fromBox": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": null,
-      "expectedRegion": "rail",
+      "expectedRegion": null,
       "expectedBox": null,
       "remembered": null
     },
@@ -513,16 +298,16 @@
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "toBox": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": null,
       "expectedRegion": null,
@@ -536,16 +321,16 @@
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "toBox": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": null,
       "expectedRegion": null,
@@ -557,49 +342,49 @@
       "key": "ArrowDown",
       "to": "library:series:15",
       "inPlace": null,
-      "repeat": "library:series:3",
+      "repeat": "library:series:7",
       "fromBox": {
-        "x": 136,
-        "y": 70,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "toBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:15",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": 659,
-        "width": 269,
-        "height": 453
+        "x": 64,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:15",
       "key": "ArrowLeft",
-      "to": "rail:library",
+      "to": null,
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "library:series:15",
       "fromBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
+        "x": 58,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": null,
-      "expectedRegion": "rail",
+      "expectedRegion": null,
       "expectedBox": null,
       "remembered": null
     },
@@ -610,24 +395,24 @@
       "inPlace": null,
       "repeat": "library:series:16",
       "fromBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:5",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 302,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -638,52 +423,52 @@
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 32,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": "recent:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": -34,
-        "width": 269,
-        "height": 512
+        "x": 64,
+        "y": 158,
+        "width": 320,
+        "height": 180
       },
       "remembered": "recent:series:2"
     },
     {
       "from": "library:series:15",
       "key": "ArrowDown",
-      "to": "library:series:3",
+      "to": "library:series:7",
       "inPlace": null,
-      "repeat": "library:series:2",
+      "repeat": "library:series:7",
       "fromBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:3",
+      "expected": "library:series:7",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": 1032,
-        "width": 269,
-        "height": 453
+        "x": 64,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -692,26 +477,26 @@
       "key": "ArrowLeft",
       "to": "library:series:15",
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "library:series:15",
       "fromBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:15",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 64,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -722,24 +507,24 @@
       "inPlace": null,
       "repeat": "library:series:17",
       "fromBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:16",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 540,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -750,52 +535,52 @@
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 32,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": "recent:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": -34,
-        "width": 269,
-        "height": 512
+        "x": 64,
+        "y": 158,
+        "width": 320,
+        "height": 180
       },
       "remembered": "recent:series:2"
     },
     {
       "from": "library:series:5",
       "key": "ArrowDown",
-      "to": "library:series:7",
+      "to": "library:series:14",
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:14",
       "fromBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:7",
+      "expected": "library:series:14",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 429,
-        "y": 1032,
-        "width": 269,
-        "height": 453
+        "x": 302,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -806,24 +591,24 @@
       "inPlace": null,
       "repeat": "library:series:15",
       "fromBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:5",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 302,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -834,24 +619,24 @@
       "inPlace": null,
       "repeat": "library:series:11",
       "fromBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:17",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 778,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -862,52 +647,52 @@
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 32,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": "recent:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": -34,
-        "width": 269,
-        "height": 512
+        "x": 64,
+        "y": 158,
+        "width": 320,
+        "height": 180
       },
       "remembered": "recent:series:2"
     },
     {
       "from": "library:series:16",
       "key": "ArrowDown",
-      "to": "library:series:14",
+      "to": "library:series:8",
       "inPlace": null,
-      "repeat": "library:series:14",
+      "repeat": "library:series:8",
       "fromBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:14",
+      "expected": "library:series:8",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 723,
-        "y": 1032,
-        "width": 269,
-        "height": 453
+        "x": 540,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -918,24 +703,24 @@
       "inPlace": null,
       "repeat": "library:series:5",
       "fromBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:16",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 540,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -946,24 +731,24 @@
       "inPlace": null,
       "repeat": "library:series:6",
       "fromBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:11",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1016,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -974,52 +759,52 @@
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 32,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": "recent:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": -34,
-        "width": 269,
-        "height": 512
+        "x": 64,
+        "y": 158,
+        "width": 320,
+        "height": 180
       },
       "remembered": "recent:series:2"
     },
     {
       "from": "library:series:17",
       "key": "ArrowDown",
-      "to": "library:series:8",
+      "to": "library:series:10",
       "inPlace": null,
-      "repeat": "library:series:8",
+      "repeat": "library:series:10",
       "fromBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:8",
+      "expected": "library:series:10",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1016,
-        "y": 1032,
-        "width": 269,
-        "height": 453
+        "x": 778,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1030,24 +815,24 @@
       "inPlace": null,
       "repeat": "library:series:16",
       "fromBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:17",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 778,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1056,26 +841,26 @@
       "key": "ArrowRight",
       "to": "library:series:6",
       "inPlace": null,
-      "repeat": "library:series:6",
+      "repeat": "library:series:3",
       "fromBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:6",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1254,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1086,52 +871,52 @@
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 32,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": "recent:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": -34,
-        "width": 269,
-        "height": 512
+        "x": 64,
+        "y": 158,
+        "width": 320,
+        "height": 180
       },
       "remembered": "recent:series:2"
     },
     {
       "from": "library:series:11",
       "key": "ArrowDown",
-      "to": "library:series:10",
+      "to": "library:series:9",
       "inPlace": null,
-      "repeat": "library:series:10",
+      "repeat": "library:series:9",
       "fromBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:10",
+      "expected": "library:series:9",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1309,
-        "y": 1032,
-        "width": 269,
-        "height": 453
+        "x": 1016,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1142,48 +927,53 @@
       "inPlace": null,
       "repeat": "library:series:17",
       "fromBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:11",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1016,
+        "y": 426,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:6",
       "key": "ArrowRight",
-      "to": null,
+      "to": "library:series:3",
       "inPlace": null,
-      "repeat": "library:series:6",
+      "repeat": "library:series:3",
       "fromBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
-      "expected": null,
+      "expected": "library:series:3",
       "expectedRegion": null,
-      "expectedBox": null,
+      "expectedBox": {
+        "x": 1492,
+        "y": 426,
+        "width": 210,
+        "height": 375
+      },
       "remembered": null
     },
     {
@@ -1193,188 +983,183 @@
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 32,
-        "width": 269,
-        "height": 512
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
       "expected": "recent:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": -34,
-        "width": 269,
-        "height": 512
+        "x": 64,
+        "y": 158,
+        "width": 320,
+        "height": 180
       },
       "remembered": "recent:series:2"
     },
     {
       "from": "library:series:6",
       "key": "ArrowDown",
-      "to": "library:series:9",
+      "to": "library:series:2",
       "inPlace": null,
-      "repeat": "library:series:9",
+      "repeat": "library:series:2",
       "fromBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:9",
+      "expected": "library:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1603,
-        "y": 1032,
-        "width": 269,
-        "height": 453
+        "x": 1254,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:3",
       "key": "ArrowLeft",
-      "to": "rail:library",
+      "to": "library:series:6",
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "library:series:11",
       "fromBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
+        "x": 1248,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
-      "expected": null,
-      "expectedRegion": "rail",
-      "expectedBox": null,
+      "expected": "library:series:6",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1254,
+        "y": 426,
+        "width": 210,
+        "height": 375
+      },
       "remembered": null
     },
     {
       "from": "library:series:3",
       "key": "ArrowRight",
-      "to": "library:series:7",
+      "to": null,
       "inPlace": null,
-      "repeat": "library:series:14",
+      "repeat": "library:series:3",
       "fromBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:7",
+      "expected": null,
       "expectedRegion": null,
-      "expectedBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
-      },
+      "expectedBox": null,
       "remembered": null
     },
     {
       "from": "library:series:3",
       "key": "ArrowUp",
-      "to": "library:series:15",
+      "to": "recent:series:2",
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 54,
+        "y": 153,
+        "width": 339,
+        "height": 191
       },
-      "expected": "library:series:15",
+      "expected": "recent:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 64,
+        "y": 158,
+        "width": 320,
+        "height": 180
       },
-      "remembered": null
+      "remembered": "recent:series:2"
     },
     {
       "from": "library:series:3",
       "key": "ArrowDown",
-      "to": "library:series:2",
+      "to": "library:series:4",
       "inPlace": null,
-      "repeat": "library:series:2",
+      "repeat": "library:series:4",
       "fromBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 415,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:2",
+      "expected": "library:series:4",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": 1032,
-        "width": 269,
-        "height": 453
+        "x": 1492,
+        "y": 827,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:7",
       "key": "ArrowLeft",
-      "to": "library:series:3",
+      "to": null,
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "library:series:7",
       "fromBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:3",
+      "expected": null,
       "expectedRegion": null,
-      "expectedBox": {
-        "x": 136,
-        "y": 555,
-        "width": 269,
-        "height": 453
-      },
+      "expectedBox": null,
       "remembered": null
     },
     {
@@ -1384,81 +1169,76 @@
       "inPlace": null,
       "repeat": "library:series:8",
       "fromBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:14",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 302,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:7",
       "key": "ArrowUp",
-      "to": "library:series:5",
+      "to": "library:series:15",
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 249,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:5",
+      "expected": "library:series:15",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 429,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 64,
+        "y": 260,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:7",
       "key": "ArrowDown",
-      "to": "library:series:4",
+      "to": null,
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:7",
       "fromBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:4",
+      "expected": null,
       "expectedRegion": null,
-      "expectedBox": {
-        "x": 429,
-        "y": 1032,
-        "width": 269,
-        "height": 453
-      },
+      "expectedBox": null,
       "remembered": null
     },
     {
@@ -1466,26 +1246,26 @@
       "key": "ArrowLeft",
       "to": "library:series:7",
       "inPlace": null,
-      "repeat": "library:series:3",
+      "repeat": "library:series:7",
       "fromBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 58,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:7",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 429,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 64,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1496,52 +1276,52 @@
       "inPlace": null,
       "repeat": "library:series:10",
       "fromBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:8",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 540,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:14",
       "key": "ArrowUp",
-      "to": "library:series:16",
+      "to": "library:series:5",
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 723,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 249,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:16",
+      "expected": "library:series:5",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 723,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 302,
+        "y": 260,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1552,16 +1332,16 @@
       "inPlace": null,
       "repeat": "library:series:14",
       "fromBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": null,
       "expectedRegion": null,
@@ -1575,24 +1355,24 @@
       "inPlace": null,
       "repeat": "library:series:7",
       "fromBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 296,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:14",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 723,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 302,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1603,52 +1383,52 @@
       "inPlace": null,
       "repeat": "library:series:9",
       "fromBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:10",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 778,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:8",
       "key": "ArrowUp",
-      "to": "library:series:17",
+      "to": "library:series:16",
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1016,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 249,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:17",
+      "expected": "library:series:16",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1016,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 540,
+        "y": 260,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1659,16 +1439,16 @@
       "inPlace": null,
       "repeat": "library:series:8",
       "fromBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": null,
       "expectedRegion": null,
@@ -1682,24 +1462,24 @@
       "inPlace": null,
       "repeat": "library:series:14",
       "fromBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 534,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:8",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1016,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 540,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1708,54 +1488,54 @@
       "key": "ArrowRight",
       "to": "library:series:9",
       "inPlace": null,
-      "repeat": "library:series:9",
+      "repeat": "library:series:2",
       "fromBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:9",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1016,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:10",
       "key": "ArrowUp",
-      "to": "library:series:11",
+      "to": "library:series:17",
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1309,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 249,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:11",
+      "expected": "library:series:17",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1309,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 778,
+        "y": 260,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1766,16 +1546,16 @@
       "inPlace": null,
       "repeat": "library:series:10",
       "fromBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": null,
       "expectedRegion": null,
@@ -1789,75 +1569,80 @@
       "inPlace": null,
       "repeat": "library:series:8",
       "fromBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 772,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:10",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1309,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 778,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:9",
       "key": "ArrowRight",
-      "to": null,
+      "to": "library:series:2",
       "inPlace": null,
-      "repeat": "library:series:9",
+      "repeat": "library:series:4",
       "fromBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": null,
+      "expected": "library:series:2",
       "expectedRegion": null,
-      "expectedBox": null,
+      "expectedBox": {
+        "x": 1254,
+        "y": 661,
+        "width": 210,
+        "height": 375
+      },
       "remembered": null
     },
     {
       "from": "library:series:9",
       "key": "ArrowUp",
-      "to": "library:series:6",
+      "to": "library:series:11",
       "inPlace": null,
       "repeat": "recent:series:2",
       "fromBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1603,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 249,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:6",
+      "expected": "library:series:11",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1603,
-        "y": 78,
-        "width": 269,
-        "height": 453
+        "x": 1016,
+        "y": 260,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1868,16 +1653,16 @@
       "inPlace": null,
       "repeat": "library:series:9",
       "fromBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 1603,
-        "y": 555,
-        "width": 269,
-        "height": 453
+        "x": 1010,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": null,
       "expectedRegion": null,
@@ -1887,24 +1672,29 @@
     {
       "from": "library:series:2",
       "key": "ArrowLeft",
-      "to": "rail:library",
+      "to": "library:series:9",
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "library:series:10",
       "fromBox": {
-        "x": 136,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 52
+        "x": 1010,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
-      "expected": null,
-      "expectedRegion": "rail",
-      "expectedBox": null,
+      "expected": "library:series:9",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 661,
+        "width": 210,
+        "height": 375
+      },
       "remembered": null
     },
     {
@@ -1914,52 +1704,52 @@
       "inPlace": null,
       "repeat": "library:series:4",
       "fromBox": {
-        "x": 136,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:4",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1492,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
     {
       "from": "library:series:2",
       "key": "ArrowUp",
-      "to": "library:series:3",
+      "to": "library:series:6",
       "inPlace": null,
-      "repeat": "library:series:15",
+      "repeat": "recent:series:2",
       "fromBox": {
-        "x": 136,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 86,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 249,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:3",
+      "expected": "library:series:6",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": 86,
-        "width": 269,
-        "height": 453
+        "x": 1254,
+        "y": 260,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -1970,16 +1760,16 @@
       "inPlace": null,
       "repeat": "library:series:2",
       "fromBox": {
-        "x": 136,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": null,
       "expectedRegion": null,
@@ -1991,26 +1781,26 @@
       "key": "ArrowLeft",
       "to": "library:series:2",
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "library:series:9",
       "fromBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 136,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1248,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": "library:series:2",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 136,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1254,
+        "y": 661,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -2021,16 +1811,16 @@
       "inPlace": null,
       "repeat": "library:series:4",
       "fromBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": null,
       "expectedRegion": null,
@@ -2040,28 +1830,28 @@
     {
       "from": "library:series:4",
       "key": "ArrowUp",
-      "to": "library:series:7",
+      "to": "library:series:3",
       "inPlace": null,
-      "repeat": "library:series:5",
+      "repeat": "recent:series:2",
       "fromBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 86,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 249,
+        "width": 223,
+        "height": 398
       },
-      "expected": "library:series:7",
+      "expected": "library:series:3",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 429,
-        "y": 86,
-        "width": 269,
-        "height": 453
+        "x": 1492,
+        "y": 260,
+        "width": 210,
+        "height": 375
       },
       "remembered": null
     },
@@ -2072,16 +1862,16 @@
       "inPlace": null,
       "repeat": "library:series:4",
       "fromBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "toBox": {
-        "x": 429,
-        "y": 563,
-        "width": 269,
-        "height": 453
+        "x": 1486,
+        "y": 650,
+        "width": 223,
+        "height": 398
       },
       "expected": null,
       "expectedRegion": null,
@@ -2091,39 +1881,39 @@
   ],
   "terminals": [
     {
-      "from": "rail:library",
+      "from": "recent:series:2",
       "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Biblioteca\" takes the ring"
+      "reason": "no control esquerda of \"Tokyo Revengers: Santen Sensou-hen, S04E10, hoje\" takes the ring"
     },
     {
-      "from": "rail:library",
+      "from": "recent:series:2",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Tokyo Revengers: Santen Sensou-hen, S04E10, hoje\" takes the ring"
+    },
+    {
+      "from": "recent:series:2",
       "key": "ArrowUp",
-      "reason": "no control cima of \"Biblioteca\" takes the ring"
+      "reason": "no control cima of \"Tokyo Revengers: Santen Sensou-hen, S04E10, hoje\" takes the ring"
     },
     {
-      "from": "rail:season",
+      "from": "library:series:15",
       "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Lançamentos\" takes the ring"
+      "reason": "no control esquerda of \"Ane Naru Mono, OVA · ano desconhecido · episódios desconhecidos\" takes the ring"
     },
     {
-      "from": "rail:season",
+      "from": "library:series:3",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Inuyasha, TV · 2000 · 167 eps\" takes the ring"
+    },
+    {
+      "from": "library:series:7",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"NANA, TV · 2006 · 47 eps\" takes the ring"
+    },
+    {
+      "from": "library:series:7",
       "key": "ArrowDown",
-      "reason": "no control baixo of \"Lançamentos\" takes the ring"
-    },
-    {
-      "from": "recent:series:2",
-      "key": "ArrowRight",
-      "reason": "no control direita of \"Tokyo Revengers: Santen Sensou-hen, S04E10, TV · 2026 · 13 eps, hoje\" takes the ring"
-    },
-    {
-      "from": "recent:series:2",
-      "key": "ArrowUp",
-      "reason": "no control cima of \"Tokyo Revengers: Santen Sensou-hen, S04E10, TV · 2026 · 13 eps, hoje\" takes the ring"
-    },
-    {
-      "from": "library:series:6",
-      "key": "ArrowRight",
-      "reason": "no control direita of \"Hagane no Renkinjutsushi: FULLMETAL ALCHEMIST, TV · 2009 · 64 eps\" takes the ring"
+      "reason": "no control baixo of \"NANA, TV · 2006 · 47 eps\" takes the ring"
     },
     {
       "from": "library:series:14",
@@ -2139,11 +1929,6 @@
       "from": "library:series:10",
       "key": "ArrowDown",
       "reason": "no control baixo of \"Super no Ura de Yani Suu Futari, TV · 2026 · 12 eps\" takes the ring"
-    },
-    {
-      "from": "library:series:9",
-      "key": "ArrowRight",
-      "reason": "no control direita of \"Sword Art Online, TV · 2012 · 25 eps\" takes the ring"
     },
     {
       "from": "library:series:9",

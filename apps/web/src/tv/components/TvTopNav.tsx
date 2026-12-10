@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTvStage } from '../tvStage';
+import { claimTvSearchRequest, discardTvSearchRequest, requestTvSearch } from '../tvSearchReturn';
 import { LaunchIcon, LibraryIcon, SearchIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
 import { useTopNavRemote } from './useTopNavRemote';
@@ -116,8 +117,43 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   const openSearch = useCallback((): void => {
     returnToItems.current = false;
+    /*
+     * The answers are painted by the shelf's wall, and only `/tv` renders it (run
+     * anime-tracker-ui-v3). On the season, the series and the preview the field would open with
+     * nowhere to show its answers, so the press goes home first and the bar that mounts there
+     * answers the request.
+     */
+    if (pathname !== '/tv') {
+      requestTvSearch();
+      navigate({ pathname: '/tv', search });
+      return;
+    }
     setFieldOpen(true);
-  }, []);
+  }, [navigate, pathname, search]);
+
+  /**
+   * The request a bar on another route left behind: the field opens, once, when the wall that
+   * paints the answers is the route (run anime-tracker-ui-v3, regression measured by exec-1).
+   *
+   * This used to run on mount only. `/tv` and `/tv/season` render the **same** shell and the same
+   * bar, so a press on «Buscar» in the season changed the route without remounting anything — the
+   * effect never ran and the field never opened. The effect follows `pathname` instead: the hand-over
+   * is the moment the route becomes `/tv`, whatever mounted when.
+   *
+   * A bar mounted on a route with no wall (the series, a preview) **discards** a request it did not
+   * ask for: a pending flag left by an interrupted trip used to reopen the field there, a dead end
+   * with nowhere to paint the answers.
+   */
+  useEffect(() => {
+    if (pathname !== '/tv') {
+      discardTvSearchRequest();
+      setFieldOpen(false);
+      return;
+    }
+    if (!claimTvSearchRequest()) return;
+    returnToItems.current = false;
+    setFieldOpen(true);
+  }, [pathname]);
 
   const closeField = useCallback((): void => {
     returnToItems.current = true;

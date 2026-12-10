@@ -17,7 +17,7 @@
         },
         {
           "action": "→ ↓ ↓ Enter (abre a série)",
-          "route": "/tv/series/3",
+          "route": "/tv/series/7",
           "focus": "back",
           "painted": ["back"],
           "expectRoute": "/tv/series/2",
@@ -27,7 +27,7 @@
         },
         {
           "action": "Backspace (não é a tecla de voltar da TV)",
-          "route": "/tv/series/3",
+          "route": "/tv/series/7",
           "focus": "back",
           "painted": ["back"],
           "expectRoute": "/tv/series/2",
@@ -38,8 +38,8 @@
         {
           "action": "Escape (volta à estante)",
           "route": "/tv",
-          "focus": "library:series:3",
-          "painted": ["library:series:3"],
+          "focus": "library:series:7",
+          "painted": ["library:series:7"],
           "expectRoute": "/tv",
           "expectFocus": "library:series:2",
           "verdict": "violation",

@@ -1,6 +1,7 @@
 import { isInRail } from '../focus/dom';
 import { columnOf, lineOf } from '../useTvFocus';
 import type { TvFocus } from '../useTvFocus';
+import { TV_SEASON_STOP_ROWS } from './seasonStopMap';
 
 /**
  * What one press means to `/tv/season`, as a value (T40 §4, T63 §1, T66 §1).
@@ -16,8 +17,8 @@ export type SeasonKeyAction =
   | { kind: 'swallow' }
   /** `←` inside the add action: the ring goes back to the poster. */
   | { kind: 'leave-add' }
-  /** `←` on the first column of the wall: the rail takes the ring, on this line. */
-  | { kind: 'rail'; line: number }
+  /** `←` on the first column of the wall, or `↑` on the tabs: the navigation takes the ring. */
+  | { kind: 'rail'; line: number; from: 'wall' | 'tabs' }
   /** `→` at the right end of a line: the ring steps into that tile's action. */
   | { kind: 'enter-add'; index: number };
 
@@ -72,12 +73,21 @@ function gridAction(input: SeasonKeyInput): SeasonKeyAction | null {
   const { canAdd, columnsOf, focused, gridRow, hasRail, key, tileCount } = input;
   if (focused === null) return null;
 
+  /*
+   * The bar is the row above the header (run anime-tracker-ui-v3): on the tabs row, `↑` hands the
+   * ring to it — the same seam the shelf uses on the first line of the library, and the only way a
+   * remote reaches «Biblioteca»/«Buscar» from this screen.
+   */
+  if (key === 'ArrowUp' && focused.row === TV_SEASON_STOP_ROWS.tabs && hasRail) {
+    return { kind: 'rail', line: 0, from: 'tabs' };
+  }
+
   // The left edge of the wall is the rail (T66 §1): `←` hands the ring over on the line it left.
   if (key === 'ArrowLeft') {
     if (!hasRail || focused.row !== gridRow) return null;
     const width = columnsOf();
     return columnOf(focused.index, width) === 0
-      ? { kind: 'rail', line: lineOf(focused.index, width) }
+      ? { kind: 'rail', line: lineOf(focused.index, width), from: 'wall' }
       : null;
   }
 

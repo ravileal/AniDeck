@@ -61,6 +61,15 @@ export interface TvHomeCard {
   anilistId: number | null;
   /** The series id, so a section can be read without parsing the card id. */
   seriesId: number | null;
+  /**
+   * The episode the card is about, when it names one («Lançando recentemente» and «Continuar
+   * assistindo»): OK reads `/api/v1/episodes/:id/playback` and opens the player for *this*
+   * episode. `null` on a plain library/results card, whose OK opens the series.
+   */
+  episodeId?: number | null;
+  /** The episode's coordinates, for the player bar's label; `null` when the card has no episode. */
+  season?: number | null;
+  number?: number | null;
 }
 
 /** One stacked group of the home, in the order the page renders. */

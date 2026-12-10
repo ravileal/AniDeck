@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
+import { isInRail } from '../focus/dom';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import { useRowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
@@ -11,10 +12,11 @@ import {
 import { tvFocusMemory, tvSeriesFocus } from '../tvFocusMemory';
 import { tvSeriesStopMap } from '../tvSeriesScreen';
 import type { TvChip } from '../tvSeriesScreen';
+import { useTvStage } from '../tvStage';
 import { useTvFocus } from '../useTvFocus';
 import type { TvFocus, TvFocusApi, TvStopMap } from '../useTvFocus';
 import type { TvSeriesDetail } from '../tvSeriesApi';
-import { CHIP_ROW, EPISODE_ROW, REMOVE_ROW } from '../tvSeriesScreen';
+import { BACK_ROW, CHIP_ROW, EPISODE_ROW, REMOVE_ROW } from '../tvSeriesScreen';
 import { stopIndexOf } from './screenData';
 
 /**
@@ -144,8 +146,33 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
   });
 
   /**
-   * Every press on a row's own control counts as the viewer taking the screen (T83 §3).
+   * The bar above the screen (run anime-tracker-ui-v3): `↑` on the back row hands the ring to the
+   * navigation, the same seam the shelf uses on its first line.
    *
+   * Before this, the bar was **unreachable** from `/tv/series/:id`: the stop map's first row has
+   * nothing above it, so `↑` clamped on the back button and a remote had no way to reach
+   * «Biblioteca»/«Lançamentos»/«Buscar». The press is claimed in the capture phase, like the
+   * season's grammar, so `useTvFocus` never reads it; a press made *inside* the bar is the bar's
+   * (the guard `isInRail` answers for both navigations), and `↑` inside a row's corner is the
+   * corner's, so the hand-over only happens on the screen's own ring.
+   */
+  const stage = useTvStage();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'ArrowUp') return;
+      if (isInRail(event.target)) return;
+      if (subfocusRef.current?.current() !== null) return;
+      if (ring.focused === null || ring.focused.row !== BACK_ROW) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stage.enterRail(0);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [ring.focused, stage, subfocusRef]);
+
+  /**
+   * Every press on a row's own control counts as the viewer taking the screen (T83 §3).
    * The ring follows the screen's "on deck" episode until the first interaction, because the first
    * paint's answer is not the answer of a moment later. A press on a control moves nothing, so it
    * used to leave that flag down — and the season read that follows a removal could carry the ring

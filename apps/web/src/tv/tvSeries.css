@@ -365,19 +365,23 @@
 
 .tv-series-episodes-heading {
   margin: 0;
-  font-size: 26px;
+  font-size: 30px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tv-copy-78);
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 
 .tv-series-legend {
   margin: 0;
   padding: 4px 14px;
   border-radius: 999px;
-  background: var(--tv-black-45);
-  color: var(--tv-copy-cool-86);
+  /*
+   * A caption, not a control (run anime-tracker-ui-v3): the pill rests on the theme's own surface at
+   * enough opacity to stay legible over any backdrop. At 45% black the art showed through and the
+   * light text sat on a light patch — measured on the print over a bright still.
+   */
+  background: var(--tv-coal-84);
+  color: var(--muted);
   font-size: 18px;
   font-weight: 600;
   white-space: nowrap;

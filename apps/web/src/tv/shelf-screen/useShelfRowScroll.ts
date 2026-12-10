@@ -44,6 +44,9 @@ export function useShelfRowScroll(options: ShelfRowScrollOptions): void {
     if (card === undefined) return;
     const row = card.closest<HTMLElement>('[data-tv-grid]');
     if (row === null) return;
+    // A wall is not a carousel: it has no sideways scroll to place a card into (`ShelfRowFrame`
+    // says which layout it painted), and moving `scrollLeft` on it would be a no-op at best.
+    if (row.getAttribute('data-tv-layout') === 'grid') return;
 
     const rect = card.getBoundingClientRect();
     // No layout at all (jsdom, or a section painted a frame ago): nothing to measure, nothing to do.

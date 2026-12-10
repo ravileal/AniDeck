@@ -846,4 +846,46 @@ describe('← on the wall opens the bar (T66 §1)', () => {
     expect(focusedId()).toBe('season:1003');
     expect(document.activeElement).toBe(tiles()[3]);
   });
+
+  /*
+   * Run anime-tracker-ui-v3: a barra é a linha acima do cabeçalho, então `↑` nas abas também
+   * entrega o anel a ela — antes deste teste o `↑` clampava e a barra era inalcançável pelo controle.
+   */
+  it('↑ nas abas também entrega o anel à barra', async () => {
+    stubApi({ pages: { '*': () => ({ entries: cour(7), hasNext: false }) } });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+        <TvShellPage>
+          <TvSeasonPage gridColumns={3} />
+        </TvShellPage>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(tiles()).toHaveLength(7));
+    await waitForRing('season:1000');
+
+    // ANTES: a parede no primeiro poster; a barra pintada, sem o foco.
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+    expect(document.activeElement).toBe(tiles()[0]);
+
+    // DURANTE: ↑ sobe para as abas, a primeira parada da tela.
+    press('ArrowUp');
+    await waitFor(() => expect(focusedId()).toBe('tab:current'));
+    expect(document.activeElement).not.toBe(library);
+
+    // DEPOIS: ↑ nas abas entrega o anel à barra, que abre no primeiro item.
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+    expect(focusedId()).toBe('tab:current');
+
+    // E ↓ devolve à mesma parada da tela.
+    fireEvent.keyDown(library, { key: 'ArrowDown' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector<HTMLElement>('[data-card-id="tab:current"]'),
+      ),
+    );
+    expect(focusedId()).toBe('tab:current');
+  });
 });

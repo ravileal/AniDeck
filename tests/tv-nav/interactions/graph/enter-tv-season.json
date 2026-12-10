@@ -16,10 +16,11 @@
       "outcome": {
         "route": "/tv/season",
         "requests": ["POST /api/v1/series"],
-        "marks": ["rail:season", "tab:current"],
+        "marks": ["tab:current"],
         "focus": "season:191656",
         "armed": [],
         "owned": ["season:178083", "season:191656", "season:195539"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -45,10 +46,11 @@
       "outcome": {
         "route": "/tv/season",
         "requests": ["POST /api/v1/series"],
-        "marks": ["rail:season", "tab:current"],
+        "marks": ["tab:current"],
         "focus": "season:199340",
         "armed": [],
         "owned": ["season:178083", "season:195539", "season:199340"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -66,10 +68,11 @@
       "outcome": {
         "route": "/tv/season",
         "requests": ["POST /api/v1/series"],
-        "marks": ["rail:season", "tab:current"],
+        "marks": ["tab:current"],
         "focus": "season:200929",
         "armed": [],
         "owned": ["season:178083", "season:195539", "season:200929"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -94,56 +97,11 @@
       "outcome": {
         "route": "/tv/season",
         "requests": ["POST /api/v1/series"],
-        "marks": ["rail:season", "tab:current"],
+        "marks": ["tab:current"],
         "focus": "season:213457",
         "armed": [],
         "owned": ["season:178083", "season:195539", "season:213457"],
-        "scroll": null
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "rail:library",
-      "kind": "node",
-      "label": "Biblioteca",
-      "approach": ["ArrowLeft"],
-      "enter": null,
-      "expected": "a âncora da biblioteca não existe nesta tela: volta para a estante",
-      "facts": ["route:/tv"],
-      "note": null,
-      "outcome": {
-        "route": "/tv",
-        "requests": [],
-        "marks": [],
-        "focus": "recent:series:2",
-        "armed": [],
-        "owned": [],
-        "scroll": {
-          "top": 614,
-          "padding": 112,
-          "atPadding": false
-        }
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "rail:season",
-      "kind": "node",
-      "label": "Lançamentos",
-      "approach": ["ArrowLeft", "ArrowDown"],
-      "enter": null,
-      "expected": "abre a tela de lançamentos",
-      "facts": ["route:/tv/season"],
-      "note": null,
-      "outcome": {
-        "route": "/tv/season",
-        "requests": [],
-        "marks": ["rail:season", "tab:current"],
-        "focus": "rail:season",
-        "armed": [],
-        "owned": ["season:178083", "season:195539"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -165,6 +123,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -186,6 +145,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -207,6 +167,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -228,6 +189,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -249,6 +211,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -270,6 +233,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -291,6 +255,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -312,6 +277,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -333,6 +299,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -354,6 +321,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -383,6 +351,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -404,6 +373,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -425,6 +395,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -446,6 +417,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -474,6 +446,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -495,6 +468,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -516,6 +490,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -537,6 +512,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -565,6 +541,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -586,6 +563,7 @@
         "focus": "action:back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -603,10 +581,11 @@
       "outcome": {
         "route": "/tv/season",
         "requests": [],
-        "marks": ["rail:season", "tab:current"],
+        "marks": ["tab:current"],
         "focus": "tab:current",
         "armed": [],
         "owned": ["season:178083", "season:195539"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -628,10 +607,11 @@
       "outcome": {
         "route": "/tv/season",
         "requests": ["GET /api/v1/metadata/season?limit=50&page=1&season=WINTER&year=2027"],
-        "marks": ["rail:season", "tab:next"],
+        "marks": ["tab:next"],
         "focus": "tab:next",
         "armed": [],
         "owned": ["season:178083", "season:195539"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -653,10 +633,11 @@
       "outcome": {
         "route": "/tv/season",
         "requests": ["GET /api/v1/metadata/season?limit=50&page=1&season=SUMMER&year=2026"],
-        "marks": ["past:SUMMER:2026", "rail:season", "tab:past"],
+        "marks": ["past:SUMMER:2026", "tab:past"],
         "focus": "tab:past",
         "armed": [],
         "owned": ["season:178083", "season:195539"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",

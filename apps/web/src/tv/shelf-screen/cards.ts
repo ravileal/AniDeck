@@ -26,6 +26,9 @@ type SeriesCardFields = Pick<
   | 'href'
   | 'anilistId'
   | 'seriesId'
+  | 'episodeId'
+  | 'season'
+  | 'number'
 >;
 
 const baseCard = (series: TvSeriesSummary): SeriesCardFields => ({
@@ -41,6 +44,9 @@ const baseCard = (series: TvSeriesSummary): SeriesCardFields => ({
   href: `/tv/series/${String(series.id)}`,
   anilistId: null,
   seriesId: series.id,
+  episodeId: null,
+  season: null,
+  number: null,
 });
 
 /**
@@ -72,6 +78,9 @@ export function recentCard(series: TvSeriesSummary, hit: RecentHit, now: number)
     progress: null,
     // The 16:9 still of the episode itself: this card is an episode, not a poster of the series.
     still: hit.episode?.thumbUrl ?? null,
+    episodeId: hit.episode?.id ?? null,
+    season: hit.season,
+    number: hit.number,
   };
 }
 
@@ -86,6 +95,9 @@ export function continueCard(series: TvSeriesSummary, episode: TvEpisode): TvHom
     meta: seriesMeta(series),
     badge: progress === null ? null : remainingLabel(progress),
     progress: progress === null ? null : watchedPercent(progress),
+    episodeId: episode.id,
+    season: episode.season,
+    number: episode.number,
   };
 }
 

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StrictMode } from 'react';
 import type { ReactElement } from 'react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   resetTvSplashForTests,
@@ -15,6 +15,9 @@ import {
   TvSplash,
 } from './TvShellPage';
 import { TvShelfPage } from './TvShelfPage';
+import { TvTopNav } from './components/TvTopNav';
+import { TvStageProvider } from './tvStageProvider';
+import { claimTvSearchRequest, requestTvSearch } from './tvSearchReturn';
 
 /**
  * The shell of the TV mode: the opening frame and the **top bar**.
@@ -841,6 +844,25 @@ describe('the search lives in the bar and answers on the wall', () => {
     ]);
   });
 
+  /*
+   * Run anime-tracker-ui-v3: a busca pedida numa rota sem parede (série, lançamentos, preview) chega
+   * aqui como um pedido pendente. A barra que monta em /tv abre o campo uma vez, com o caret dentro.
+   */
+  it('abre o campo por um pedido vindo de outra rota, uma vez só', async () => {
+    stubApi(1, threeAnimes);
+    claimTvSearchRequest(); // zera um pedido de um teste anterior
+    requestTvSearch();
+    renderShell();
+
+    await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
+    expect(document.activeElement).toBe(field());
+    expect(bar().contains(field())).toBe(true);
+
+    // O pedido foi respondido: fechar o campo o mantém fechado (nada reabre sozinho depois).
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+  });
+
   it('asks AniList only after the debounce', async () => {
     const { calls } = stubApi(1, threeAnimes);
     renderShell();
@@ -895,5 +917,99 @@ describe('the search lives in the bar and answers on the wall', () => {
     );
     expect(cards()).toHaveLength(0);
     expect(bar().textContent).not.toContain('Nenhum resultado');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// a busca pedida na barra de uma rota sem parede (run anime-tracker-ui-v3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Os dois defeitos que a revisão read-only da frente A mediu no navegador (manager id 116).
+ *
+ * `/tv` e `/tv/season` montam o MESMO shell e a MESMA barra: trocar de rota não remonta nada. O
+ * pedido de busca era respondido num efeito de montagem, então «Buscar» na temporada levava a `/tv`
+ * com o campo fechado — e o pedido ficava pendente, abrindo o campo sozinho na série (rota sem
+ * parede para pintar respostas). O primeiro teste é o fluxo real; o segundo prova que a série não
+ * herda pedido nenhum.
+ */
+describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
+  const threeAnimes = [
+    {
+      anilistId: 101,
+      malId: null,
+      titleRomaji: 'Bleach',
+      titleEnglish: null,
+      titleNative: null,
+      synonyms: [],
+      format: 'TV',
+      year: 2004,
+      episodesTotal: 366,
+      status: 'FINISHED',
+      coverImage: 'https://img.invalid/bleach.jpg',
+      bannerImage: null,
+      airDates: {},
+      relations: [],
+    },
+    {
+      anilistId: 202,
+      malId: null,
+      titleRomaji: 'Bleach: Sennen Kessen-hen',
+      titleEnglish: null,
+      titleNative: null,
+      synonyms: [],
+      format: 'TV',
+      year: 2022,
+      episodesTotal: 13,
+      status: 'FINISHED',
+      coverImage: 'https://img.invalid/bleach-tybw.jpg',
+      bannerImage: null,
+      airDates: {},
+      relations: [],
+    },
+  ];
+
+  it('abre o campo ao escolher Buscar em /tv/season, sem o shell remontar', async () => {
+    stubApi(1, threeAnimes);
+    render(
+      <MemoryRouter initialEntries={['/tv/season']}>
+        <Routes>
+          <Route path="/tv" element={<TvShellPage />} />
+          <Route
+            path="/tv/season"
+            element={
+              <TvShellPage>
+                <p>temporada</p>
+              </TvShellPage>
+            }
+          />
+        </Routes>
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/tv'));
+    await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
+    expect(bar().contains(field())).toBe(true);
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('uma série aberta não herda pedido pendente nem abre o campo', () => {
+    claimTvSearchRequest(); // zera um pedido de um teste anterior
+    requestTvSearch();
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <TvStageProvider>
+          <TvTopNav onPick={() => undefined} />
+        </TvStageProvider>
+      </MemoryRouter>,
+    );
+
+    // ANTES: a barra de montagem única respondia o pedido e abria um campo sem parede.
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    // E o pedido morreu ali: a próxima parede não abre uma busca que ninguém pediu.
+    expect(claimTvSearchRequest()).toBe(false);
   });
 });

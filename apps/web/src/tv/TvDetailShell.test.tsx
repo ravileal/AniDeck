@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TvDetailShell } from './TvDetailShell';
+import { claimTvSearchRequest } from './tvSearchReturn';
 
 /**
  * The detail shell: a page whose layout cannot move still gets the navigation.
@@ -70,5 +71,24 @@ describe('TvDetailShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Biblioteca' }));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1'));
+  });
+
+  /*
+   * Run anime-tracker-ui-v3: as respostas da busca são pintadas pela parede, que só existe em `/tv`.
+   * Na série, `s` abre um campo sem destino — então a tecla leva a tela para a parede e deixa o
+   * pedido do campo para a barra que monta lá (uma vez; o `claim` é do teste seguinte).
+   */
+  it('`s` numa rota sem parede vai para /tv e deixa o campo pedido, uma vez', async () => {
+    claimTvSearchRequest(); // zera um pedido de um teste anterior
+    renderShell();
+    await screen.findByTestId('screen');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+
+    fireEvent.keyDown(window, { key: 's' });
+
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1'));
+    // O pedido sobreviveu à navegação e a próxima barra (a de /tv) o responde uma vez.
+    expect(claimTvSearchRequest()).toBe(true);
+    expect(claimTvSearchRequest()).toBe(false);
   });
 });

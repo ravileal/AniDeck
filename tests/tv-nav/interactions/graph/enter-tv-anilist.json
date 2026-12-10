@@ -20,6 +20,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -41,6 +42,7 @@
         "focus": "recent:series:2",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -62,52 +64,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
-        "scroll": null
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "rail:library",
-      "kind": "node",
-      "label": "Biblioteca",
-      "approach": ["ArrowLeft"],
-      "enter": null,
-      "expected": "a âncora da biblioteca não existe nesta tela: volta para a estante",
-      "facts": ["route:/tv"],
-      "note": null,
-      "outcome": {
-        "route": "/tv",
-        "requests": [],
-        "marks": [],
-        "focus": "recent:series:2",
-        "armed": [],
-        "owned": [],
-        "scroll": {
-          "top": 614,
-          "padding": 112,
-          "atPadding": false
-        }
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "rail:season",
-      "kind": "node",
-      "label": "Lançamentos",
-      "approach": ["ArrowLeft", "ArrowDown"],
-      "enter": null,
-      "expected": "abre a tela de lançamentos",
-      "facts": ["route:/tv/season"],
-      "note": null,
-      "outcome": {
-        "route": "/tv/season",
-        "requests": ["GET /api/v1/metadata/season?limit=50&page=1&season=FALL&year=2026"],
-        "marks": ["rail:season", "tab:current"],
-        "focus": "season:195539",
-        "armed": [],
-        "owned": ["season:178083", "season:195539"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",

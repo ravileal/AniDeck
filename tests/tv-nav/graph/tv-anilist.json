@@ -8,41 +8,12 @@
   ],
   "nodes": [
     {
-      "id": "rail:library",
-      "label": "Biblioteca",
-      "region": "rail",
-      "box": {
-        "x": 3,
-        "y": 83,
-        "width": 33,
-        "height": 44
-      },
-      "approach": [
-        "ArrowLeft"
-      ]
-    },
-    {
-      "id": "rail:season",
-      "label": "Lançamentos",
-      "region": "rail",
-      "box": {
-        "x": 3,
-        "y": 135,
-        "width": 33,
-        "height": 44
-      },
-      "approach": [
-        "ArrowLeft",
-        "ArrowDown"
-      ]
-    },
-    {
       "id": "action:back",
       "label": "Voltar para a estante: sai desta prévia sem adicionar nada",
       "region": "actions",
       "box": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
@@ -54,7 +25,7 @@
       "region": "actions",
       "box": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
@@ -68,7 +39,7 @@
       "region": "actions",
       "box": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
@@ -80,219 +51,25 @@
   ],
   "edges": [
     {
-      "from": "rail:library",
-      "key": "ArrowLeft",
-      "to": null,
-      "inPlace": null,
-      "repeat": "rail:library",
-      "fromBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
-      },
-      "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:library",
-      "key": "ArrowRight",
-      "to": "action:back",
-      "inPlace": null,
-      "repeat": "action:back",
-      "fromBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
-      },
-      "toBox": {
-        "x": 368,
-        "y": 366,
-        "width": 714,
-        "height": 100
-      },
-      "expected": null,
-      "expectedRegion": "content",
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:library",
-      "key": "ArrowUp",
-      "to": null,
-      "inPlace": null,
-      "repeat": "rail:library",
-      "fromBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
-      },
-      "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:library",
-      "key": "ArrowDown",
-      "to": "rail:season",
-      "inPlace": null,
-      "repeat": "rail:season",
-      "fromBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
-      },
-      "toBox": {
-        "x": 18,
-        "y": 206,
-        "width": 227,
-        "height": 44
-      },
-      "expected": "rail:season",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 18,
-        "y": 206,
-        "width": 227,
-        "height": 44
-      },
-      "remembered": null
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowLeft",
-      "to": null,
-      "inPlace": null,
-      "repeat": "rail:season",
-      "fromBox": {
-        "x": 18,
-        "y": 206,
-        "width": 227,
-        "height": 44
-      },
-      "toBox": {
-        "x": 18,
-        "y": 206,
-        "width": 227,
-        "height": 44
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowRight",
-      "to": "action:back",
-      "inPlace": null,
-      "repeat": "action:back",
-      "fromBox": {
-        "x": 18,
-        "y": 206,
-        "width": 227,
-        "height": 44
-      },
-      "toBox": {
-        "x": 368,
-        "y": 366,
-        "width": 714,
-        "height": 100
-      },
-      "expected": null,
-      "expectedRegion": "content",
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowUp",
-      "to": "rail:library",
-      "inPlace": null,
-      "repeat": "rail:library",
-      "fromBox": {
-        "x": 18,
-        "y": 206,
-        "width": 227,
-        "height": 44
-      },
-      "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
-      },
-      "expected": "rail:library",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
-      },
-      "remembered": null
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowDown",
-      "to": null,
-      "inPlace": null,
-      "repeat": "rail:season",
-      "fromBox": {
-        "x": 18,
-        "y": 206,
-        "width": 227,
-        "height": 44
-      },
-      "toBox": {
-        "x": 18,
-        "y": 206,
-        "width": 227,
-        "height": 44
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
       "from": "action:back",
       "key": "ArrowLeft",
-      "to": "rail:library",
+      "to": null,
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "action:back",
       "fromBox": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
       "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
+        "x": 368,
+        "y": 454,
+        "width": 714,
+        "height": 100
       },
       "expected": null,
-      "expectedRegion": "rail",
+      "expectedRegion": null,
       "expectedBox": null,
       "remembered": null
     },
@@ -304,13 +81,13 @@
       "repeat": "action:back",
       "fromBox": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
@@ -327,13 +104,13 @@
       "repeat": "action:back",
       "fromBox": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
@@ -350,13 +127,13 @@
       "repeat": "action:none",
       "fromBox": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
@@ -364,7 +141,7 @@
       "expectedRegion": null,
       "expectedBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
@@ -373,23 +150,23 @@
     {
       "from": "action:all",
       "key": "ArrowLeft",
-      "to": "rail:library",
+      "to": null,
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "action:all",
       "fromBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
       "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
+        "x": 368,
+        "y": 566,
+        "width": 714,
+        "height": 100
       },
       "expected": null,
-      "expectedRegion": "rail",
+      "expectedRegion": null,
       "expectedBox": null,
       "remembered": null
     },
@@ -401,13 +178,13 @@
       "repeat": "action:all",
       "fromBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
@@ -424,13 +201,13 @@
       "repeat": "action:back",
       "fromBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
@@ -438,7 +215,7 @@
       "expectedRegion": null,
       "expectedBox": {
         "x": 368,
-        "y": 366,
+        "y": 454,
         "width": 714,
         "height": 100
       },
@@ -452,13 +229,13 @@
       "repeat": "action:none",
       "fromBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
@@ -466,7 +243,7 @@
       "expectedRegion": null,
       "expectedBox": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
@@ -475,23 +252,23 @@
     {
       "from": "action:none",
       "key": "ArrowLeft",
-      "to": "rail:library",
+      "to": null,
       "inPlace": null,
-      "repeat": "rail:library",
+      "repeat": "action:none",
       "fromBox": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
       "toBox": {
-        "x": 18,
-        "y": 154,
-        "width": 227,
-        "height": 44
+        "x": 368,
+        "y": 678,
+        "width": 714,
+        "height": 100
       },
       "expected": null,
-      "expectedRegion": "rail",
+      "expectedRegion": null,
       "expectedBox": null,
       "remembered": null
     },
@@ -503,13 +280,13 @@
       "repeat": "action:none",
       "fromBox": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
@@ -526,13 +303,13 @@
       "repeat": "action:back",
       "fromBox": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
@@ -540,7 +317,7 @@
       "expectedRegion": null,
       "expectedBox": {
         "x": 368,
-        "y": 478,
+        "y": 566,
         "width": 714,
         "height": 100
       },
@@ -554,13 +331,13 @@
       "repeat": "action:none",
       "fromBox": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
       "toBox": {
         "x": 368,
-        "y": 590,
+        "y": 678,
         "width": 714,
         "height": 100
       },
@@ -572,24 +349,9 @@
   ],
   "terminals": [
     {
-      "from": "rail:library",
+      "from": "action:back",
       "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Biblioteca\" takes the ring"
-    },
-    {
-      "from": "rail:library",
-      "key": "ArrowUp",
-      "reason": "no control cima of \"Biblioteca\" takes the ring"
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Lançamentos\" takes the ring"
-    },
-    {
-      "from": "rail:season",
-      "key": "ArrowDown",
-      "reason": "no control baixo of \"Lançamentos\" takes the ring"
+      "reason": "no control esquerda of \"Voltar para a estante: sai desta prévia sem adicionar nada\" takes the ring"
     },
     {
       "from": "action:back",
@@ -603,8 +365,18 @@
     },
     {
       "from": "action:all",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Baixar tudo: Baixa também os episódios que já saíram\" takes the ring"
+    },
+    {
+      "from": "action:all",
       "key": "ArrowRight",
       "reason": "no control direita of \"Baixar tudo: Baixa também os episódios que já saíram\" takes the ring"
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Apenas adicionar: Entra na biblioteca sem baixar nada\" takes the ring"
     },
     {
       "from": "action:none",

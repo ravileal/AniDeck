@@ -39,6 +39,14 @@ export function useSeasonRail(input: {
 
   /** The line `←` handed to the rail; the rail's `→` lands back on it (T66 §1). */
   const handedOver = useRef(0);
+  /**
+   * Which row handed the ring over (run anime-tracker-ui-v3): the wall (`←`) or the tabs (`↑`).
+   *
+   * The two land differently on the way back: `←` from the wall puts the ring on that line's first
+   * poster (T66 §1), while `↑` from the tabs never moved the ring at all — the bar's `↓` focuses the
+   * card the ring is on, and this screen must not then pull it down to the wall.
+   */
+  const handedFrom = useRef<'wall' | 'tabs'>('wall');
   const answeredToken = useRef(0);
   const onKeyDown = useCallback(
     (event: KeyboardEvent): void => {
@@ -69,6 +77,7 @@ export function useSeasonRail(input: {
           return;
         case 'rail':
           handedOver.current = action.line;
+          handedFrom.current = action.from;
           stage.enterRail(action.line);
           return;
         case 'enter-add':
@@ -93,6 +102,8 @@ export function useSeasonRail(input: {
     if (stage.gridToken === answeredToken.current) return;
     answeredToken.current = stage.gridToken;
     if (stage.gridToken === 0 || stage.gridIntent !== 'rail') return;
+    // `↑` from the tabs: the ring never left the header, and the bar's `↓` already focused it.
+    if (handedFrom.current === 'tabs') return;
     if (visible.length === 0) return;
 
     const width = columnsForRow(gridRow);

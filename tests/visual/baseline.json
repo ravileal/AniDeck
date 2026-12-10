@@ -178,14 +178,14 @@
   },
   "/tv@1280x800": {
     "grid": {
-      "columns": 3,
+      "columns": 5,
       "gap": 22,
       "width": 1280,
       "box": {
         "x": 0,
         "y": 390,
         "w": 1280,
-        "h": 356
+        "h": 1068
       }
     },
     "boxes": {
@@ -217,7 +217,7 @@
         "x": 0,
         "y": 346,
         "w": 1280,
-        "h": 400
+        "h": 1112
       },
       "shelfTile": {
         "x": 64,
@@ -233,10 +233,9 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×6 (span)",
+      "backgroundColor #000000 ×2 (span)",
       "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×15 (span)",
-      "borderColor #ffffff ×4 (button)"
+      "backgroundColor #ffffff ×15 (span)"
     ]
   },
   "/@1440x900": {
@@ -371,14 +370,14 @@
   },
   "/tv@1440x900": {
     "grid": {
-      "columns": 3,
+      "columns": 5,
       "gap": 28,
       "width": 1440,
       "box": {
         "x": 0,
         "y": 412,
         "w": 1440,
-        "h": 401
+        "h": 1203
       }
     },
     "boxes": {
@@ -410,7 +409,7 @@
         "x": 0,
         "y": 368,
         "w": 1440,
-        "h": 445
+        "h": 1247
       },
       "shelfTile": {
         "x": 64,
@@ -426,10 +425,9 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×6 (span)",
+      "backgroundColor #000000 ×2 (span)",
       "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×15 (span)",
-      "borderColor #ffffff ×4 (button)"
+      "backgroundColor #ffffff ×15 (span)"
     ]
   },
   "/queue@1440x900": {
@@ -977,19 +975,19 @@
       },
       "list": {
         "x": 799,
-        "y": 190,
+        "y": 195,
         "w": 577,
-        "h": 662
+        "h": 657
       },
       "firstRow": {
         "x": 807,
-        "y": -82,
+        "y": -79,
         "w": 561,
         "h": 125
       },
       "resumedRow": {
         "x": 803,
-        "y": 457,
+        "y": 460,
         "w": 568,
         "h": 127
       }
@@ -1001,16 +999,14 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×1 (p)",
       "backgroundColor #090b10 ×13 (span)",
-      "backgroundColor #0a0c10 ×1 (button)",
+      "backgroundColor #0a0c10 ×2 (button)",
       "backgroundColor #ffffff ×46 (li)",
       "borderColor #ffffff ×5 (button)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
-      "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×36 (li)"
+      "color #e8eef6 ×35 (li)"
     ]
   },
   "/anilist/16498@1280x800": {
@@ -1511,19 +1507,19 @@
       },
       "list": {
         "x": 709,
-        "y": 190,
+        "y": 195,
         "w": 507,
-        "h": 562
+        "h": 557
       },
       "firstRow": {
         "x": 717,
-        "y": -132,
+        "y": -129,
         "w": 491,
         "h": 125
       },
       "resumedRow": {
         "x": 714,
-        "y": 407,
+        "y": 410,
         "w": 497,
         "h": 127
       }
@@ -1535,16 +1531,14 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×1 (p)",
       "backgroundColor #090b10 ×13 (span)",
-      "backgroundColor #0a0c10 ×1 (button)",
+      "backgroundColor #0a0c10 ×2 (button)",
       "backgroundColor #ffffff ×46 (li)",
       "borderColor #ffffff ×5 (button)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
-      "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×36 (li)"
+      "color #e8eef6 ×35 (li)"
     ]
   },
   "/anilist/16498@1920x1080": {
@@ -2222,19 +2216,19 @@
       },
       "list": {
         "x": 1068,
-        "y": 190,
+        "y": 195,
         "w": 788,
-        "h": 842
+        "h": 837
       },
       "firstRow": {
         "x": 1076,
-        "y": 8,
+        "y": 11,
         "w": 772,
         "h": 125
       },
       "resumedRow": {
         "x": 1071,
-        "y": 547,
+        "y": 550,
         "w": 782,
         "h": 127
       }
@@ -2246,28 +2240,26 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×1 (p)",
       "backgroundColor #090b10 ×13 (span)",
-      "backgroundColor #0a0c10 ×1 (button)",
+      "backgroundColor #0a0c10 ×2 (button)",
       "backgroundColor #ffffff ×46 (li)",
       "borderColor #ffffff ×5 (button)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
-      "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×36 (li)"
+      "color #e8eef6 ×35 (li)"
     ]
   },
   "/tv@1920x1080": {
     "grid": {
-      "columns": 3,
+      "columns": 7,
       "gap": 28,
       "width": 1920,
       "box": {
         "x": 0,
         "y": 412,
         "w": 1920,
-        "h": 401
+        "h": 802
       }
     },
     "boxes": {
@@ -2299,7 +2291,7 @@
         "x": 0,
         "y": 368,
         "w": 1920,
-        "h": 445
+        "h": 846
       },
       "shelfTile": {
         "x": 64,
@@ -2315,10 +2307,9 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×6 (span)",
+      "backgroundColor #000000 ×2 (span)",
       "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×15 (span)",
-      "borderColor #ffffff ×4 (button)"
+      "backgroundColor #ffffff ×15 (span)"
     ]
   },
   "/anilist/16498@3840x2160": {
@@ -2996,19 +2987,19 @@
       },
       "list": {
         "x": 2143,
-        "y": 255,
+        "y": 257,
         "w": 1633,
         "h": 1793
       },
       "firstRow": {
         "x": 2151,
-        "y": 279,
+        "y": 281,
         "w": 1617,
         "h": 125
       },
       "resumedRow": {
         "x": 2141,
-        "y": 818,
+        "y": 820,
         "w": 1637,
         "h": 127
       }
@@ -3020,21 +3011,19 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×1 (p)",
       "backgroundColor #090b10 ×13 (span)",
-      "backgroundColor #0a0c10 ×1 (button)",
+      "backgroundColor #0a0c10 ×2 (button)",
       "backgroundColor #ffffff ×46 (li)",
       "borderColor #ffffff ×5 (button)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
-      "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×36 (li)"
+      "color #e8eef6 ×35 (li)"
     ]
   },
   "/tv@3840x2160": {
     "grid": {
-      "columns": 3,
+      "columns": 15,
       "gap": 28,
       "width": 3840,
       "box": {
@@ -3089,10 +3078,9 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×6 (span)",
+      "backgroundColor #000000 ×2 (span)",
       "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×15 (span)",
-      "borderColor #ffffff ×4 (button)"
+      "backgroundColor #ffffff ×15 (span)"
     ]
   }
 }

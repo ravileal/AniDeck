@@ -14,6 +14,8 @@ import type {
 } from '../api/types';
 import { REMOVAL_NOTICE_MS } from '../components/undo';
 import { DELETE_ARM_MS, episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
+import { TvTopNav } from './components/TvTopNav';
+import { TvStageProvider } from './tvStageProvider';
 import { upcomingNote } from './episode/copy';
 import {
   episodeOrb,
@@ -6162,4 +6164,94 @@ describe('<TvSeriesPage /> — re-leitura da temporada no fim do download', () =
     expect(reads).toBe(3);
     expect(watches).toBe(1);
   }, 20000);
+});
+
+// ---------------------------------------------------------------------------
+// a barra acima da tela (run anime-tracker-ui-v3)
+// ---------------------------------------------------------------------------
+
+/**
+ * O contrato novo do run: a barra superior é a última linha da tela, não uma decoração.
+ *
+ * Antes disto o mapa de stops da série tinha `up: null` na linha da seta de voltar, e o anel
+ * clampava ali: um controle remoto não tinha caminho nenhum até «Biblioteca»/«Lançamentos»/«Buscar».
+ * O teste monta a barra de verdade ao lado da tela — o mesmo par que o `TvDetailShell` monta — e
+ * mede os três pontos da transição.
+ */
+describe('<TvSeriesPage /> — a barra superior', () => {
+  const renderWithBar = (): void => {
+    const series = detail();
+    stubFetch({
+      [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+    });
+    render(
+      <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+        <TvStageProvider>
+          <TvTopNav onPick={() => undefined} />
+          <Routes>
+            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          </Routes>
+        </TvStageProvider>
+      </MemoryRouter>,
+    );
+  };
+
+  const backButton = (): HTMLElement => {
+    const node = document.querySelector<HTMLElement>('[data-card-id="back"]');
+    if (node === null) throw new Error('a seta de voltar não foi pintada');
+    return node;
+  };
+
+  /** O stop que a tela mantém pintado (`data-focused`), mesmo com o foco do browser na barra. */
+  const ringCardId = (): string | null =>
+    document.querySelector('[data-card-id][data-focused="true"]')?.getAttribute('data-card-id') ??
+    null;
+
+  it('↑ na seta de voltar entrega o anel à barra; ↓ devolve à mesma linha', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+
+    // O caminho até a seta de voltar: topo da temporada, ← para as fichas, ↑ para a seta.
+    await focusChip('situation:downloading');
+    press('ArrowUp');
+    await waitFor(() => expect(focusedCardId()).toBe('back'));
+
+    // ANTES: o anel está na seta de voltar e a barra está pintada, sem o foco.
+    expect(document.activeElement).toBe(backButton());
+    expect(library.getAttribute('data-item-id')).toBe('library');
+    expect(document.activeElement).not.toBe(library);
+
+    // DURANTE: a seta de voltar não é um controle que age — ↑ só entrega o anel.
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+
+    // DEPOIS: a barra tem o foco (primeiro item) e a tela guarda o stop de onde veio.
+    expect(screen.getByRole('button', { name: 'Buscar' })).toBeTruthy();
+    expect(ringCardId()).toBe('back');
+    expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
+      false,
+    );
+
+    // E ↓ devolve o anel à mesma linha da tela, não à temporada. A tecla nasce no item da barra,
+    // que é quem tem o foco do browser (um keydown no window seria do anel, não da barra).
+    fireEvent.keyDown(library, { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(backButton()));
+    expect(ringCardId()).toBe('back');
+  });
+
+  it('↑ não é capturado quando a barra já tem o foco (cada navegação responde pelo seu)', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+    library.focus();
+    fireEvent.keyDown(library, { key: 'ArrowUp' });
+
+    // A barra não tem linha acima: a tecla morre nela, e a tela não rouba o foco de volta.
+    await waitFor(() => expect(document.activeElement).toBe(library));
+    expect(ringCardId()).toBe('4:2');
+  });
 });

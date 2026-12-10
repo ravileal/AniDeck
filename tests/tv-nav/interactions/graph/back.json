@@ -18,8 +18,8 @@
         {
           "action": "→ ↓ ↓ (desce ao cartão da biblioteca)",
           "route": "/tv",
-          "focus": "library:series:3",
-          "painted": ["library:series:3"],
+          "focus": "library:series:7",
+          "painted": ["library:series:7"],
           "expectRoute": "/tv",
           "expectFocus": "library:series:2",
           "verdict": "violation",
@@ -27,7 +27,7 @@
         },
         {
           "action": "Enter (abre a série)",
-          "route": "/tv/series/3",
+          "route": "/tv/series/7",
           "focus": "back",
           "painted": ["back"],
           "expectRoute": "/tv/series/2",
@@ -37,8 +37,8 @@
         },
         {
           "action": "↑ ↑ (sobe ao episódio)",
-          "route": "/tv/series/3",
-          "focus": "back",
+          "route": "/tv/series/7",
+          "focus": "button",
           "painted": ["back"],
           "expectRoute": "/tv/series/2",
           "expectFocus": "4:3",
@@ -48,8 +48,8 @@
         {
           "action": "Enter (abre o player)",
           "route": "/tv",
-          "focus": "library:series:3",
-          "painted": ["library:series:3"],
+          "focus": "library:series:7",
+          "painted": ["library:series:7"],
           "expectRoute": "/tv/play",
           "expectFocus": null,
           "verdict": "violation",
@@ -58,8 +58,8 @@
         {
           "action": "Escape (volta do player)",
           "route": "/tv",
-          "focus": "library:series:3",
-          "painted": ["library:series:3"],
+          "focus": "library:series:7",
+          "painted": ["library:series:7"],
           "expectRoute": "/tv/series/2",
           "expectFocus": "4:3",
           "verdict": "violation",
@@ -68,8 +68,8 @@
         {
           "action": "461 (volta da série, tecla do controle)",
           "route": "/tv",
-          "focus": "library:series:3",
-          "painted": ["library:series:3"],
+          "focus": "library:series:7",
+          "painted": ["library:series:7"],
           "expectRoute": "/tv",
           "expectFocus": "library:series:2",
           "verdict": "violation",

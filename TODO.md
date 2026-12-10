@@ -351,3 +351,124 @@ Plano antes de tocar em código. Um escritor nesta worktree, sem commit/push/mer
 ## S15 — Tema AniDeck na TV (foto do operador)
 
 - [done] S15.1: wordmark AniDeck em gradiente, sublinhado ativo em gradiente, progresso/bolinha ativa e anel de foco do card de episodio em gradiente da marca (tokens --tv-brand-* em theme.css + espelho em design-tokens.json); teste webos splash atualizado para a intencao de f333d3e. Gate e deploy na sequencia.
+
+## Frente 1 — biblioteca da TV (`/tv`, run anime-tracker-ui-v2)
+
+Contrato do manager: margem 64px, poster 2:3 raio 14 sem borda com sombra em repouso,
+foco branco 3px + glow + scale 1.06, irmaos da linha em 0.72, titulo 30px/600 com 28px
+antes, nada abaixo de 12px, so tokens do tema, sem scroll horizontal em 1920x1080,
+semantica preservada (focusedId, teclas, busca na rail, 461, classes de contrato).
+Gate/baseline/commit BLOQUEADOS ate aprovacao do operador.
+
+- [done] T1 shelf-screen: marcar irmaos da linha do card focado com `data-dimmed` (TvHomeTile + ShelfWall + page)
+- [done] T2 tv.css: margem 64, poster raio 14 sem borda com sombra, foco branco 3px + glow + scale 1.06, opacidade 0.72, titulo 30px, respiro 28px, scrim com tokens
+- [done] T3 testes: atualizar pins invalidados (margem 48->64 no TvShellPage, anel branco no TvShelfPage) e pinar o contrato novo
+- [done] T4 testes novos: linha focada acende e as outras nao (antes/durante/depois) + atributo do tile
+- [done] T5 verificacao focada (vitest 128/128 focado, 881/881 em src/tv; tsc e eslint web verdes): vitest TvShelfPage + Tile + Shell + tsc web; registrar numeros
+- [done] T6 reportar ao manager e atualizar status.md (secao executor-1)
+
+### Frente 1b — shelf 10-foot v2 (decisoes 2 e 3 do run)
+
+Estado real da arvore: `shelf-final` aplicado sem commit; `shelf-v2` (carrossel +
+banda) ausente. Implemento a frente a partir dos modulos do `shelf-v2`, adaptada:
+banda full-width com HUD sobre arte (nao painel lateral), recentes em cards de
+episodio 16:9, biblioteca em carrossel com setas. Gate/baseline/commit bloqueados.
+
+- [done] V1 tipos/cards: `wide` (banner), `still` (thumb do episodio), `kind` da secao
+- [done] V2 modulos puros: `pager.ts`, `slide.ts`, `rowScroll.ts`, `columns.ts` + testes unitarios
+- [done] V3 hooks: `useShelfBand`, `useShelfRowScroll`, `useShelfScrollPasses`, `useShelfVerbs`; `useShelfGrids`/`useRailReturn` por linha
+- [done] V4 componentes: `ContinueBand` full-width (arte de fundo, scrim, eyebrow/titulo/episodio/tempo/barra, bolinhas, setas icone), `EpisodeTile`/`EpisodeRow` 16:9, `ShelfSection` carrossel com setas, `SectionNode`, `ShelfWall`
+- [done] V5 TvShelfPage: ordem continue -> recent -> library, banda com pager, verbs/scroll passes, `.tv-shelf`
+- [done] V6 `shelf.css`: geometria da banda e das fileiras (64px, sem scroll horizontal de documento)
+- [done] V7 anel: ← nao entrega mais a barra; ↑ na primeira fileira chama `stage.enterRail` (seam do executor-2)
+- [done] V8 testes focados com antes/durante/depois: banda (pager/anel/bolinhas/setas), episodio 16:9, carrossel, ordem, busca/461, scroll
+- [done] V9 medidas: vitest 127/127 (16 arquivos focados), tsc web exit 0, eslint focado sem erro
+- [done] V10 prints 1920x1080 em `shots/` (shelf-band-1/2/3, shelf-recent-focus, shelf-library-focus, shelf-1280x800) + JSON medido; documento sem overflow horizontal (1920/1280), biblioteca rola 804px
+- [done] V11 reportar contrato ao manager e atualizar `status.md` (secao executor-1)
+
+## Frente 2 — menu superior + telas serie/lancamentos (run anime-tracker-ui-v2)
+
+Contrato do manager: barra SUPERIOR fixa em todas as telas do modo TV, sem rail lateral;
+grupo Biblioteca/Lancamentos/Buscar CENTRALIZADO; item focado em bloco claro arredondado;
+navegacao so por setas; ↓ volta ao card, ↑ (executor-1) entrega o anel a barra; Buscar abre
+o campo na propria barra (tecla s, Escape limpa/fecha). Gate/baseline/commit BLOQUEADOS.
+
+- [done] B1 `components/TvTopNav.tsx` + `components/useTopNavRemote.ts` + `tvNav.css` (barra centralizada, foco bloco claro, campo inline, railToken -> foco no item 0, ↓/Escape -> leaveRail)
+- [done] B2 `TvShellPage.tsx` passa a montar a barra no lugar do slot da rail; export legado mantido
+- [done] B3 `TvDetailShell.tsx` troca dock/portal por barra + area de conteudo; `tvSeries.css` recua o panel 88px; bloco shell de `tv.css` vira coluna
+- [done] B4 testes focados (TvTopNav + TvShellPage + TvDetailShell + handover em TvSeasonPage) com antes/durante/depois medidos
+- [done] B5 eslint limpo + prints 1920x1080 em shots/executor2 (home com foco na barra, busca, serie, lancamentos); tsc web bloqueado por erro do executor-1 em shelf-screen (frente A), sem erro nos arquivos da frente B
+- [done] B6 reportar contrato ao manager e atualizar status.md (secao executor-2)
+- [done] B7 harness de print final `/tmp/opencode/prints-final-v2/` (spec + config proprios, api-stub + art local): 6 prints 1920x1080 e `out/measured.json`; rodado em seco sobre a frente A em voo, numeros NAO valem como tela final
+- [done] B8 teste de integracao do seam `src/tv/TvBarSeam.test.tsx` verde depois de a frente A fechar (↑ -> barra, ↓ -> card, s -> campo, Escape limpa/fecha)
+- [done] B9 capturar os 6 prints finais em /tmp/opencode/prints-final-v2/out com a frente A fechada; measured.json revisado; reportado no canal (sem gate/baseline/commit)
+
+## Frente A — home `/tv` (run anime-tracker-ui-v3, executor-1)
+
+Contrato do manager (id 8): biblioteca volta a grade vertical; OK/clique em episódio de
+«Lançando recentemente» e «Continuar assistindo» toca aquele episódio via playback + `/tv/play`
+(fallback `/tv/series/:id`); carrossel só mostra setas/rola quando transborda; banda com
+pager/bolinhas só com mais de 1 entry; tema preservado. Gate completo/baseline/commit/push
+BLOQUEADOS até o operador aprovar os prints 1920x1080 (Chromium headless, sem TV física).
+
+- [done] A1 modelos: `episodeId`/`season`/`number` no card + builders (recent/continue)
+- [done] A2 `useShelfVerbs`: OK em card de episódio lê `/playback` e abre `/tv/play`; fallback série; guarda de repetição
+- [done] A3 `ShelfSection`/`ShelfRowFrame`/`SectionShell`: biblioteca como grade (sem setas), carrossel com setas só quando transborda
+- [done] A4 `ContinueBand`: setas/bolinhas só com count > 1
+- [done] A5 `shelf.css`: grade da biblioteca (margem 64, gap do tema, sem overflow-x), carrossel intacto
+- [done] A5b `useShelfRowScroll`: passe horizontal não roda em grade (`data-tv-layout="grid"`)
+- [done] A5c `columns.ts`: linha medida por `getBoundingClientRect().top` com tolerância de 24px (o `offsetTop` de todo card é 0 dentro do `.tv-tile-slot` posicionado, e a grade media como 1 linha de 14 — o anel não descia); teste de regressão em `columns.test.ts` (grade 7 por linha + tolerância do scale do foco)
+- [done] A6 testes focados: grid vertical, ativação por episódio (play/fallback), setas condicionais, antes/durante/depois
+- [done] A7 verificação focada: vitest dos arquivos da frente + tsc/eslint focados (números medidos)
+- [done] A8 prints 1920x1080 em `/tmp/opencode/prints-v3-exec1/` (Chromium headless) + reportar ao manager e status.md
+
+## Frente B — lancamentos/serie/busca/barra + harness (run anime-tracker-ui-v3, executor-2)
+
+Contrato do manager (id 9 + 12): auditar e corrigir `/tv/season`, `/tv/series/:id`, busca e a
+barra superior no tema AniDeck; nenhuma lista mostra seta quando cabe na largura util; harness
+novo em `/tmp/opencode/prints-v3/` (Host anime2.ravipc-cachy.local, API stubada, arte local) com
+4 rotas em 1920x1080 (home, lancamentos, serie, busca); captura final so depois de A fechar.
+Gate completo/baseline/commit/push BLOQUEADOS ate o operador aprovar os prints.
+
+- [done] Bv1 auditar as 3 telas + barra no tema (print base `/tmp/opencode/anideck-tv-live3.png`)
+- [done] Bv2 /tv/season: `Adicionar` sai do accent e passa a aparecer só no tile focado/hover
+  (`opacity` 0->1 em `:focus-within`), grade limpa; 20 tiles, 0 setas, sem overflow-x
+- [done] Bv3 /tv/series/:id: `EPISÓDIOS` vira «Episódios» 30/600 sentence case (tema);
+  legenda de ações legível sobre qualquer arte (superfície do tema 78%, texto muted)
+- [done] Bv4 barra alcançável em todas as rotas: `↑` nas abas (season) e na seta de voltar (serie)
+  entregam o anel via `stage.enterRail`; `↓` volta à mesma parada; `s` em rota sem parede navega
+  para `/tv` e abre o campo (`requestTvSearch`/`claimTvSearchRequest`, uma vez)
+- [done] Bv5 setas condicionais: nenhuma lista da frente B pinta seta (0 em season, serie e busca);
+  medido `scrollWidth == clientWidth` em todas
+- [done] Bv6 testes focados 278->293 (19 arquivos): seasonKeys (↑ nas abas, tecla na barra),
+  hand-over da barra na season e na serie, pedido de busca (unidade + entrada/saída da rota)
+- [done] Bv7 harness durável em `prints/exec2/` (`capture.mjs` + `vite.prints.config.ts` + `out/`):
+  vite do worktree com `API_URL=http://anime2.ravipc-cachy.local` e `allowedHosts`, Chromium
+  `/usr/bin/chromium` headless em 1920x1080, Host `anime2.ravipc-cachy.local` mapeado para a
+  máquina local. Dados REAIS do api do anime2 (sem stub); arte dos posters/backdrops vem do
+  anilistcdn; só os stills do player (host inalcançável daqui) são respondidos com a arte AniList
+  da própria série, para o print não sair com imagem quebrada
+- [done] Bv8 verificação: tsc web exit 0, eslint focado exit 0, 293/293 focados verdes (19 arquivos),
+  4 prints 1920x1080 + `out/measured.json`: overflow-x 0 em todas as rotas, barra centrada
+  (`center` 960 = metade de 1920), setas 0 em season/serie/busca e 2 só na banda da home (3
+  entries), menor fonte 13px, 0 imagens quebradas
+- [done] Bv9 captura final entregue em `prints/exec2/out` (home, lançamentos, série, busca) com
+  dados/arte reais do anime2; conjunto final do run passa a ser este (id 104/105). Sem commit/push,
+  gate/baseline parados até o operador aprovar
+
+## Frente A2 — busca no wall da home (run anime-tracker-ui-v3, executor-1)
+
+Contrato do manager (id 70): auditar a busca renderizada no wall sob o tema novo, dentro dos
+arquivos da frente A; se a barra (`components/TvTopNav`) falhar, reportar em vez de editar.
+Gate completo/baseline/commit/push seguem BLOQUEADOS; captura final de 4 prints so com GO.
+
+- [done] A2-1 auditar o fluxo de busca no codigo: `searchSectionOf` monta a secao, `useShelfView`
+  troca prateleiras pelo wall, `ShelfSection` pinta com `layout="grid"`, `back()` limpa e
+  `useShelfFocus` devolve o card que o viewer deixou
+- [done] A2-2 teste do wall da busca em `shelf-screen/searchSectionWall.test.tsx`: grade vertical,
+  zero setas, tile 2:3 por resposta, nota de vazio sob o titulo e nenhum card
+- [done] A2-3 medir no navegador 1920x1080 (`/tmp/opencode/prints-v3-exec1/out/measured-search.json`
+  e `measured-search-empty.json`): 8 resultados em 7 por linha, margem 64 (card focado em x=58 por
+  causa do scale 1.06, caixa de layout em 64), foco pintado (matrix 1.06), 0 setas, sem overflow
+  horizontal; Escape devolve as 3 prateleiras com o foco em `continue:series:4`
+- [done] A2-4 vitest `apps/web` 156 arquivos / 1927 testes verdes, `tsc --noEmit` e eslint focados limpos

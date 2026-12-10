@@ -3,21 +3,32 @@ import { ShelfRowFrame } from './ShelfRowFrame';
 import type { TvHomeSection } from './types';
 
 /**
- * The section chrome both home rows share: the labelled `<section>`, its heading, the search's
- * own status line when it has one, and the carousel frame. Only the tiles inside differ — posters
- * in {@link ShelfSection}, episode stills in {@link EpisodeRow}.
+ * The section chrome both home shelves share: the labelled `<section>`, its heading, the search's
+ * own status line when it has one, and the frame. Only the tiles and the frame's layout differ —
+ * posters in a vertical grid in {@link ShelfSection}, episode stills in a one-line carousel in
+ * {@link EpisodeRow}.
  */
 export interface SectionShellProps {
   section: TvHomeSection;
   className: string;
   rowClassName: string;
+  /** `row` is the sideways carousel; `grid` is the vertical wall (library, search results). */
+  layout?: 'row' | 'grid';
   arrows: boolean;
   registerGrid: (id: string) => (element: HTMLElement | null) => void;
   children: ReactNode;
 }
 
 export function SectionShell(props: SectionShellProps): ReactElement {
-  const { section, className, rowClassName, arrows, registerGrid, children } = props;
+  const {
+    section,
+    className,
+    rowClassName,
+    layout = 'row',
+    arrows,
+    registerGrid,
+    children,
+  } = props;
   return (
     <section
       className={className}
@@ -34,6 +45,7 @@ export function SectionShell(props: SectionShellProps): ReactElement {
       <ShelfRowFrame
         className={rowClassName}
         rowId={section.id}
+        layout={layout}
         registerGrid={registerGrid}
         arrows={arrows}
       >

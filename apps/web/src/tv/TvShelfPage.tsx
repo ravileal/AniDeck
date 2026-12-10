@@ -29,10 +29,10 @@ import { useTvStage } from './tvStage';
 /**
  * `/tv` — the 10-foot home (task T37; F5/S3 built the screen, F6/S1 turned all of it into a wall).
  *
- * Since the 10-foot carousel the screen is a **wide band and two one-line carousels**: «Continuar
- * assistindo» (16:9 art across the page, the HUD printed over it, ←/→ paging its entries) on top,
- * then «Lançando recentemente» as a row of episode cards (16:9 stills) and «Biblioteca» as a row of
- * 2:3 posters, both scrolling sideways.
+ * The screen is a **wide band, one carousel and one wall**: «Continuar assistindo» (16:9 art across
+ * the page, the HUD printed over it, ←/→ paging its entries) on top, then «Lançando recentemente» as
+ * a one-line carousel of episode cards (16:9 stills, arrows only while it overflows) and «Biblioteca»
+ * as a **vertical grid** of 2:3 posters the page scrolls down, line by line.
  *
  * What this screen is *not*: another data source. It reads the calls the desktop already makes —
  * `GET /api/v1/series` for the library and `GET /api/v1/series/:id/episodes` for the two per-episode
@@ -49,8 +49,8 @@ import { useTvStage } from './tvStage';
  * pager and the ring — and every rule that can be stated without React is under `shelf-screen/`:
  *
  * - `rows.ts` / `cards.ts` / `hits.ts` — which series lands on which shelf, and why;
- * - `stops.ts` / `useShelfMoves.ts` — the ring's arithmetic over the band and the two rows;
- * - `scroll.ts` / `rowScroll.ts` — the two measure-then-scroll passes (page and row);
+ * - `stops.ts` / `useShelfMoves.ts` — the ring's arithmetic over the band, the carousel and the wall;
+ * - `scroll.ts` / `rowScroll.ts` — the two measure-then-scroll passes (page and carousel row);
  * - `ContinueBand.tsx` / `EpisodeRow.tsx` / `ShelfSection.tsx` / `TvHomeTile.tsx` — the paint, with
  *   no decisions in it.
  *
