@@ -1,6 +1,6 @@
 {
   "id": "com.ravileal.animetracker",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "vendor": "Ravi Leal",
   "type": "web",
   "main": "index.html",
@@ -8,6 +8,8 @@
   "icon": "icon-0.1.4.png",
   "largeIcon": "largeIcon-0.1.4.png",
   "imageForRecents": "imageForRecents.png",
+  "splashBackground": "splash-background.png",
+  "spinnerOnLaunch": false,
   "resolution": "1920x1080",
   "bgColor": "#0b1422",
   "disableBackHistoryAPI": true,

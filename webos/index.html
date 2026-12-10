@@ -42,6 +42,18 @@
         display: none;
       }
 
+      /* The app's first frame, at the app's own geometry: the system splash, this shell and the
+         app's entrance then read as one continuous opening instead of a spinner, then black. */
+      #splash .brand-first-frame {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        translate: -50% -50%;
+        display: block;
+        width: min(233.4vh, 131.3vw);
+        aspect-ratio: 16 / 9;
+      }
+
       /* The GIF's camera push: 1.000 → 1.106 across the three seconds of the frame. */
       #splash .brand-stage {
         position: absolute;
@@ -291,7 +303,9 @@
     </style>
   </head>
   <body>
-    <div id="splash" aria-hidden="true"></div>
+    <div id="splash" aria-hidden="true">
+      <img class="brand-first-frame" src="splash-lockup.svg" alt="" />
+    </div>
     <div id="status"></div>
     <script src="config.js"></script>
     <script>
