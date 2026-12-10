@@ -5,8 +5,9 @@
 Este arquivo é o contrato legível por agentes para cor, espaçamento e tipografia do front. Ele não
 desenha a tela: ele diz **onde cada decisão mora** e o que um agente pode ou não inventar. A paleta
 executável vive em `apps/web/src/theme.css`, os pares nome/valor são inventariados em
-`apps/web/src/design-system/design-tokens.json`, e a fonte visual versionada é o documento FigCraft
-da Task 5. `DESIGN.md` é o índice; os três artefatos abaixo são a decisão.
+`apps/web/src/design-system/design-tokens.json`, e a fonte visual versionada é o documento
+`docs/design-system/design-system.figcraft`, com print em `docs/design-system/design-system.png`.
+`DESIGN.md` é o índice; os três artefatos abaixo são a decisão.
 
 Nada aqui altera a baseline visual: `tests/visual/baseline.json` continua como referência de
 comportamento, e nenhuma cor ou medida existente foi reescrita nesta task.
@@ -18,7 +19,7 @@ comportamento, e nenhuma cor ou medida existente foi reescrita nesta task.
 | As 6 cores da paleta | `apps/web/src/theme.css` (`:root`) | `--ui-*`, CSS das telas, `design-tokens.json`, este contrato |
 | Primitivas e variantes | `@ravileal/ui@1.6.5` | imports JSX; nunca reimplementar a decisão |
 | Contrato para agentes | `DESIGN.md` | spec, TODO, agentes |
-| Fonte visual | `docs/design-system/design-system.figcraft` (Task 5) e seu PNG | revisão visual e print; dev-only, fora do bundle |
+| Fonte visual | `docs/design-system/design-system.figcraft` e `docs/design-system/design-system.png` | revisão visual e print; dev-only, fora do bundle |
 
 Regra de cascata: uma mudança de cor acontece no dono (`theme.css`) e é propagada no mesmo commit
 ao JSON e a este contrato; `scripts/design-system/check-tokens.mjs` barra deriva documental. Nenhum
@@ -98,15 +99,18 @@ cascateia — nunca um fallback paralelo em CSS de tela.
 ## Verificação
 
 ```bash
-node scripts/design-system/check-tokens.mjs   # TOKENS_OK, exit 0
-node scripts/gate.sh                          # GATE: PASS
+node scripts/design-system/check-tokens.mjs    # TOKENS_OK, exit 0
+node scripts/design-system/check-figcraft.mjs  # FIGCRAFT_OK, PNG >= 1600px, exit 0
+node scripts/gate.sh                           # GATE: PASS
 ```
 
-O checker exige os seis pares exatos no JSON e em `theme.css`, sem token ausente, extra, duplicado
-ou divergente. A baseline visual fica intocada: `VISUAL=1` é opt-in e não é parte desta task.
+O checker de tokens exige os seis pares exatos no JSON e em `theme.css`, sem token ausente, extra,
+duplicado ou divergente. O checker do FigCraft exige documento e print não vazios, lado maior do
+PNG medido por PIL, nenhuma referência aos artefatos em `routes.tsx`/`vite.config.*` e o build via
+`figcraft-cli run`/`--out`. A baseline visual fica intocada: `VISUAL=1` é opt-in e não é parte desta task.
 
 ## Referências
 
 - Proposta de melhoria e evolução: [`docs/design-system/proposta.md`](docs/design-system/proposta.md)
 - Inventário verificado: [`docs/design-system/inventory.md`](docs/design-system/inventory.md)
-- Fonte visual (Task 5): [`docs/design-system/design-system.figcraft`](docs/design-system/design-system.figcraft)
+- Fonte visual: [documento FigCraft](docs/design-system/design-system.figcraft) e [print PNG](docs/design-system/design-system.png)
