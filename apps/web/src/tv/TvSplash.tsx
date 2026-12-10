@@ -35,6 +35,17 @@ import type { ReactElement } from 'react';
 /** How long the splash stays at minimum, so a fast api does not make it blink. */
 export const SPLASH_MIN_MS = 3_000;
 
+/**
+ * The minimum when the webOS shell already played the whole frame (`#splash`).
+ *
+ * The shell holds the reference's three seconds and hands over on its last frame; the app opens on
+ * that same frame, so a second three-second minimum would keep a still image on the screen for
+ * another three. It only needs to stay until the shelf answers — the `ready` prop is that floor —
+ * and `SPLASH_MAX_MS` still caps it when the api never answers. `SPLASH_LEAVE_MS` is the echo the
+ * fade needs, so the frame is on screen just long enough to dissolve out of it.
+ */
+export const SPLASH_SETTLED_MS = 420;
+
 /** The hard ceiling: the splash never owns the screen for longer than this. */
 export const SPLASH_MAX_MS = 5_000;
 
@@ -129,7 +140,10 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
   useEffect(() => {
     if (!shown || !visible) return undefined;
     const elapsed = Math.max(0, Date.now() - mountedAt.current);
-    const budget = Math.max(0, (ready ? SPLASH_MIN_MS : SPLASH_MAX_MS) - elapsed);
+    // Handed over by the shell: the frame is already the last one, so the floor is the shelf's
+    // `ready`, not the app's own three seconds.
+    const minimum = entry === 'settled' ? SPLASH_SETTLED_MS : SPLASH_MIN_MS;
+    const budget = Math.max(0, (ready ? minimum : SPLASH_MAX_MS) - elapsed);
     // Two timers, one window: the fade starts `fade` before the budget ends and the unmount keeps
     // its original instant. A ceiling shorter than the fade cannot exist in practice (5 000 ms),
     // but `Math.min` makes the arithmetic total anyway.
@@ -140,7 +154,7 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(exitTimer);
     };
-  }, [ready, shown, visible]);
+  }, [ready, shown, visible, entry]);
 
   if (!shown || !visible) return null;
 

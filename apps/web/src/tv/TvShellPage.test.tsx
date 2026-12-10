@@ -11,6 +11,7 @@ import {
   SPLASH_LEAVE_MS,
   SPLASH_MAX_MS,
   SPLASH_MIN_MS,
+  SPLASH_SETTLED_MS,
   TV_SIDEBAR_MAX_ITEMS,
   TvShellPage,
   TvSidebar,
@@ -397,6 +398,75 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     }
     // And the frame lasts exactly the reference's 3.000 s, so the hold lands on its last frame.
     expect(SPLASH_MIN_MS).toBe(3_000);
+  });
+
+  it('leaves as soon as the shelf answers when the shell handed over', () => {
+    // The shell already held the frame for its three seconds: the app's floor is the shelf's
+    // `ready`, not three more seconds of a still image.
+    vi.useFakeTimers();
+    window.location.hash = '#splash';
+    try {
+      const view = render(<TvSplash ready={false} />);
+      expect(splash()?.getAttribute('data-entry')).toBe('settled');
+
+      // ANTES: not ready, the frame is up and fully opaque.
+      expect(splash()).not.toBeNull();
+      expect(splash()?.getAttribute('data-state')).toBe('in');
+
+      // DURANTE: the shelf answers; the frame starts leaving inside the settled window.
+      act(() => {
+        view.rerender(<TvSplash ready />);
+      });
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(splash()).not.toBeNull();
+      expect(splash()?.getAttribute('data-state')).toBe('out');
+
+      // DEPOIS: gone after `SPLASH_SETTLED_MS`, which is the 300-500 ms the operator approved.
+      act(() => {
+        vi.advanceTimersByTime(SPLASH_SETTLED_MS - 1);
+      });
+      expect(splash()).toBeNull();
+      expect(SPLASH_SETTLED_MS).toBeGreaterThanOrEqual(300);
+      expect(SPLASH_SETTLED_MS).toBeLessThanOrEqual(500);
+    } finally {
+      window.location.hash = '';
+      cleanup();
+      resetTvSplashForTests();
+    }
+  });
+
+  it('still holds the five-second ceiling when a settled handoff never answers', () => {
+    vi.useFakeTimers();
+    window.location.hash = '#splash';
+    try {
+      const leaveMs = durationMs(declarations('.tv-splash').transition);
+      render(<TvSplash ready={false} />);
+      act(() => {
+        vi.advanceTimersByTime(SPLASH_MAX_MS - leaveMs - 1);
+      });
+      expect(splash()?.getAttribute('data-state')).toBe('in');
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(splash()?.getAttribute('data-state')).toBe('out');
+      act(() => {
+        vi.advanceTimersByTime(leaveMs);
+      });
+      expect(splash()).toBeNull();
+    } finally {
+      window.location.hash = '';
+      cleanup();
+      resetTvSplashForTests();
+    }
+  });
+
+  it('keeps the first frame under reduced motion, handoff or not', () => {
+    const reduced = css().slice(css().indexOf('@media (prefers-reduced-motion: reduce)'));
+    // The lockup is visible in both entries: the settled state hides the words only for the
+    // animated handoff, and reduced motion overrides it back to the first frame.
+    expect(reduced).toMatch(/\.tv-splash-logo \{[^}]*opacity:\s*1/);
   });
 
   it('opens on the GIF last frame when the shell handed over, with no replay', () => {

@@ -50,6 +50,7 @@ export {
   SPLASH_LEAVE_MS,
   SPLASH_MAX_MS,
   SPLASH_MIN_MS,
+  SPLASH_SETTLED_MS,
   TV_SPLASH_ASSET,
   tvSplashPending,
   TvSplash,

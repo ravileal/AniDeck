@@ -1224,6 +1224,11 @@
     transform: none;
   }
 
+  /* Even after a handoff, reduced motion shows the first frame: the words are not hidden. */
+  .tv-splash-logo {
+    opacity: 1;
+  }
+
   .tv-splash-card {
     opacity: 0;
     transform: none;
