@@ -3,8 +3,8 @@
 #
 # The Flatpak cannot see /tmp or the worktree, so the CLI works inside a staging root under
 # $HOME/Documents/ArtCraft; only the finished artefacts are copied back. Both inputs are
-# consumed, never redefined here: token names/values come from design-tokens.json and the
-# 32 primitive names from the verified inventory.
+# consumed, never redefined here: the 6 canonical + 68 extended token names/values come from
+# design-tokens.json and the 32 primitive names from the verified inventory.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -34,15 +34,37 @@ TOKENS_JSON="$TOKENS" INVENTORY_MD="$INVENTORY" SCRIPT_OUT="$STAGE/script.json" 
   node --input-type=module - <<'NODE'
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const tokens = JSON.parse(readFileSync(process.env.TOKENS_JSON, 'utf8')).tokens;
+const data = JSON.parse(readFileSync(process.env.TOKENS_JSON, 'utf8'));
+const tokens = data.tokens;
 if (!Array.isArray(tokens) || tokens.length !== 6) {
   throw new Error(`expected 6 canonical tokens, got ${tokens?.length ?? 'none'}`);
 }
 const byName = new Map(tokens.map((token) => [token.name, token.value]));
-for (const name of ['--bg', '--surface', '--text', '--muted']) {
-  if (!/^#[0-9a-fA-F]{6}$/.test(byName.get(name) ?? '')) {
-    throw new Error(`invalid or missing token ${name} in design-tokens.json`);
+for (const { name, value } of tokens) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(value ?? '')) {
+    throw new Error(`invalid or missing canonical token ${name} in design-tokens.json`);
   }
+}
+
+// The extended palette is the second half of the 74-token contract. Names and values are consumed
+// verbatim; check-tokens.mjs is the authority that keeps them in sync with theme.css.
+const palette = data.extendedPalette;
+if (!Array.isArray(palette) || palette.length !== 68) {
+  throw new Error(`expected 68 extended tokens, got ${palette?.length ?? 'none'}`);
+}
+const paletteNames = new Set();
+for (const entry of palette) {
+  if (
+    !entry ||
+    typeof entry.name !== 'string' ||
+    !/^--tv-[a-z0-9-]+$/.test(entry.name) ||
+    typeof entry.value !== 'string' ||
+    entry.value.trim() === ''
+  ) {
+    throw new Error(`invalid extended token entry: ${JSON.stringify(entry)}`);
+  }
+  if (paletteNames.has(entry.name)) throw new Error(`duplicate extended token ${entry.name}`);
+  paletteNames.add(entry.name);
 }
 
 // The inventory is the only source of primitive names; the count is pinned at 32.
@@ -59,12 +81,22 @@ const PAD = 48;
 const SWATCH_W = 248;
 const SWATCH_H = 96;
 const SWATCH_GAP = 16;
+const CANON_Y = 150;
+const CANON_LABEL_Y = CANON_Y + SWATCH_H + 10;
+const EXT_TITLE_Y = CANON_LABEL_Y + 14;
+const EXT_COLS = 8;
+const EXT_W = Math.floor((6 * SWATCH_W + 5 * SWATCH_GAP - (EXT_COLS - 1) * SWATCH_GAP) / EXT_COLS);
+const EXT_H = 48;
+const EXT_ROW_H = EXT_H + 6 + 32 + 12;
+const EXT_Y = EXT_TITLE_Y + 34;
+const EXT_ROWS = Math.ceil(palette.length / EXT_COLS);
+const PRIM_TITLE_Y = EXT_Y + EXT_ROWS * EXT_ROW_H + 12;
+const PRIM_Y = PRIM_TITLE_Y + 34;
 const PRIM_COLS = 8;
-const PRIM_W = 180;
+const PRIM_W = EXT_W;
 const PRIM_H = 96;
-const PRIM_GAP_X = 16;
+const PRIM_GAP_X = SWATCH_GAP;
 const PRIM_GAP_Y = 12;
-const PRIM_Y = 332;
 const ROOT_W = PAD * 2 + 6 * SWATCH_W + 5 * SWATCH_GAP;
 const ROOT_H = PRIM_Y + 4 * (PRIM_H + PRIM_GAP_Y) + PAD;
 
@@ -80,10 +112,35 @@ const children = [
   {
     type: 'text',
     name: 'Subtitle',
-    characters: 'Visual source of truth · 6 canonical tokens · 32 @ravileal/ui primitives',
+    characters:
+      'Visual source of truth · 6 canonical tokens · 68 extended palette · 32 @ravileal/ui primitives',
     x: PAD,
     y: 88,
     props: { fontSize: 16, fill: byName.get('--muted') },
+  },
+  {
+    type: 'text',
+    name: 'Canonical section',
+    characters: `Canonical tokens (${tokens.length})`,
+    x: PAD,
+    y: 120,
+    props: { fontSize: 20, fontWeight: 600, fill: byName.get('--accent') },
+  },
+  {
+    type: 'text',
+    name: 'Extended section',
+    characters: `Extended palette (${palette.length})`,
+    x: PAD,
+    y: EXT_TITLE_Y,
+    props: { fontSize: 20, fontWeight: 600, fill: byName.get('--accent') },
+  },
+  {
+    type: 'text',
+    name: 'Primitives section',
+    characters: `UI primitives (${primitives.length})`,
+    x: PAD,
+    y: PRIM_TITLE_Y,
+    props: { fontSize: 20, fontWeight: 600, fill: byName.get('--accent') },
   },
 ];
 
@@ -93,7 +150,7 @@ tokens.forEach((token, index) => {
     type: 'rectangle',
     name: `${token.name} ${token.value}`,
     x: PAD + index * (SWATCH_W + SWATCH_GAP),
-    y: 160,
+    y: CANON_Y,
     width: SWATCH_W,
     height: SWATCH_H,
     props: {
@@ -103,17 +160,54 @@ tokens.forEach((token, index) => {
       cornerRadius: 8,
     },
   });
-});
-
-// Legible labels sit below each swatch, on the dark page background.
-tokens.forEach((token, index) => {
   children.push({
     type: 'text',
     name: `${token.name} label`,
     characters: `${token.name}  ${token.value}`,
     x: PAD + index * (SWATCH_W + SWATCH_GAP),
-    y: 160 + SWATCH_H + 12,
+    y: CANON_LABEL_Y,
     props: { fontSize: 15, fontWeight: 600, fill: byName.get('--text') },
+  });
+});
+
+// One swatch + name + value per extended token. FigCraft accepts `rgb(r g b / a%)` fills and keeps
+// the alpha, so the print shows the real TV values; the ring mask is a gradient recipe, not a
+// paint, so its swatch uses --tv-black and the label still carries the full definition.
+palette.forEach((token, index) => {
+  const column = index % EXT_COLS;
+  const row = Math.floor(index / EXT_COLS);
+  const x = PAD + column * (EXT_W + SWATCH_GAP);
+  const y = EXT_Y + row * EXT_ROW_H;
+  const shownValue = token.name === '--tv-ring-mask' ? 'shared ring mask' : token.value;
+  children.push({
+    type: 'rectangle',
+    name: `${token.name} ${token.value}`,
+    x,
+    y,
+    width: EXT_W,
+    height: EXT_H,
+    props: {
+      fill: token.name === '--tv-ring-mask' ? byName.get('--tv-black') : token.value,
+      stroke: byName.get('--muted'),
+      strokeWeight: 1,
+      cornerRadius: 6,
+    },
+  });
+  children.push({
+    type: 'text',
+    name: `${token.name} label`,
+    characters: token.name,
+    x,
+    y: y + EXT_H + 4,
+    props: { fontSize: 12, fontWeight: 600, fill: byName.get('--text') },
+  });
+  children.push({
+    type: 'text',
+    name: `${token.name} value`,
+    characters: shownValue,
+    x,
+    y: y + EXT_H + 20,
+    props: { fontSize: 12, fill: byName.get('--muted') },
   });
 });
 

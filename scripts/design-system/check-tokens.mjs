@@ -5,9 +5,13 @@
  * The six (name, value) pairs below are copied verbatim from the brief and are this check's
  * single authority. Both `design-tokens.json` (the agent-facing inventory) and
  * `apps/web/src/theme.css` (the runtime owner) must declare exactly those pairs: missing,
- * extra, duplicated or conflicting declarations are all failures. Paths can be overridden
- * with TOKENS_JSON / THEME_CSS so the failure branches are testable without touching the
- * committed artifacts.
+ * extra, duplicated or conflicting declarations are all failures. The same contract covers the
+ * 68 `extendedPalette` entries: each must be declared in theme.css with the same value after
+ * whitespace normalisation, and every `var(--tv-*)` used in the two TV stylesheets must have a
+ * declaration either in `:root` or locally in the stylesheet (e.g. `--tv-ring`).
+ *
+ * Paths can be overridden with TOKENS_JSON / THEME_CSS / TV_CSS_FILES (comma separated) so the
+ * failure branches are testable without touching the committed artifacts.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -20,6 +24,14 @@ const tokensPath = process.env.TOKENS_JSON
 const themePath = process.env.THEME_CSS
   ? resolve(process.env.THEME_CSS)
   : join(root, 'apps', 'web', 'src', 'theme.css');
+const cssPaths = process.env.TV_CSS_FILES
+  ? process.env.TV_CSS_FILES.split(',')
+      .map((path) => resolve(path.trim()))
+      .filter(Boolean)
+  : [
+      join(root, 'apps', 'web', 'src', 'tv', 'tv.css'),
+      join(root, 'apps', 'web', 'src', 'tv', 'tvSeries.css'),
+    ];
 
 /** Verbatim from the Task 4 brief; this is the contract, never inferred from either file. */
 const EXPECTED = Object.freeze([
@@ -108,6 +120,94 @@ function checkTheme(text) {
   return errors;
 }
 
+/** Whitespace-only drift (line breaks in long gradient values) is not a value change. */
+function normalizeValue(value) {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+/** Declared `--tv-*` names and values inside :root; duplicates are drift, not a shorthand. */
+function themeTvDeclarations(theme) {
+  const rootBlock = theme.match(/:root\s*\{([\s\S]*?)\}/);
+  if (!rootBlock) return null;
+  const declarations = new Map();
+  const duplicates = [];
+  for (const match of rootBlock[1].matchAll(/^\s*(--tv-[a-zA-Z0-9-]+)\s*:\s*([^;]+);/gm)) {
+    if (declarations.has(match[1])) duplicates.push(match[1]);
+    declarations.set(match[1], normalizeValue(match[2]));
+  }
+  return { declarations, duplicates };
+}
+
+/** The extended palette has two edit locations (JSON and theme.css): both must agree. */
+function checkPalette(jsonText, themeText) {
+  let data;
+  try {
+    data = JSON.parse(jsonText);
+  } catch {
+    return []; // checkJson already reports an unparseable JSON
+  }
+  if (!Array.isArray(data?.extendedPalette)) {
+    return ['design-tokens.json: falta a chave "extendedPalette" como array'];
+  }
+
+  const errors = [];
+  const fromJson = new Map();
+  data.extendedPalette.forEach((entry, index) => {
+    const label = `extendedPalette[${index}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      errors.push(`${label}: entrada inválida`);
+      return;
+    }
+    for (const key of ['name', 'value', 'role']) {
+      if (typeof entry[key] !== 'string' || entry[key].trim() === '') {
+        errors.push(`${label}: campo "${key}" ausente ou vazio`);
+      }
+    }
+    if (typeof entry.name !== 'string' || !/^--tv-[a-z0-9-]+$/.test(entry.name)) {
+      errors.push(`${label}: nome ${JSON.stringify(entry.name)} inválido`);
+      return;
+    }
+    if (fromJson.has(entry.name)) errors.push(`${label}: nome duplicado ${entry.name}`);
+    if (typeof entry.value === 'string') fromJson.set(entry.name, normalizeValue(entry.value));
+  });
+
+  const parsed = themeTvDeclarations(themeText);
+  if (!parsed) return [...errors, 'theme.css: bloco :root ausente'];
+  for (const name of parsed.duplicates) {
+    errors.push(`theme.css: ${name} declarado mais de uma vez`);
+  }
+  for (const [name, value] of fromJson) {
+    if (!parsed.declarations.has(name)) errors.push(`theme.css: extended token ausente ${name}`);
+    else if (parsed.declarations.get(name) !== value) {
+      errors.push(`theme.css: ${name} = ${parsed.declarations.get(name)} (esperado ${value})`);
+    }
+  }
+  for (const name of parsed.declarations.keys()) {
+    if (!fromJson.has(name)) errors.push(`design-tokens.json: extended token inesperado ${name}`);
+  }
+  return errors;
+}
+
+/** Every var(--tv-*) in the TV CSS must resolve; local declarations count as declarations. */
+function checkTvReferences(cssFiles, themeDeclarations) {
+  const errors = [];
+  const declared = new Set(themeDeclarations);
+  let references = 0;
+  for (const { text } of cssFiles) {
+    for (const match of text.matchAll(/^\s*(--tv-[a-zA-Z0-9-]+)\s*:/gm)) declared.add(match[1]);
+  }
+  for (const { label, text } of cssFiles) {
+    for (const match of text.matchAll(/var\(\s*(--tv-[a-zA-Z0-9-]+)/g)) {
+      references += 1;
+      if (declared.has(match[1])) continue;
+      const line = text.slice(0, match.index).split('\n').length;
+      errors.push(`${label}:${line}: var(${match[1]}) sem declaração`);
+    }
+  }
+  if (references === 0) errors.push('nenhuma referência var(--tv-*) encontrada nos CSS da TV');
+  return errors;
+}
+
 let jsonText;
 let themeText;
 try {
@@ -118,7 +218,22 @@ try {
   process.exit(1);
 }
 
-const errors = [...checkJson(jsonText), ...checkTheme(themeText)];
+const cssFiles = [];
+for (const path of cssPaths) {
+  try {
+    cssFiles.push({ label: path.replace(`${root}/`, ''), text: read(path) });
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(1);
+  }
+}
+const parsedTheme = themeTvDeclarations(themeText);
+const errors = [
+  ...checkJson(jsonText),
+  ...checkTheme(themeText),
+  ...checkPalette(jsonText, themeText),
+  ...checkTvReferences(cssFiles, parsedTheme ? parsedTheme.declarations.keys() : []),
+];
 if (errors.length > 0) {
   for (const error of errors) process.stderr.write(`${error}\n`);
   process.exit(1);

@@ -14,7 +14,7 @@
 
 - Front em `apps/web`; branch de partida `develop`; árvore limpa no commit `7680e8d`.
 - Nunca commitar em `main`; um branch por tarefa; convergir em `develop` e fazer push.
-- Gate obrigatório: `node scripts/gate.sh` — 10 etapas, 256 testes, tolerância zero para cor fora da paleta e piso de 12px.
+- Gate obrigatório: `node scripts/gate.sh` — 10 etapas, 256 testes e piso de 12px; permanece inalterado. Os cinco checkers de `scripts/design-system/` são verificação manual obrigatória, fora do gate; `GATE: PASS` não os cobre. Não afirmar tolerância zero para cor fora da paleta: tokens `rgb()` da `extendedPalette` aparecem como `offToken` na leitura hex-only do medidor visual.
 - `tests/visual/baseline.json` fica **intocada** na conversão; `VISUAL=1` é evidência de gate verde.
 - Design system visual em `docs/design-system/design-system.figcraft`, fora do build, do `routes.tsx`, do `README.md`/docs e do baseline visual. Sem rota `/design` no bundle.
 - Dono único da decisão visual: `theme.css` para tokens de app; `@ravileal/ui` para primitivas; `DESIGN.md` para documentação.
@@ -88,9 +88,12 @@ git commit -m "chore: setup design system worktree and tracker"
 `scripts/design-system/inventory.mjs --check` deve comparar os valores medidos com os pins do spec e sair 1 se qualquer um divergir:
 
 ```
-themeLines=222 appTokens=6 uiVariables=38 tsxTotal=215
-tsxProd=141 tsxTest=74 cssFiles=8 cssLines=3282
+themeLines=299 appTokens=6 uiVariables=38 tsxTotal=215
+tsxProd=141 tsxTest=74 cssFiles=8 cssLines=3289
 imports=103 importFiles=100 primitives=32
+
+`appTokens` exclui `--ui-*` e os 68 `--tv-*` da `extendedPalette`; pins ratificados pelo
+controller na fix wave do review final.
 ```
 
 - [ ] **Step 2: Rodar e verificar que falha**
@@ -271,7 +274,10 @@ Run: `sha256sum tests/visual/baseline.json` antes e depois; Expected: hashes id�
 - [ ] **Step 6: Rodar o gate visual**
 
 Run: `VISUAL=1 node scripts/gate.sh`
-Expected: exit 0, todas as etapas verdes, baseline inalterada.
+Expected (waiver do controller): pode falhar em `GATE: FAIL visual` com as seis specs `tv-nav`
+pré-existentes, reproduzidas em HEAD limpo. Evidência de encerramento: `pnpm visual` verde e
+`sha256sum tests/visual/baseline.json` idêntico. Baseline não é regravada e os testes `tv-nav`
+não são alterados; item aberto registrado em `docs/TODO.md`.
 
 - [ ] **Step 7: Commit**
 
@@ -302,8 +308,8 @@ Se houver FAIL, voltar à task dona do item, escrever teste que falha, corrigir,
 
 - [ ] **Step 3: Gate final do gestor**
 
-Run: `node scripts/gate.sh && VISUAL=1 node scripts/gate.sh`
-Expected: exit 0 em ambos; 256 testes verdes; `sha256sum tests/visual/baseline.json` idêntico ao inicial.
+Run: `node scripts/gate.sh && pnpm visual`
+Expected: `GATE: PASS`, `pnpm visual` verde; 256 testes verdes; `sha256sum tests/visual/baseline.json` idêntico ao inicial. `VISUAL=1` é executado à parte e seu resultado é waiver documentado, não critério de fechamento (ver Task 6, Step 6).
 
 - [ ] **Step 4: Merge em `develop` e push**
 
@@ -330,3 +336,14 @@ Expected: diretório removido; `git worktree list` sem a entrada.
 - [ ] **Step 7: Fechar o TODO**
 
 Marcar todos os itens `done` com prova por item no mesmo commit do merge/push.
+
+---
+
+## Fix wave do review final (controller)
+
+Finding critical: pins do inventário ratificados em `themeLines=299` / `cssLines=3289`, com
+`appTokens` restrito às 6 canônicas. Findings important: checkers manuais fora do gate documentados
+em `DESIGN.md`; FigCraft regenerado com 74 tokens e 32 primitivas; `check-tokens.mjs` guarda a
+`extendedPalette` e toda referência `var(--tv-*)`; limitação `offToken`, dívida dos literais `--ui-*`
+e waiver de `VISUAL=1` documentados em `DESIGN.md`, `proposta.md`, spec, plano e `docs/TODO.md`.
+Evidência completa: `.superpowers/sdd/2026-12-10-anime-tracker-design-system/fix-wave-report.md`.

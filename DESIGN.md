@@ -4,10 +4,12 @@
 
 Este arquivo é o contrato legível por agentes para cor, espaçamento e tipografia do front. Ele não
 desenha a tela: ele diz **onde cada decisão mora** e o que um agente pode ou não inventar. A paleta
-executável vive em `apps/web/src/theme.css`, os pares nome/valor são inventariados em
+executável vive em `apps/web/src/theme.css` — **74 tokens**: 6 canônicos de app e 68 de
+`extendedPalette` para as telas de TV. Os pares nome/valor são inventariados em
 `apps/web/src/design-system/design-tokens.json`, e a fonte visual versionada é o documento
 `docs/design-system/design-system.figcraft`, com print em `docs/design-system/design-system.png`.
-`DESIGN.md` é o índice; os três artefatos abaixo são a decisão.
+O documento traz os 74 tokens e as **32 primitivas** verificadas do `@ravileal/ui`; `DESIGN.md` é o
+índice; os três artefatos abaixo são a decisão.
 
 Nada aqui altera a baseline visual: `tests/visual/baseline.json` continua como referência de
 comportamento, e nenhuma cor ou medida existente foi reescrita nesta task.
@@ -16,14 +18,21 @@ comportamento, e nenhuma cor ou medida existente foi reescrita nesta task.
 
 | Decisão | Dono único | Consumidores |
 | --- | --- | --- |
-| As 6 cores da paleta | `apps/web/src/theme.css` (`:root`) | `--ui-*`, CSS das telas, `design-tokens.json`, este contrato |
-| Primitivas e variantes | `@ravileal/ui@1.6.5` | imports JSX; nunca reimplementar a decisão |
+| As 74 cores (6 canônicas + 68 `extendedPalette`) | `apps/web/src/theme.css` (`:root`) | `--ui-*`, CSS das telas, `design-tokens.json`, este contrato |
+| Primitivas e variantes (32) | `@ravileal/ui@1.6.5` | imports JSX; nunca reimplementar a decisão |
 | Contrato para agentes | `DESIGN.md` | spec, TODO, agentes |
 | Fonte visual | `docs/design-system/design-system.figcraft` e `docs/design-system/design-system.png` | revisão visual e print; dev-only, fora do bundle |
 
 Regra de cascata: uma mudança de cor acontece no dono (`theme.css`) e é propagada no mesmo commit
-ao JSON e a este contrato; `scripts/design-system/check-tokens.mjs` barra deriva documental. Nenhum
-consumidor reimplementa a decisão com literal próprio.
+ao JSON e a este contrato; `scripts/design-system/check-tokens.mjs` barra deriva documental nos dois
+sentidos (JSON → CSS e CSS → JSON), compara os valores após normalizar whitespace e exige que toda
+referência `var(--tv-*)` nos dois CSS tenha declaração — seja no `:root`, seja local na própria
+folha (caso de `--tv-ring` em `tvSeries.css`). Nenhum consumidor reimplementa a decisão com literal
+próprio.
+
+Os 68 tokens `--tv-*` não são "mais uma paleta": são os valores RGB que as telas de TV já pintavam,
+movidos para o dono com o mesmo valor renderizado. `appTokens` no inventário continua significando
+as 6 canônicas; as 68 contam como `extendedPalette`.
 
 ## Tokens canônicos
 
@@ -96,18 +105,53 @@ são valores do kit ou legado em discussão, listados em `docs/design-system/pro
 não deve simplificar uma nova decisão de cor nelas. Se um valor precisar mudar, muda no dono e
 cascateia — nunca um fallback paralelo em CSS de tela.
 
-## Verificação
+## Fonte visual versionada
+
+`docs/design-system/design-system.figcraft` é gerado por `scripts/design-system/build-figcraft.sh`
+a partir do JSON e do inventário, e contém: um swatch por token canônico (6), um swatch com nome e
+valor por token da `extendedPalette` (68) e um frame por primitiva verificada (32). O print
+`docs/design-system/design-system.png` mede 3328×3424 px (lado maior ≥ 1600 px, medido por PIL).
+`check-figcraft.mjs` abre o `document.json` dentro do `.figcraft` e exige os 74 nomes e as 32
+primitivas; existência de um zip não vazio não é evidência suficiente. Nada disso entra no bundle:
+os nomes dos artefatos não aparecem em `routes.tsx` nem em `vite.config.*`.
+
+## Verificações manuais fora do gate
+
+O gate de 10 etapas permanece inalterado. Os cinco checkers abaixo são **verificação manual
+obrigatória**, executados fora do gate: `GATE: PASS` **não** os cobre e não deve ser apresentado
+como evidência de que passaram.
 
 ```bash
-node scripts/design-system/check-tokens.mjs    # TOKENS_OK, exit 0
-node scripts/design-system/check-figcraft.mjs  # FIGCRAFT_OK, PNG >= 1600px, exit 0
-node scripts/gate.sh                           # GATE: PASS
+node scripts/design-system/check-tokens.mjs              # TOKENS_OK, exit 0
+node scripts/design-system/inventory.mjs --check        # INVENTORY_OK, exit 0
+node scripts/design-system/check-proposal.mjs           # PROPOSAL_OK, exit 0
+node scripts/design-system/check-figcraft.mjs           # FIGCRAFT_OK, PNG >= 1600px, exit 0
+node scripts/design-system/test-no-hardcoded-colors.mjs # NO_HARDCODED_COLORS_OK, exit 0
+node scripts/gate.sh                                    # GATE: PASS (não cobre os cinco acima)
 ```
 
-O checker de tokens exige os seis pares exatos no JSON e em `theme.css`, sem token ausente, extra,
-duplicado ou divergente. O checker do FigCraft exige documento e print não vazios, lado maior do
-PNG medido por PIL, nenhuma referência aos artefatos em `routes.tsx`/`vite.config.*` e o build via
-`figcraft-cli run`/`--out`. A baseline visual fica intocada: `VISUAL=1` é opt-in e não é parte desta task.
+O checker de tokens exige os seis pares exatos no JSON e em `theme.css`, mais os 68 pares da
+`extendedPalette` e a resolução de todo `var(--tv-*)` nos dois CSS. O inventário compara 11 pins
+ratificados (`themeLines=299`, `appTokens=6`, `cssLines=3289`, demais inalterados). O checker do
+FigCraft exige documento e print não vazios, lado maior do PNG medido por PIL, o conteúdo dos 74
+tokens e 32 primitivas, nenhuma referência aos artefatos em `routes.tsx`/`vite.config.*` e o build
+via `figcraft-cli run`/`--out`.
+
+## Limitações e dívidas conhecidas
+
+- **Medidor visual hex-only:** os tokens `--tv-*` são gravados em `rgb()` para preservar o valor
+  renderizado que a baseline mediu. O leitor de cor de `tests/visual` reconhece hex; por isso esses
+  valores aparecem como `offToken` na leitura do medidor. Não afirmar tolerância zero para cor fora
+  da paleta — a baseline permanece intocada, sem regravação e sem afrouxar tolerância.
+- **Literais `--ui-*` preexistentes no kit:** `--ui-surface-2: #17273a`, `--ui-border: #24384f`,
+  `--ui-text-3: #7b93b0` e os fallbacks antigos em `theme.css` são legado do kit, fora do escopo
+  desta conversão. A duplicação `theme.css` ↔ JSON da `extendedPalette` está coberta pelo guard do
+  `check-tokens.mjs`; esses literais do kit seguem como dívida registrada em
+  `docs/design-system/proposta.md`, sem edição nesta task.
+- **`VISUAL=1`:** seis specs `tv-nav` pré-existentes falham por ratchet de interação, inclusive em
+  HEAD limpo. A conversão encerra com a baseline intocada e `pnpm visual` verde; `VISUAL=1` fica
+  como item aberto, com waiver em `docs/TODO.md`, no plano e no spec. Os testes `tv-nav` não foram
+  alterados.
 
 ## Referências
 

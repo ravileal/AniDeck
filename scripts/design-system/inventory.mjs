@@ -8,7 +8,9 @@
  *
  * Definitions (kept deliberately mechanical so the numbers are reproducible):
  *   themeLines  — `wc -l` of apps/web/src/theme.css.
- *   appTokens   — distinct `--*` declarations in theme.css `:root`, excluding `--ui-*`.
+ *   appTokens   — distinct `--*` declarations in theme.css `:root`, excluding `--ui-*` and the
+ *                 68 `--tv-*` entries of the extended palette (ratified by the controller: those
+ *                 are TV conversion tokens, not the six canonical app tokens).
  *   uiVariables — distinct `--ui-*` names in the installed @ravileal/ui `dist/styles.css`.
  *   tsxTotal/Prod/Test — all `.tsx` under apps/web/src; test = `*.test.tsx` or `*.spec.tsx`.
  *   cssFiles/cssLines — `.css` files under apps/web/src excluding theme.css (counted apart).
@@ -28,14 +30,14 @@ const src = join(root, 'apps', 'web', 'src');
 
 /** Pins are copied verbatim from the Task 2 brief. Changing one needs a spec decision. */
 const PINS = Object.freeze({
-  themeLines: 222,
+  themeLines: 299,
   appTokens: 6,
   uiVariables: 38,
   tsxTotal: 215,
   tsxProd: 141,
   tsxTest: 74,
   cssFiles: 8,
-  cssLines: 3282,
+  cssLines: 3289,
   imports: 103,
   importFiles: 100,
   primitives: 32,
@@ -66,7 +68,9 @@ function measure() {
   const appTokens = new Set();
   if (rootBlock) {
     for (const match of rootBlock[1].matchAll(/^\s*(--[a-z][\w-]*)\s*:/gim)) {
-      if (!match[1].startsWith('--ui-')) appTokens.add(match[1]);
+      if (!match[1].startsWith('--ui-') && !match[1].startsWith('--tv-')) {
+        appTokens.add(match[1]);
+      }
     }
   }
 

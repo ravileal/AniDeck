@@ -8,7 +8,7 @@ O front hoje é um híbrido funcional: `@ravileal/ui@1.6.5` fornece 32 primitiva
 
 ## Inventário
 
-Os fatos vêm de `node scripts/design-system/inventory.mjs --check` → `INVENTORY_OK` (11/11 pins): 222 linhas de `theme.css`, 6 tokens app, 38 variáveis `--ui-*`, 215 `.tsx` (141 produção / 74 teste), 8 CSS com 3.282 linhas, 103 imports / 100 arquivos e 32 primitivas. `tv.css` (1.234 linhas) e `tvSeries.css` (1.454) concentram 82% do CSS. A tabela completa com `arquivo:linha` e o comando exato por métrica está em `docs/design-system/inventory.md`.
+Os fatos vêm de `node scripts/design-system/inventory.mjs --check` → `INVENTORY_OK` (11/11 pins): 299 linhas de `theme.css`, 6 tokens app canônicos (mais 68 da `extendedPalette`, excluídos de `appTokens` por ratificação do controller), 38 variáveis `--ui-*`, 215 `.tsx` (141 produção / 74 teste), 8 CSS com 3.289 linhas, 103 imports / 100 arquivos e 32 primitivas. `tv.css` (1.234 linhas) e `tvSeries.css` (1.454) concentram 82% do CSS. A tabela completa com `arquivo:linha` e o comando exato por métrica está em `docs/design-system/inventory.md`.
 
 ## Problema
 
@@ -19,6 +19,8 @@ A duplicação de decisão `theme.css` ↔ `--ui-*` aparece em três pontos medi
 - `apps/web/src/tv/tvSeries.css:35` — `var(--bg, #0b0d12)` repete o valor do token como fallback; `apps/web/src/tv/tvSeries.css:77` — `rgb(5 7 11 / 92%)` é literal fora da paleta.
 
 O resultado é o anti-goal do spec: `theme.css` e `--ui-*` decidem a mesma cor em lugares diferentes. Hoje os valores coincidem; amanhã uma edição em um dos lados gera deriva silenciosa que o jsdom não detecta — só o teste visual mede geometria e cor.
+
+**Dívida conhecida, fora do escopo da conversão:** os literais `--ui-surface-2: #17273a`, `--ui-border: #24384f` e `--ui-text-3: #7b93b0` em `theme.css` (e os fallbacks antigos que os repetem) são legado do kit `@ravileal/ui`, preservados para não alterar a baseline. A duplicação introduzida pela conversão — `theme.css` ↔ `extendedPalette` no JSON — passou a ter guard automático em `check-tokens.mjs`; a dívida dos literais do kit permanece registrada aqui e não é editada nesta task. Os 68 tokens `--tv-*` são gravados em `rgb()` para manter o valor renderizado que a baseline mediu, e o medidor visual hex-only os lê como `offToken`: não há afirmação de tolerância zero para cor fora da paleta.
 
 ## Dono único
 
@@ -44,7 +46,7 @@ Nada é regravado na conversão: `tests/visual/baseline.json` permanece como est
 
 - **Deriva da baseline** — trocar literal por `var()` pode alterar a cor renderizada se um fallback diferente for resolvido; mitigação: `sha256sum` idêntico antes/depois e `VISUAL=1 node scripts/gate.sh` na baseline intocada.
 - **Token órfão** — criar token para uma cor que só aparece uma vez gera dívida; mitigação: só criar token quando o valor for reutilizado ou exigido pelo contrato.
-- **Duplicação persistente** — `--ui-*` com literal (`theme.css:37`) continua fonte paralela; mitigação: `check-tokens.mjs` e o teste de cor hardcoded cobrindo os dois CSS.
+- **Duplicação persistente** — `--ui-*` com literal (`theme.css:37`) continua fonte paralela e é dívida conhecida, fora do escopo; mitigação nova para a conversão: `check-tokens.mjs` compara cada entrada da `extendedPalette` com sua declaração em `theme.css` (valor normalizado) e barra `var(--tv-*)` sem declaração nos dois CSS, além do teste de cor hardcoded.
 - **Documento FigCraft fora de sincronia** — print desatualizado vira fonte visual mentirosa; mitigação: `check-figcraft.mjs` valida existência e dimensão mínima do PNG.
 
 ## Critérios
@@ -52,10 +54,12 @@ Nada é regravado na conversão: `tests/visual/baseline.json` permanece como est
 - `node scripts/gate.sh` → `GATE: PASS` (10 etapas, 256 testes) em cada task.
 - `VISUAL=1 node scripts/gate.sh` → exit 0 com `tests/visual/baseline.json` intocada na conversão.
 - `node scripts/design-system/inventory.mjs --check` → `INVENTORY_OK` (11/11 pins).
-- `node scripts/design-system/check-tokens.mjs` → `TOKENS_OK` (6 pares idênticos).
+- `node scripts/design-system/check-tokens.mjs` → `TOKENS_OK` (6 pares canônicos + 68 da `extendedPalette` idênticos em JSON e `theme.css`; nenhuma referência `var(--tv-*)` sem declaração).
 - `node scripts/design-system/check-proposal.mjs` → `PROPOSAL_OK` (8 seções + evidência em `Problema`).
 - `node scripts/design-system/test-no-hardcoded-colors.mjs` → `NO_HARDCODED_COLORS_OK` em `tv.css` e `tvSeries.css`.
 - Bug corrigido nasce com teste que falha antes e passa depois; estado medido com asserção positiva e negativa.
+- Os cinco checkers de `scripts/design-system/` são verificação manual obrigatória, fora do gate; `GATE: PASS` não cobre nenhum deles.
+- `VISUAL=1` segue com waiver documentado: seis specs `tv-nav` pré-existentes falham por ratchet de interação; baseline intocada e `pnpm visual` verde encerram a conversão.
 
 ## Priorização
 

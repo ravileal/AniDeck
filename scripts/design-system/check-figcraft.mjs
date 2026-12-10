@@ -8,6 +8,10 @@
  * filenames cannot appear in `routes.tsx` or in any `vite.config.*`. The build
  * script must drive the FigCraft CLI through `figcraft-cli run` with `--out`.
  *
+ * The document is also inspected from inside: all six canonical tokens, all 68 extended-palette
+ * tokens and all 32 inventory primitives must be present. Existence of a non-empty zip alone does
+ * not prove the print reflects the current palette.
+ *
  * FIGCRAFT_ROOT overrides the repository root so every failure branch can be
  * exercised with fixtures without touching the committed artefacts.
  */
@@ -21,6 +25,8 @@ const root = process.env.FIGCRAFT_ROOT ? resolve(process.env.FIGCRAFT_ROOT) : re
 const docPath = join(root, 'docs', 'design-system', 'design-system.figcraft');
 const pngPath = join(root, 'docs', 'design-system', 'design-system.png');
 const buildPath = join(root, 'scripts', 'design-system', 'build-figcraft.sh');
+const tokensPath = join(root, 'apps', 'web', 'src', 'design-system', 'design-tokens.json');
+const inventoryPath = join(root, 'docs', 'design-system', 'inventory.md');
 const routesPath = join(root, 'apps', 'web', 'src', 'routes.tsx');
 const MIN_LONG_SIDE = 1600;
 const ARTEFACTS = Object.freeze(['design-system.figcraft', 'design-system.png']);
@@ -94,6 +100,62 @@ function checkPngSize(errors) {
   return dimensions;
 }
 
+/** Token names come from the JSON; primitive names come from the verified inventory. */
+function expectedContent() {
+  const tokens = JSON.parse(readFileSync(tokensPath, 'utf8'));
+  const names = [
+    ...tokens.tokens.map((token) => token.name),
+    ...tokens.extendedPalette.map((token) => token.name),
+  ];
+  const inventory = readFileSync(inventoryPath, 'utf8');
+  const section = inventory.split(/^### Primitivas medidas \(32\)\s*$/m)[1];
+  if (!section) throw new Error('inventory.md: missing "Primitivas medidas (32)" section');
+  const body = section.split(/^Variações/m)[0];
+  const primitives = [...body.matchAll(/`([A-Z][A-Za-z0-9]*)`/g)].map((match) => match[1]);
+  return { names, primitives };
+}
+
+/**
+ * Read document.json from the .figcraft zip; PIL-sized but content-blind checks would pass a
+ * document that still carried only the original six tokens.
+ */
+function checkDocumentContent(errors) {
+  let expected;
+  try {
+    expected = expectedContent();
+  } catch (error) {
+    errors.push(`design-tokens.json / inventory.md: ${error.message}`);
+    return;
+  }
+  let content;
+  try {
+    content = execFileSync(
+      'python3',
+      [
+        '-c',
+        'import sys, zipfile; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read("document.json").decode())',
+        docPath,
+      ],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+  } catch (error) {
+    const detail = String(error.stderr ?? error.message)
+      .trim()
+      .split('\n')[0];
+    errors.push(`design-system.figcraft: falha ao ler document.json (${detail})`);
+    return;
+  }
+  for (const name of expected.names) {
+    // Swatch names and labels always place a space after the token name.
+    if (!content.includes(`${name} `)) errors.push(`design-system.figcraft: token ausente ${name}`);
+  }
+  for (const primitive of expected.primitives) {
+    if (!content.includes(`"${primitive}"`)) {
+      errors.push(`design-system.figcraft: primitiva ausente ${primitive}`);
+    }
+  }
+}
+
 /** Dev-only artefacts cannot be named in the runtime route table or bundler config. */
 function checkNoBundleReference(errors) {
   const clients = [];
@@ -154,6 +216,7 @@ function checkBuildScript(errors) {
 const errors = [];
 checkArtefacts(errors);
 const dimensions = checkPngSize(errors);
+checkDocumentContent(errors);
 checkNoBundleReference(errors);
 checkBuildScript(errors);
 
