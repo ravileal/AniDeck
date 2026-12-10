@@ -186,7 +186,7 @@
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: 16px;
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -207,8 +207,6 @@
 
 /* The one ring of the mode: white, 3px, outside the poster, with the muted token as its glow. */
 .tv-tile[data-focused='true'] {
-  border-color: var(--accent);
-  background: var(--ui-surface-2);
   z-index: 2;
   transform: scale(1.06);
 }
@@ -221,7 +219,7 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--tv-light-7);
   /* Rest shadow, from the theme's own large shadow: the poster sits on the page, not flat in it. */
   box-shadow: var(--ui-shadow);

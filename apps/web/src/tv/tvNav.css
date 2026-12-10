@@ -37,23 +37,14 @@
 
 .tv-topnav-brand {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   justify-self: start;
-  font-size: 30px;
-  font-weight: 800;
-  font-style: italic;
-  letter-spacing: -0.01em;
 }
 
-.tv-topnav-brand-ani {
-  color: var(--tv-brand-cyan);
-}
-
-.tv-topnav-brand-deck {
-  background: var(--tv-brand-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.tv-topnav-brand-img {
+  display: block;
+  width: auto;
+  height: 36px;
 }
 
 /* --- the group ------------------------------------------------------------- */

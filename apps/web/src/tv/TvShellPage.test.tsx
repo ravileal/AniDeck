@@ -663,7 +663,9 @@ describe('the top bar replaces the rail', () => {
       (element) => element.textContent,
     );
     expect(labels).toEqual(['Biblioteca', 'Lançamentos', 'Buscar']);
-    expect(bar().querySelector('.tv-topnav-brand')?.textContent).toBe('AniDeck');
+    expect(bar().querySelector('.tv-topnav-brand-img')?.getAttribute('src')).toContain(
+      'anideck-wordmark-wide',
+    );
 
     // The bar is the shell's first row; the wall is below it, not beside it.
     const shell = document.querySelector('[data-tv-shell]') as HTMLElement;

@@ -1020,14 +1020,14 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     expect(cssRule('.tv-tile-title')).toMatch(/min-height/);
   });
 
-  it('pinta o cartão do 10-foot: poster sem borda, raio 14 e sombra em repouso', () => {
+  it('pinta o cartão do 10-foot: poster sem borda, raio 16 e sombra em repouso', () => {
     // The poster is the object: no card border, no card padding, round corners and a soft shadow.
     const tile = cssRule('.tv-tile');
     expect(tile).toMatch(/border: 0/);
     expect(tile).toMatch(/padding: 0/);
     expect(tile).not.toMatch(/border: [1-9]/);
 
-    expect(cssRule('.tv-tile-thumb')).toMatch(/border-radius: 14px/);
+    expect(cssRule('.tv-tile-thumb')).toMatch(/border-radius: 16px/);
     expect(cssRule('.tv-tile-thumb')).toMatch(/box-shadow: var\(--ui-shadow\)/);
   });
 
