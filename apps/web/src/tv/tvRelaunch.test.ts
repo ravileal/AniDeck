@@ -175,7 +175,7 @@ describe('lifecycle beacons', () => {
     expect(diag.get('path')).toBe('/series/1');
   });
 
-  it('activates the webOS window before changing the route', () => {
+  it('focuses the window without calling the webOS activation APIs', () => {
     setLocation('/series/1?tv=1');
     const activateSystem = vi.fn();
     const activatePalm = vi.fn();
@@ -188,12 +188,11 @@ describe('lifecycle beacons', () => {
     relaunch();
     vi.runAllTimers();
 
-    expect(activateSystem).toHaveBeenCalledTimes(1);
-    expect(activatePalm).toHaveBeenCalledTimes(1);
+    // Field evidence: activate() tore the document down (hidden -> unload -> cold boot).
+    expect(activateSystem).not.toHaveBeenCalled();
+    expect(activatePalm).not.toHaveBeenCalled();
     expect(window.focus).toHaveBeenCalled();
-    expect(activateSystem.mock.invocationCallOrder[0]!).toBeLessThan(
-      push.mock.invocationCallOrder[0]!,
-    );
+    expect(push).toHaveBeenCalledTimes(1);
 
     delete (window as Window & { webOSSystem?: unknown }).webOSSystem;
     delete (window as Window & { PalmSystem?: unknown }).PalmSystem;

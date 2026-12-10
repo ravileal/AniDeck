@@ -7,14 +7,19 @@ import { detectTvMode } from './tvMode';
  * start the app when the viewer taps the launcher icon again: it hands the event to the document
  * that is already running (`webOSRelaunch`). The document on screen is the tracker's React app, not
  * the shell, and the app had no listener — so the second tap did nothing and the TV stayed on the
- * screen that was behind. This module installs the listener: it activates the webOS window, brings
- * the app back to `/tv` (the 10-foot shelf) and re-focuses the first actionable element.
+ * screen that was behind. This module installs the listener: it brings the app back to `/tv` (the
+ * 10-foot shelf) and re-focuses the first actionable element.
  *
  * The field bug showed the limits of reasoning from the bundle alone: the handler ran when the
  * event was dispatched by hand, but the TV did nothing on the real icon tap. Every lifecycle signal
  * that can prove (or disprove) platform delivery is therefore beaconed to `GET /__tvdiag`, which
  * logs one stdout line per event (`[tvdiag] stage=relaunch&event=…`). The beacon is fire-and-forget:
  * it never blocks or breaks the navigation.
+ *
+ * The same field run proved `webOSRelaunch` *does* arrive, and that calling the platform activation
+ * APIs (`webOSSystem.activate`/`PalmSystem.activate`) right after it tore the document down —
+ * visible → hidden → unload → cold boot. The handler therefore only reasserts DOM focus; it never
+ * calls those APIs.
  *
  * `visibilitychange` covers the same transition when the TV engine resumes the page instead of
  * dispatching the relaunch event. It navigates through the SPA history (`pushState` + `popstate`)
@@ -33,11 +38,6 @@ export const TVDIAG_PATH = '/__tvdiag';
 interface TvRelaunchEnvironment {
   doc?: Document;
   win?: Window | null;
-}
-
-interface WebOsGlobals extends Window {
-  webOSSystem?: { activate?: () => void };
-  PalmSystem?: { activate?: () => void };
 }
 
 function isTvClient(win: Window): boolean {
@@ -68,26 +68,6 @@ export function sendTvDiag(win: Window, fields: Record<string, string>): void {
   }
 }
 
-/** webOS exposes window activation under two names across builds; try both, then DOM focus. */
-export function activatePlatform(win: Window): void {
-  const target = win as WebOsGlobals;
-  try {
-    target.webOSSystem?.activate?.();
-  } catch {
-    // Non-fatal: the navigation below still runs.
-  }
-  try {
-    target.PalmSystem?.activate?.();
-  } catch {
-    // Non-fatal.
-  }
-  try {
-    win.focus();
-  } catch {
-    // Non-fatal.
-  }
-}
-
 /** Prefer the rail's focused card; otherwise the first focusable element on the screen. */
 export function focusFirst(doc: Document = document): void {
   const target =
@@ -102,14 +82,19 @@ export function focusFirst(doc: Document = document): void {
 }
 
 /**
- * Activate the window, put the app back on `/tv` without a reload and re-focus after the route has
- * painted. The focus is deferred one task because the shelf is mounted by React in response to the
- * history event.
+ * Put the app back on `/tv` without a reload and re-focus after the route has painted. The focus is
+ * deferred one task because the shelf is mounted by React in response to the history event.
+ *
+ * The webOS build already brings the document forward and delivers `webOSRelaunch`; the platform
+ * activation calls (`webOSSystem.activate`/`PalmSystem.activate`) that used to live here tore the
+ * document down in the field (visible → hidden → unload → cold boot), so only DOM focus remains.
  */
 export function returnToTv(win: Window, doc: Document): void {
-  // Before navigating: the platform may have delivered the event without bringing the surface
-  // forward, and activate() is what actually raises the window on the webOS builds that support it.
-  activatePlatform(win);
+  try {
+    win.focus();
+  } catch {
+    // Non-fatal: the navigation below still runs.
+  }
   const { pathname, search } = win.location;
   if (pathname !== '/tv') {
     win.history.pushState({}, '', `/tv${search}`);
