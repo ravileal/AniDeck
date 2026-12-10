@@ -1,0 +1,34 @@
+{
+  "tokens": [
+    {
+      "name": "--bg",
+      "value": "#0b1422",
+      "role": "Page and shell background; the base layer behind every screen"
+    },
+    {
+      "name": "--surface",
+      "value": "#101c2e",
+      "role": "Raised surface for cards, panels and rows"
+    },
+    {
+      "name": "--text",
+      "value": "#eaf0f8",
+      "role": "Primary foreground for headings, copy and controls"
+    },
+    {
+      "name": "--muted",
+      "value": "#9fb4cd",
+      "role": "Secondary foreground for metadata, hints and inactive labels"
+    },
+    {
+      "name": "--accent",
+      "value": "#00c9a7",
+      "role": "Interactive emphasis for links, focus and positive state"
+    },
+    {
+      "name": "--danger",
+      "value": "#f87171",
+      "role": "Destructive and error emphasis for failed actions and alerts"
+    }
+  ]
+}
