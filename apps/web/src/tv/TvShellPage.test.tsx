@@ -664,7 +664,7 @@ describe('the top bar replaces the rail', () => {
     );
     expect(labels).toEqual(['Biblioteca', 'Lançamentos', 'Buscar']);
     expect(bar().querySelector('.tv-topnav-brand-img')?.getAttribute('src')).toContain(
-      'anideck-wordmark-wide',
+      'anideck-wordmark.webp',
     );
 
     // The bar is the shell's first row; the wall is below it, not beside it.

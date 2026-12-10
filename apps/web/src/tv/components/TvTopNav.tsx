@@ -172,7 +172,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   return (
     <nav className="tv-topnav" aria-label="Seções da TV" data-tv-topnav onKeyDown={onNavKeyDown}>
       <span className="tv-topnav-brand" aria-hidden="true">
-        <img className="tv-topnav-brand-img" src="/brand/anideck-wordmark-wide.webp" alt="" />
+        <img className="tv-topnav-brand-img" src="/brand/anideck-wordmark.webp" alt="" />
       </span>
 
       {fieldOpen ? (
