@@ -90,7 +90,7 @@ git commit -m "chore: setup design system worktree and tracker"
 ```
 themeLines=222 appTokens=6 uiVariables=38 tsxTotal=215
 tsxProd=141 tsxTest=74 cssFiles=8 cssLines=3282
-imports=103 importFiles=100 primitives=26
+imports=103 importFiles=100 primitives=32
 ```
 
 - [ ] **Step 2: Rodar e verificar que falha**
@@ -216,7 +216,7 @@ Expected: `1`.
 
 - [ ] **Step 3: Implementar o preview**
 
-HTML com `<style>` usando as variáveis do JSON, seções para as 26 primitivas listadas no inventário e um bloco de nota “ferramenta dev-only, fora do build e do gate”.
+HTML com `<style>` usando as variáveis do JSON, seções para as 32 primitivas listadas no inventário e um bloco de nota “ferramenta dev-only, fora do build e do gate”.
 
 - [ ] **Step 4: Rodar e verificar que passa**
 

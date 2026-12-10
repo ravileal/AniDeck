@@ -23,7 +23,7 @@ node scripts/design-system/inventory.mjs --check  # INVENTORY_OK ou divergência
 | `cssLines` | 3282 | 3282 | `apps/web/src/tv/tvSeries.css:1` (1454 linhas, o maior dos 8) | `find apps/web/src -name '*.css' -type f ! -name 'theme.css' -print0 \| xargs -0 cat \| wc -l` |
 | `imports` | 103 | 103 | `apps/web/src/App.tsx:2` (`import { … } from '@ravileal/ui'`) | `grep -rn -- "from '@ravileal/ui'" apps/web/src \| wc -l` |
 | `importFiles` | 100 | 100 | `apps/web/src/main.tsx:3` (import de efeito colateral, contado como menção) | `grep -rl -- '@ravileal/ui' apps/web/src \| wc -l` |
-| `primitives` | **33** | **26** | `apps/web/src/App.tsx:2` (amostra; lista completa abaixo) | `node scripts/design-system/inventory.mjs` |
+| `primitives` | 32 | 32 | `apps/web/src/App.tsx:2` (amostra; lista completa abaixo) | `node scripts/design-system/inventory.mjs` |
 
 ## Definições
 
@@ -41,35 +41,34 @@ node scripts/design-system/inventory.mjs --check  # INVENTORY_OK ou divergência
   (`grep -rl`). Os quatro que não têm declaração `from` são `apps/web/src/main.tsx:3`,
   `apps/web/src/pages/components/clampedBox.ts:16`, `apps/web/src/pages/components/icons.tsx:4`
   e `apps/web/src/theme.css:7`.
-- `primitives`: nomes distintos ligados em imports **de runtime** de `@ravileal/ui` em
-  `apps/web/src` (tipo `DataTableColumn` e `ItemGridLayout` ficam de fora por serem `import type`).
+- `primitives`: nomes distintos de componentes `@ravileal/ui` **renderizados como JSX em
+  `apps/web/src` produção** (`.tsx` exceto `*.test.tsx`/`*.spec.tsx`). Só entram ligações de
+  runtime presentes no mesmo arquivo do tag `<Nome …>`; hooks (`useToast`) e imports
+  `import type` (`DataTableColumn`, `ItemGridLayout`) ficam de fora.
 
-### Primitivas medidas (33)
+### Primitivas medidas (32)
 
 `Alert`, `Badge`, `Button`, `Card`, `CardBody`, `CopyValue`, `DataTable`, `EmptyState`,
 `FormField`, `IconButton`, `Item`, `ItemGrid`, `ListCard`, `ListRow`, `Modal`, `NumberField`,
 `NumberStepper`, `PageHeader`, `ProgressBar`, `Radio`, `Section`, `Select`, `Skeleton`,
 `Spinner`, `Switch`, `Tabs`, `TagInput`, `TextInput`, `Textarea`, `ToastProvider`, `Tooltip`,
-`ViewSwitcher`, `useToast`.
+`ViewSwitcher`.
 
-Variações da mesma medição, para auditoria do pin: **35** se entrarem os dois nomes type-only;
-**32** se `useToast` (hook) for excluído; **28** se agrupadas por arquivo do kit
-(`Card`/`CardBody`/`Section` → `Card`, `Button`/`IconButton` → `Button`, `ListCard`/`ListRow` →
+Variações da mesma medição, para auditoria do pin: **33** se o hook `useToast` for contado como
+primitiva; **35** se entrarem também os dois nomes type-only; **28** se agrupadas por arquivo do
+kit (`Card`/`CardBody`/`Section` → `Card`, `Button`/`IconButton` → `Button`, `ListCard`/`ListRow` →
 `ListScreen`, `ToastProvider`/`useToast` → `Toast`); **27** se contadas só as que aparecem em
 pelo menos dois arquivos de produção.
 
-## Divergência de pin — NEEDS_CONTEXT
+## Ratificação do pin — 26 → 32
 
-`primitives` é o único pin que não reproduz: o spec afirma 26, mas a medição direta do código
-dá 33 nomes distintos importados em runtime (35 com os tipos). Nenhuma das variações acima
-produz 26. O script mantém o pin 26 intacto e falha alto em vez de trocar o número:
+O pin `primitives=26` vinha do recon e era erro factual: nenhuma definição mecânica sobre o
+código produzia 26. O controller ratificou a definição acima (componentes renderizados em JSX
+na produção, sem hooks nem `import type`) e o valor canônico **32**, prevalecendo a intenção do
+spec de "fatos provados contra o código" sobre o número do recon. Spec, plano e brief foram
+corrigidos para 32; o script mede 32 e `--check` fecha verde:
 
 ```
 $ node scripts/design-system/inventory.mjs --check
-primitives: measured=33 pin=26
-EXIT=1
+INVENTORY_OK
 ```
-
-Os outros dez pins reproduzem exatamente. A ratificação do número de primitivas (26 → 33, ou
-a definição que produz 26) precisa de decisão do controller antes que `--check` possa ficar
-verde e esta task seja marcada `done`.

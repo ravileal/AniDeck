@@ -28,7 +28,7 @@ Converter o front do anime-tracker em um design system documentado e rastreável
 
 - Monorepo Nx/pnpm; front em `apps/web` (React 18, Vite 6.4.5, TypeScript 5.9).
 - `theme.css`: 222 linhas, 6 tokens app mapeados em 38 variáveis `--ui-*` do kit. Dark default, light via `[data-theme]`.
-- 215 arquivos `.tsx` (141 produção, 74 teste); 26 primitivas do kit usadas em 103 imports/100 arquivos.
+- 215 arquivos `.tsx` (141 produção, 74 teste); 32 primitivas do kit usadas em 103 imports/100 arquivos.
 - Oito arquivos CSS, 3.282 linhas; `tv.css` (1.234) e `tvSeries.css` (1.454) concentram 82%.
 - Sem `DESIGN.md`, sem Storybook, sem guidelines. `docs/` tem `architecture.md`, `quality-gates.md` e planos históricos.
 - Branch atual `develop`, árvore limpa, commit `7680e8d`. `AGENTS.md` do repo exige gate verde e um branch por tarefa.

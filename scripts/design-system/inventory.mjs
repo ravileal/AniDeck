@@ -15,7 +15,8 @@
  *   imports — `import … from '@ravileal/ui'` statements.
  *   importFiles — files containing the `@ravileal/ui` specifier (`grep -rl`), which includes
  *                 the side-effect CSS import and mentions in comments.
- *   primitives — distinct runtime named bindings imported from `@ravileal/ui`.
+ *   primitives — distinct `@ravileal/ui` components rendered as JSX in production `.tsx`
+ *                 (runtime bindings only; `use*` hooks and `import type` are excluded).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -37,7 +38,7 @@ const PINS = Object.freeze({
   cssLines: 3282,
   imports: 103,
   importFiles: 100,
-  primitives: 26,
+  primitives: 32,
 });
 
 /** Exact `wc -l` semantics: one unit per newline character. */
@@ -89,6 +90,7 @@ function measure() {
     const text = readFileSync(path, 'utf8');
     if (text.includes('@ravileal/ui')) importFiles += 1;
     if (!/\.(tsx?|jsx?)$/.test(path)) continue;
+    const bindings = new Set();
     for (const match of text.matchAll(
       /import\s+(type\s+)?\{([^{}]*)\}\s*from\s*['"]@ravileal\/ui['"]/g,
     )) {
@@ -96,14 +98,21 @@ function measure() {
       if (match[1]) continue; // type-only import: not a runtime primitive
       for (const part of match[2].split(',')) {
         const binding = part.trim().match(/^(?:type\s+)?([A-Za-z_$][\w$]*)/);
-        if (binding && !/^\s*type\s/.test(part)) primitives.add(binding[1]);
+        if (binding && !/^\s*type\s/.test(part)) bindings.add(binding[1]);
       }
     }
     for (const match of text.matchAll(
       /import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s*['"]@ravileal\/ui['"]/g,
     )) {
       imports += 1;
-      primitives.add(match[1]);
+      bindings.add(match[1]);
+    }
+    // A primitive is a component actually rendered in production, not merely imported.
+    if (path.endsWith('.tsx') && !/\.(test|spec)\.tsx$/.test(path)) {
+      for (const name of bindings) {
+        if (/^use[A-Z]/.test(name)) continue; // hook, not a rendered component
+        if (new RegExp(`<${name}(?=[\\s/>])`).test(text)) primitives.add(name);
+      }
     }
   }
 
