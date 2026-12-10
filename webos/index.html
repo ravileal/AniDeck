@@ -96,51 +96,51 @@
       }
 
       /*
-       * The same three slivers as the app's `tv.css`, measured off the GIF's last frame: the two
-       * back cards lean hard and the front one is square to the frame, each rotating about its
-       * bottom-right corner so the deck converges at the mark's lower left. The front card stops
-       * short of the D's stem instead of tilting across it, and the two front cards carry a hard
-       * dark seam on their leading edge — the shadow between the sheets in the reference.
+       * The same three measured sheets as the app's `tv.css`: wedges traced off frame 30 of the
+       * GIF, `clip-path` in % of each box, the crevice between them left as real black geometry
+       * and the fills carrying the lockup's own top-to-bottom fall. No `rotate`: a rotated
+       * rectangle keeps its square corners and one of them hangs below the deck's foot.
        */
       #splash .brand-card {
         position: absolute;
-        width: 2.7%;
-        height: 15.6%;
-        border-radius: 12% / 2%;
-        transform-origin: 100% 100%;
-        will-change: transform, opacity;
-        animation: tv-splash-fan 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+        will-change: opacity, transform;
+        animation: tv-splash-sheet 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
       }
 
       #splash .brand-card[data-card='3'] {
-        --fan: -19deg;
-        top: 43.5%;
-        left: 39.5%;
+        top: 42.73%;
+        left: 36.55%;
+        width: 6.57%;
+        height: 20.47%;
+        clip-path: polygon(0% 10.3%, 31.1% 0%, 100% 100%, 1.6% 19.6%);
+        background:
+          linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 50%)),
+          linear-gradient(180deg, #5bdff3, #345a9a 85%, #2f4e8e);
         animation-delay: 1880ms;
-        background: #48bbe3;
       }
 
       #splash .brand-card[data-card='2'] {
-        --fan: -4deg;
-        top: 39.4%;
-        left: 40.1%;
-        width: 2.6%;
-        height: 13.5%;
-        box-shadow: -3px 0 0 #000;
+        top: 39.28%;
+        left: 38.59%;
+        width: 4.31%;
+        height: 21.05%;
+        clip-path: polygon(0% 10%, 55% 0%, 100% 100%, 0% 14.5%);
+        background:
+          linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 50%)),
+          linear-gradient(180deg, #f3b244, #a96432);
         animation-delay: 1980ms;
-        background: #eea345;
       }
 
       #splash .brand-card[data-card='1'] {
-        --fan: 0deg;
-        top: 38%;
-        left: 41.75%;
-        width: 1.5%;
-        height: 21.8%;
-        border-right: 7px solid #000;
-        box-shadow: -5px 0 0 #000;
+        top: 37.18%;
+        left: 41.07%;
+        width: 2.23%;
+        height: 26.02%;
+        clip-path: polygon(4.5% 5.9%, 100% 0%, 100% 100%, 85.5% 94.1%);
+        background:
+          linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 44%)),
+          linear-gradient(180deg, #ee4d78, #7a2f63);
         animation-delay: 2080ms;
-        background: #d94b77;
       }
 
       @keyframes tv-splash-zoom {
@@ -226,17 +226,17 @@
         }
       }
 
-      @keyframes tv-splash-fan {
+      @keyframes tv-splash-sheet {
         from {
           opacity: 0;
-          transform: translate3d(2%, 0, 0) rotate(0deg) scale(0.9);
+          transform: translate3d(12%, 0, 0);
         }
         45% {
           opacity: 1;
         }
         to {
           opacity: 1;
-          transform: translate3d(-1%, 0, 0) rotate(var(--fan)) scale(1);
+          transform: translate3d(-1%, 0, 0);
         }
       }
 
