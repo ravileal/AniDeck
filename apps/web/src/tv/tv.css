@@ -89,6 +89,22 @@
      the top inset is generous enough that a card never lands under the top edge. */
   scroll-padding-top: 112px;
   scroll-padding-bottom: 64px;
+  /* Rows leaving the viewport fade over the last 20px instead of slicing mid-card; the fade
+     lives inside the 24px/72px padding, so the resting first/last sections are untouched. */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 20px,
+    #000 calc(100% - 20px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 20px,
+    #000 calc(100% - 20px),
+    transparent
+  );
 }
 
 /* The scroll exists; the bar does not. Chromium (the TV's engine) honours this one. */

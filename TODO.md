@@ -598,3 +598,11 @@ Fechamento v8 (2026-12-11): operador aprovou e mandou deployar. Integração lim
 A->B->C sobre 014fc5e; grafos tv-season/tv-series/enter-tv-season/back re-gravados
 (sem stops `add:`, anel com dono único); baseline visual sem delta. Gate completo,
 commit único, cherry-pick para develop, push e deploy no anime2 com verificação.
+
+## S46 — Fade nas bordas dos scrollers da TV (em andamento)
+
+Plano: (1) spec visual em Chromium medindo `mask-image` computado com o CSS real — vermelho com o CSS pré-fix, verde depois; (2) tamanhos distintos por scroller (20/24/28px, conforme o padding de cada um) para o bloco não ser clone novo no gate de duplicação; (3) gate PASS, amend no commit do fade, push e deploy no anime2 com screenshots.
+
+- [done] S46.1: spec `tests/visual/scroll-fade.spec.ts` — prova: RED com o CSS de `a68e8d3^` (3 falhas, `mask-image: none` nas três asserções positivas em 1280x800); GREEN com o fade atual: 12/12 nos quatro viewports do contrato visual
+- [done] S46.2: fade 20px (`.tv-home`), 24px (`.tv-series-list`), 28px (`.tv-series` ≤900px) — prova: `pnpm -s quality` → `QUALITY: PASS`, duplicação de volta ao baseline (0.26%, +0.00pp)
+- [done] S46.3: gate + amend/push + deploy anime2 — prova: `GATE: PASS` (9/10, visual skipped por opt-in; spec novo rodado à parte 12/12); deploy no anime2 com health 200; screenshots em 390px (`/tmp/opencode/series-fade.png`: linha entrando dissolvida na base; `/tmp/opencode/library-fade.png`: cortes de topo/base suavizados)

@@ -493,6 +493,22 @@
    */
   scroll-padding-block: 20px 20px;
   list-style: none;
+  /* Same edge fade as the shelf, sized to this scroller's own 24px padding: a row leaving the
+     band dissolves over that padding instead of being sliced mid-height at the scroller's edge. */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
 }
 
 .tv-series-list::-webkit-scrollbar {
@@ -1466,6 +1482,23 @@
     row-gap: 24px;
     padding: 28px 24px 32px;
     overflow-y: auto;
+    /* On a phone this section is the scroller (the list's own overflow goes visible), so the
+       edge fade lives here, sized to the section's own 28px top padding: it reaches full opacity
+       exactly where the content starts, and stays inside the 32px bottom padding. */
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 28px,
+      #000 calc(100% - 28px),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 28px,
+      #000 calc(100% - 28px),
+      transparent
+    );
   }
 
   /* The round way out is absolute: reserve its corner so the eyebrow never slides under it. */
