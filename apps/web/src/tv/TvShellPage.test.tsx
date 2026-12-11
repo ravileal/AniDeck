@@ -653,7 +653,7 @@ describe('the first frame of /tv (T51 §4)', () => {
 // --- the bar ---------------------------------------------------------------
 
 describe('the top bar replaces the rail', () => {
-  it('paints the wordmark, the three destinations and nothing of the rail', async () => {
+  it('paints the mark, the three destinations and nothing of the rail', async () => {
     stubApi();
     renderShell();
 
@@ -668,7 +668,7 @@ describe('the top bar replaces the rail', () => {
     );
     expect(labels).toEqual(['Biblioteca', 'Lançamentos', 'Buscar']);
     expect(bar().querySelector('.tv-topnav-brand-img')?.getAttribute('src')).toContain(
-      'anideck-wordmark.webp',
+      'anideck-mark.webp',
     );
 
     // The bar is the shell's first row; the wall is below it, not beside it.
