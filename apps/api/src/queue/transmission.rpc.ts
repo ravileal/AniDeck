@@ -13,6 +13,7 @@
 
 /** Budget for a single RPC round trip; the executor has its own, larger, budget. */
 import { TransmissionUnavailableError } from './transmission.protocol.js';
+import { fetchWithTrace } from '../common/trace-fetch.js';
 
 export const TRANSMISSION_TIMEOUT_MS = 10_000;
 
@@ -86,7 +87,7 @@ export class TransmissionRpc {
     if (this.authorization !== null) headers['authorization'] = this.authorization;
 
     try {
-      return await fetch(this.url, {
+      return await fetchWithTrace(this.url, {
         method: 'POST',
         headers,
         body,

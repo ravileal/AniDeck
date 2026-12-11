@@ -17,6 +17,7 @@ import type {
   SubtitleStatusPayload,
 } from './queue.contracts.js';
 import type { QueueEventDeps } from './queue.ports.js';
+import { fetchWithTrace } from '../common/trace-fetch.js';
 
 /** The two terminal answers `complete` can give before the importer is involved. */
 const completionState = (item: QueueItem): CompletionOutcome | null => {
@@ -152,7 +153,7 @@ export class QueueEventService {
     const base = this.deps.config.hubUrl.replace(/\/+$/, '');
     const url = `${base}/activities/${PROGRESS_TICK_SLUG}/run`;
     try {
-      const response = await fetch(url, {
+      const response = await fetchWithTrace(url, {
         method: 'POST',
         signal: AbortSignal.timeout(PROGRESS_TICK_TIMEOUT_MS),
       });
