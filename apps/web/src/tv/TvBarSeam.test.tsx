@@ -150,14 +150,14 @@ describe('the shelf ⇄ bar seam', () => {
     expect((field() as HTMLInputElement).value).toBe('');
     expect(field()).not.toBeNull();
 
-    // The second Escape closes the field and the ring lands on the bar's first item.
+    // The second Escape closes the field and the ring lands back on the wall card it left
+    // (run anime-tracker-ui-v4): closing the search returns the viewer to browsing, not to
+    // the bar's first item.
     fireEvent.keyDown(field() as HTMLInputElement, { key: 'Escape' });
     await waitFor(() => expect(field()).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(barItem('library')));
-
-    // DEPOIS: ↓ returns to the wall, on the card it left.
-    fireEvent.keyDown(barItem('library'), { key: 'ArrowDown' });
     await waitFor(() => expect(document.activeElement).toBe(cards()[0]));
+
+    // DEPOIS: the wall holds the ring, on the card it left.
     expect(focusedId()).toBe('library:series:1');
   });
 });

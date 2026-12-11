@@ -3,6 +3,7 @@ import type { MutableRefObject } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { getPlayback } from '../../api/playback';
 import { playbackTarget } from '../../player/playbackTarget';
+import { focusTvSearchField } from '../focus/dom';
 import { playerLabel } from '../seriesNavigation';
 import { searchReturnOf } from '../tvSearchReturn';
 import { tvPlayState } from '../tvPlayState';
@@ -120,7 +121,15 @@ export function useShelfVerbs(options: ShelfVerbsOptions): ShelfVerbs {
   );
 
   const back = useCallback((): void => {
-    if (tvSearch.active) tvSearch.clear();
+    if (!tvSearch.active) return;
+    tvSearch.clear();
+    /*
+     * The term is cleared and the caret goes back to the field that owns it (run
+     * anime-tracker-ui-v4): the press happened on the wall, but the viewer was searching, and
+     * leaving the browser focus on a card made the first Escape look like it had closed the
+     * search instead of emptying it.
+     */
+    focusTvSearchField();
   }, [tvSearch]);
 
   return { activateAt, back };

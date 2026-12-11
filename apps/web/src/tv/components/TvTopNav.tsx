@@ -156,9 +156,22 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   }, [pathname]);
 
   const closeField = useCallback((): void => {
-    returnToItems.current = true;
+    /*
+     * The field was closed from inside it (Escape on an empty term): the search is over, so the
+     * ring goes back to **the wall**, on the card the shelf still paints as focused (run
+     * anime-tracker-ui-v4). Landing on the bar's first item left the viewer one stop above the
+     * screen they were browsing. `returnToItems` stays false so the items' effect does not steal
+     * the focus back; the bar's first item is only the fallback when no card is painted.
+     */
+    returnToItems.current = false;
     setFieldOpen(false);
-  }, []);
+    const card = document.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
+    if (card !== null) {
+      card.focus({ preventScroll: true });
+      return;
+    }
+    focusItem(0);
+  }, [focusItem]);
 
   /*
    * The way in: a grid handed the ring to the rail (`stage.enterRail`), and the bar — which is the

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -5047,6 +5048,40 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
     release();
     await waitFor(() => expect(card.getAttribute('data-pending')).toBe('none'));
     expect(watch).toHaveLength(1);
+  });
+
+  it('o mesmo retry escreve sob StrictMode (o efeito de montagem não deixa o signal abortado)', async () => {
+    // Run anime-tracker-ui-v4: `useEpisodeActions` aborted its one AbortController in the effect
+    // cleanup, and StrictMode's mount → cleanup → mount left it aborted for the life of the screen:
+    // OK on a failed row became a silent no-op (0 POST) in every dev build and in the browser
+    // contract. The controller is now created by the effect itself.
+    const series = failedSeries();
+    const watch: string[] = [];
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watch.push('watch');
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-strict' } });
+      },
+    });
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/tv/series/2']}>
+          <Routes>
+            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+            <Route path="/tv/play" element={<PlayProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    press('Enter');
+
+    await waitFor(() => expect(watch).toHaveLength(1));
+    expect(document.querySelector('[data-tv-dialog]')).toBeNull();
+    expect(playState()).toBeNull();
   });
 
   it('a second OK while the retry is on the wire is no second POST, and a new OK after it writes', async () => {

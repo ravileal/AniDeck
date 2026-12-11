@@ -360,13 +360,20 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  margin: 0 0 14px;
+  /*
+   * Room for the heading, and no more (run anime-tracker-ui-v4): the 30 px title and this gap are
+   * the whole 56 px the layout contract allows above the band (`tv-series-layout.spec.ts`), and the
+   * band has to keep 85 % of the panel even with the bigger type — 10 px of gap plus the tighter
+   * line below is what buys those pixels back without touching the approved heading size.
+   */
+  margin: 0 0 10px;
 }
 
 .tv-series-episodes-heading {
   margin: 0;
   font-size: 30px;
   font-weight: 600;
+  line-height: 1.05;
   letter-spacing: -0.01em;
   color: var(--text);
 }

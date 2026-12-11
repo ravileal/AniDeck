@@ -172,8 +172,16 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   });
 
   // One real signal for every write; unmount aborts the run instead of leaking four controllers.
+  // The controller is created **by the effect**, not by the ref alone: StrictMode runs the effect,
+  // its cleanup and the effect again on mount, and a controller created once would stay aborted for
+  // the life of the screen — every `POST …/watch` of a dev build became a silent no-op (run
+  // anime-tracker-ui-v4, measured: OK on a failed row wrote nothing).
   const actionAbort = useRef(new AbortController());
-  useEffect(() => () => actionAbort.current.abort(), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    actionAbort.current = controller;
+    return () => controller.abort();
+  }, []);
   const context = useCallback((): ActionContext => ({ signal: actionAbort.current.signal }), []);
 
   // `Baixar`: the same POST, without the trip; the season is re-read before the wait clears.

@@ -889,19 +889,28 @@ describe('the search lives in the bar and answers on the wall', () => {
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101?tv=1');
   });
 
-  it('Escape clears the query and closes the field back into the bar’s items', async () => {
+  it('Escape limpa a busca e devolve o caret ao campo; o Escape seguinte volta à parede', async () => {
     stubApi(1, threeAnimes);
     renderShell();
     await search('ble');
 
-    fireEvent.keyDown(field(), { key: 'Escape' });
+    // O viewer está na parede: ↓ entrega o anel às respostas, e o Escape nasce num cartão.
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards()[0]);
+
+    fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Escape' });
     expect(field().value).toBe('');
+    // Limpar a busca devolve o caret ao campo que a possui; a parede não rouba o foco.
+    expect(document.activeElement).toBe(field());
     await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
 
     fireEvent.keyDown(field(), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' }));
-    expect(bar().contains(document.activeElement)).toBe(true);
+    // Fechar o campo é voltar à parede, no cartão que ela pinta como focado.
+    const painted = document.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
+    expect(painted).not.toBeNull();
+    expect(document.activeElement).toBe(painted);
+    expect(bar().contains(document.activeElement)).toBe(false);
   });
 
   it('says when nothing was found, on the wall and not in the bar', async () => {

@@ -3649,6 +3649,22 @@
       "params": 3,
       "statements": 7
     },
+    "apps/api/src/tvdiag.controller.spec.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 4
+    },
+    "apps/api/src/tvdiag.controller.ts": {
+      "lines": 42,
+      "functionLines": 8,
+      "complexity": 3,
+      "cognitive": 3,
+      "depth": 0,
+      "params": 1,
+      "statements": 2
+    },
     "apps/api/src/watch/watch.controller.ts": {
       "lines": 33,
       "functionLines": 12,
@@ -6566,7 +6582,7 @@
       "cognitive": 3,
       "depth": 1,
       "params": 2,
-      "statements": 21
+      "statements": 19
     },
     "apps/web/src/tv/TvDetailShell.test.tsx": {
       "complexity": 4,
@@ -6706,13 +6722,29 @@
       "statements": 6
     },
     "apps/web/src/tv/TvSplash.tsx": {
-      "lines": 218,
-      "functionLines": 101,
+      "lines": 211,
+      "functionLines": 92,
       "complexity": 5,
       "cognitive": 3,
       "depth": 1,
       "params": 1,
-      "statements": 9
+      "statements": 7
+    },
+    "apps/web/src/tv/TvSplashLoader.test.tsx": {
+      "complexity": 5,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 1,
+      "statements": 12
+    },
+    "apps/web/src/tv/TvSplashLoader.tsx": {
+      "lines": 29,
+      "functionLines": 8,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 2
     },
     "apps/web/src/tv/components/TvRail.tsx": {
       "lines": 223,
@@ -6742,8 +6774,8 @@
       "statements": 20
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 249,
-      "functionLines": 163,
+      "lines": 262,
+      "functionLines": 176,
       "complexity": 4,
       "cognitive": 3,
       "depth": 1,
@@ -7418,7 +7450,7 @@
       "statements": 0
     },
     "apps/web/src/tv/focus/dom.ts": {
-      "lines": 40,
+      "lines": 55,
       "functionLines": 7,
       "complexity": 7,
       "cognitive": 3,
@@ -7957,8 +7989,8 @@
       "statements": 12
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 429,
-      "functionLines": 336,
+      "lines": 437,
+      "functionLines": 344,
       "complexity": 15,
       "cognitive": 16,
       "depth": 3,
@@ -8425,6 +8457,13 @@
       "params": 1,
       "statements": 4
     },
+    "apps/web/src/tv/shelf-screen/searchSectionWall.test.tsx": {
+      "complexity": 4,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 2,
+      "statements": 9
+    },
     "apps/web/src/tv/shelf-screen/slide.test.ts": {
       "complexity": 2,
       "cognitive": 1,
@@ -8557,8 +8596,8 @@
       "statements": 3
     },
     "apps/web/src/tv/shelf-screen/useShelfVerbs.ts": {
-      "lines": 127,
-      "functionLines": 81,
+      "lines": 136,
+      "functionLines": 89,
       "complexity": 5,
       "cognitive": 2,
       "depth": 2,
@@ -8590,6 +8629,13 @@
       "params": 1,
       "statements": 6
     },
+    "apps/web/src/tv/splashDeck.test.ts": {
+      "complexity": 7,
+      "cognitive": 8,
+      "depth": 2,
+      "params": 3,
+      "statements": 13
+    },
     "apps/web/src/tv/tvFocusMemory.ts": {
       "lines": 58,
       "functionLines": 8,
@@ -8616,6 +8662,22 @@
       "depth": 2,
       "params": 2,
       "statements": 7
+    },
+    "apps/web/src/tv/tvRelaunch.test.ts": {
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 13
+    },
+    "apps/web/src/tv/tvRelaunch.ts": {
+      "lines": 166,
+      "functionLines": 56,
+      "complexity": 6,
+      "cognitive": 4,
+      "depth": 1,
+      "params": 2,
+      "statements": 16
     },
     "apps/web/src/tv/tvSearch.tsx": {
       "lines": 118,
@@ -8693,6 +8755,15 @@
       "depth": 1,
       "params": 3,
       "statements": 9
+    },
+    "apps/web/src/tv/useSplashWait.ts": {
+      "lines": 81,
+      "functionLines": 34,
+      "complexity": 5,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 1,
+      "statements": 8
     },
     "apps/web/src/tv/useTvFocus.test.tsx": {
       "complexity": 3,
@@ -9526,21 +9597,14 @@
       "depth": 0,
       "params": 0,
       "statements": 0
-    },
-    "apps/web/src/tv/shelf-screen/searchSectionWall.test.tsx": {
-      "complexity": 4,
-      "cognitive": 1,
-      "depth": 1,
-      "params": 2,
-      "statements": 9
     }
   },
   "duplication": {
     "keyVersion": 2,
     "percentage": 0.027,
     "clones": 2,
-    "lines": 87589,
-    "tokens": 475547,
+    "lines": 87641,
+    "tokens": 476058,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

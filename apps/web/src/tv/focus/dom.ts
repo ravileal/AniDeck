@@ -38,3 +38,18 @@ export function isInRail(target: unknown): boolean {
   if (typeof element.closest !== 'function') return false;
   return (element.closest as (selector: string) => Element | null)(NAVIGATION) !== null;
 }
+
+/**
+ * The TV search field, when a bar paints one (run anime-tracker-ui-v4).
+ *
+ * Escape on the wall under a standing query is "limpar tudo": the term goes and the **caret comes
+ * back to the field**, because that is where the viewer was typing and the wall's ring must not
+ * steal it on the way back. The shelf and the bar are different subtrees (the field lives in the
+ * top bar), so the intent travels as a DOM focus on the one element the bar marks for it.
+ */
+export function focusTvSearchField(): boolean {
+  const field = document.querySelector<HTMLInputElement>('[data-tv-rail-search] input');
+  if (field === null) return false;
+  field.focus({ preventScroll: true });
+  return true;
+}
