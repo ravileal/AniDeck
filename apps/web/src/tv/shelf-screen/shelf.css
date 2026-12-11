@@ -109,6 +109,53 @@
   display: none;
 }
 
+/* --- the card's ring, on the card's own box (operator's v7 defect 2) --------- */
+
+/*
+ * The focused card of the shelves wears the one ring of the mode **around the card**, not around
+ * the poster: the band and the glow belong to `.tv-tile` — the button that carries the poster, the
+ * title and (on a live tile) the episode and the meta line — so the whole object is inside the
+ * rectangle the viewer sees selected. The poster keeps only its resting shadow.
+ *
+ * The ring is drawn 3px outside the card, so its radius is the card's 16px plus those 3px; a band at
+ * `inset: -3px` that inherited the card's radius cut the corners 3px short and let the page show
+ * through them. The episode card is excluded: it already rings its own box in this file.
+ */
+.tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile) {
+  z-index: 2;
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile)::before {
+  position: absolute;
+  inset: -3px;
+  z-index: 4;
+  padding: 3px;
+  border-radius: calc(16px + 3px);
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
+}
+
+/* One ring per card: the poster's inner band gives way to the card's own. */
+.tv-shelf .tv-tile[data-focused='true'] .tv-tile-thumb {
+  box-shadow: var(--ui-shadow);
+}
+
+.tv-shelf .tv-tile[data-focused='true'] .tv-tile-thumb:not(.tv-episode-still)::before {
+  content: none;
+}
+
 /* --- the row's lateral arrows ---------------------------------------------- */
 
 /*
@@ -413,7 +460,8 @@
   inset: -3px;
   z-index: 4;
   padding: 3px;
-  border-radius: 19px;
+  /* 16px of the card + the 3px the band is drawn outside it: the corners stay parallel. */
+  border-radius: calc(16px + 3px);
   background: var(--tv-brand-grad);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,

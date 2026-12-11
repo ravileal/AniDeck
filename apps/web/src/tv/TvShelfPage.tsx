@@ -206,7 +206,13 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   // ---- the ring -----------------------------------------------------------
 
   const flat = useMemo(() => flatStops(view), [view]);
-  const { focusedId, steered, focusCard } = useShelfFocus({ flat, searchActive: tvSearch.active });
+  const { focusedId, steered, focusCard } = useShelfFocus({
+    flat,
+    // The field owns the wall (answers or the cour) from the moment it opens, not only once a term
+    // stands: nothing on the wall may paint as selected while the caret is in the bar (v7 defects 4/7).
+    searchOpen: tvSearch.active || tvSearch.browse,
+    ringOwner: stage.ringOwner,
+  });
   const { registerGrid, columnsForSection } = useShelfGrids(view, gridColumns);
   const { cardElements, registerCard } = useShelfCards();
   /** The page's own scrollport: `.tv-home`, which is what `scroll-padding` and the pass act on. */
@@ -262,6 +268,13 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   const loading = library.loading && series.length === 0;
   const empty = !loading && series.length === 0;
 
+  /**
+   * One selected control at a time (operator's v7 defect 4): while the bar or the search field owns
+   * the ring, the wall paints no card. The ring's own state (`focusedId`) is untouched — the stop is
+   * still where the viewer left it, and `↓`/`Escape` give it back focused.
+   */
+  const paintedId = stage.ringOwner === 'grid' ? focusedId : null;
+
   return (
     <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
       {/* The library's status lines belong to the library: a query — or the cour the field opens on
@@ -274,7 +287,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
       />
       <ShelfWall
         view={view}
-        focusedId={focusedId}
+        paintedId={paintedId}
         registerGrid={registerGrid}
         registerCard={registerCard}
         onActivate={activateAt}

@@ -101,6 +101,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const stage = useTvStage();
+  const claimRing = stage.claimRing;
   const { setBrowsing } = useTvSearch();
   const [fieldOpen, setFieldOpen] = useState(false);
   /**
@@ -113,8 +114,12 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   /** The wall card the bar took the ring from, so `↓` can hand it back without a query. */
   const lastCard = useRef<HTMLElement | null>(null);
-  /** The field was closed from inside it: the ring goes back to the first item, next render. */
-  const returnToItems = useRef(false);
+  /** The item the field's arrow gives the ring back to, next render (operator's v7 defect 6). */
+  const returnToItem = useRef<string | null>(null);
+  /** Escape closed the field: the ring goes back to the wall card next render. */
+  const returnToWall = useRef(false);
+  /** The item that opened the field, so its arrow lands where the viewer pressed. */
+  const openedFrom = useRef<string | null>(null);
   /** The last `railToken` this bar answered, so one hand-over is one landing. */
   const answeredRail = useRef(0);
 
@@ -131,6 +136,19 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const currentIndex = Math.max(
     0,
     DESTINATIONS.findIndex((destination) => destination.id === current),
+  );
+
+  /**
+   * The index of an item by id, or the route's destination when the id is not (or no longer) in the
+   * bar. `search` is the last item, after the two destinations.
+   */
+  const indexOfItem = useCallback(
+    (id: string | null): number => {
+      if (id === 'search') return DESTINATIONS.length;
+      const found = DESTINATIONS.findIndex((destination) => destination.id === id);
+      return found < 0 ? currentIndex : found;
+    },
+    [currentIndex],
   );
 
   /*
@@ -171,23 +189,27 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     card?.focus();
   }, [stage]);
 
-  const openSearch = useCallback((): void => {
-    returnToItems.current = false;
-    /*
-     * The answers are painted by the shelf's wall, and only `/tv` renders it (run
-     * anime-tracker-ui-v3). On the season, the series and the preview the field would open with
-     * nowhere to show its answers, so the press goes home first and the bar that mounts there
-     * answers the request.
-     */
-    if (pathname !== '/tv') {
-      requestTvSearch();
-      // Voltar with this search open owes the viewer the route they were browsing (defect 9).
-      rememberSearchOrigin(`${pathname}${search}`);
-      navigate({ pathname: '/tv', search });
-      return;
-    }
-    setFieldOpen(true);
-  }, [navigate, pathname, search]);
+  const openSearch = useCallback(
+    (fromItem: string | null = null): void => {
+      openedFrom.current = fromItem;
+      /*
+       * The answers are painted by the shelf's wall, and only `/tv` renders it (run
+       * anime-tracker-ui-v3). On the season, the series and the preview the field would open with
+       * nowhere to show its answers, so the press goes home first and the bar that mounts there
+       * answers the request.
+       */
+      if (pathname !== '/tv') {
+        requestTvSearch();
+        // Voltar with this search open owes the viewer the route they were browsing (defect 9).
+        rememberSearchOrigin(`${pathname}${search}`);
+        navigate({ pathname: '/tv', search });
+        return;
+      }
+      claimRing('field');
+      setFieldOpen(true);
+    },
+    [claimRing, navigate, pathname, search],
+  );
 
   /**
    * The request a bar on another route left behind: the field opens, once, when the wall that
@@ -211,49 +233,53 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
        */
       discardSearchOrigin();
       setFieldOpen(false);
+      claimRing('grid');
       return;
     }
     if (!claimTvSearchRequest()) return;
-    returnToItems.current = false;
+    returnToItem.current = null;
+    claimRing('field');
     setFieldOpen(true);
-  }, [pathname]);
+  }, [claimRing, pathname]);
 
   const closeField = useCallback((): void => {
     /*
      * The field was closed from inside it (Escape on an empty term): the search is over, so the
      * ring goes back to **the wall**, on the card the shelf still paints as focused (run
      * anime-tracker-ui-v4). Landing on the bar's first item left the viewer one stop above the
-     * screen they were browsing. `returnToItems` stays false so the items' effect does not steal
-     * the focus back; the bar's first item is only the fallback when no card is painted.
+     * screen they were browsing.
      *
      * A search opened from **another route** was a trip to the wall to find its answers (defect 9,
      * run anime-tracker-ui-v6): closing it gives the route back instead of leaving the viewer on
      * `/tv`, one screen away from where they pressed «Buscar».
      */
-    returnToItems.current = false;
     setFieldOpen(false);
+    claimRing('grid');
     const origin = claimSearchOrigin();
     if (origin !== null && origin !== `${pathname}${search}`) {
       navigate(origin);
       return;
     }
-    const card = document.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
-    if (card !== null) {
-      card.focus({ preventScroll: true });
-      return;
-    }
-    focusItem(0);
-  }, [focusItem, navigate, pathname, search]);
+    /*
+     * The card is painted again only after this render (the wall stops painting it while the field
+     * owns the ring), so the landing is the effect below, not a selector read now.
+     */
+    returnToWall.current = true;
+  }, [claimRing, currentIndex, focusItem, navigate, pathname, search]);
 
   /**
-   * The arrow of the expanded field: the menu comes back and takes the ring (operator's correction
-   * 9, run anime-tracker-ui-v5). «Biblioteca · Lançamentos · Buscar» are always one press away, so
-   * leaving the search never strands the viewer on the wall.
+   * The arrow of the expanded field: the menu comes back and takes the ring, on the item the viewer
+   * pressed — «Buscar» when the field was opened from it, else the destination of the route
+   * (operator's v7 defect 6). Leaving the search never strands the viewer on the wall with nothing
+   * selected, and never parks the ring on the first item regardless of where they were.
    */
   const backToMenu = useCallback((): void => {
-    returnToItems.current = true;
+    const target = openedFrom.current;
+    openedFrom.current = null;
+    returnToItem.current = target ?? current;
     setFieldOpen(false);
-  }, []);
+    claimRing('bar');
+  }, [claimRing, current]);
 
   /*
    * The way in: a grid handed the ring to the rail (`stage.enterRail`), and the bar — which is the
@@ -268,27 +294,51 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   /*
    * The items are unmounted while the field is open, so the ring can only be handed back after the
-   * render that brings them back — one effect, one flag, no timer.
+   * render that brings them back — one effect, one flag, no timer. The landing is the item that
+   * opened the field (`Buscar`, say) or the destination of the route, never a hardcoded first item.
    */
   useEffect(() => {
-    if (fieldOpen || !returnToItems.current) return;
-    returnToItems.current = false;
-    focusItem(0);
-  }, [fieldOpen, focusItem]);
+    if (fieldOpen || returnToItem.current === null) return;
+    const target = returnToItem.current;
+    returnToItem.current = null;
+    focusItem(indexOfItem(target));
+  }, [fieldOpen, focusItem, indexOfItem]);
+
+  /*
+   * Escape's landing: the field is gone, so the wall paints its card again in this same commit —
+   * and the ring goes back to it, exactly where the viewer left it (run anime-tracker-ui-v4).
+   *
+   * When the wall has not repainted a card yet (the term was cleared and the cour is still empty),
+   * nothing here takes the ring: the shelf's own default stop lands it as soon as a card exists. A
+   * fallback to the bar would put the ring on a menu item the viewer did not choose.
+   */
+  useEffect(() => {
+    if (fieldOpen || !returnToWall.current) return;
+    returnToWall.current = false;
+    document
+      .querySelector<HTMLElement>('[data-tv-card][data-focused="true"]')
+      ?.focus({ preventScroll: true });
+  }, [fieldOpen]);
 
   const activate = useCallback(
     (id: string): void => {
       if (id === 'search') {
-        openSearch();
+        openSearch('search');
         return;
       }
+      /*
+       * Picking a destination is the bar keeping the ring (operator's v7 defect 4): the screen the
+       * item opens paints its own content, and the bar item stays the one selection instead of the
+       * fresh wall lighting its first card under a menu that is already focused.
+       */
+      claimRing('bar');
       if (id === 'season') {
         navigate({ pathname: '/tv/season', search });
         return;
       }
       onPick('library');
     },
-    [navigate, onPick, openSearch, search],
+    [claimRing, navigate, onPick, openSearch, search],
   );
 
   const onNavKeyDown = useTopNavRemote({

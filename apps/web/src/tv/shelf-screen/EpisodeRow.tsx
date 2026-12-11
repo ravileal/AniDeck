@@ -15,7 +15,8 @@ import type { TvHomeSection } from './types';
 export interface EpisodeRowProps {
   section: TvHomeSection;
   sectionIndex: number;
-  focusedId: string | null;
+  /** The card painted as selected, or `null` while another subtree holds the ring. */
+  paintedId: string | null;
   columns: number;
   registerGrid: (id: string) => (element: HTMLElement | null) => void;
   registerCard: (id: string) => (element: HTMLElement | null) => void;
@@ -23,9 +24,9 @@ export interface EpisodeRowProps {
 }
 
 export function EpisodeRow(props: EpisodeRowProps): ReactElement {
-  const { section, sectionIndex, focusedId, columns, registerGrid, registerCard, onActivate } =
+  const { section, sectionIndex, paintedId, columns, registerGrid, registerCard, onActivate } =
     props;
-  const dimmed = dimmedIds(section.cards, focusedId, columns);
+  const dimmed = dimmedIds(section.cards, paintedId, columns);
 
   return (
     <SectionShell
@@ -39,7 +40,7 @@ export function EpisodeRow(props: EpisodeRowProps): ReactElement {
         <EpisodeTile
           key={card.id}
           card={card}
-          focused={focusedId === card.id}
+          focused={paintedId === card.id}
           dimmed={dimmed.has(card.id)}
           register={registerCard(card.id)}
           onActivate={() => {

@@ -554,3 +554,34 @@ Plano externalizado antes de tocar em código. Um escritor nesta worktree; sem c
 - [done] S18.2: passo 2 — probe de equivalência reload × remount SPA numa tela (exceto `/tv/play`); só se equivaler (mesmo grafo: caixas e destinos), adotar remount via navegação SPA limpando `sessionStorage` de foco como `interactions/harness.ts`; prova: grafos idênticos nos dois modos + tempo do remount na mesma tela; se divergir, manter reload e reportar. Grafo reload capturado em `/tmp/opencode/tvnav-fast2/tv-reload.json` (update isolado, arquivo restaurado). Resultado: JSON reload × remount `EQUAL` (cópias em `/tmp/opencode/tvnav-fast2/tv-{reload,remount}.json`), diff contra o versionado = os mesmos 15 `node ~`; tempos `/tv` sob a mesma contenção de lane vizinha: reload 44,3 s × remount 12,3 s (parede do comando, `VISUAL_PORT=5331`)
 - [done] S18.3: passo 3 — `TV_NAV_UPDATE=1 pnpm tv-nav` uma vez, inspecionar diff dos grafos (só caixas deslocadas pelo remodel, nenhum controle novo/sumido sem explicação), reexecutar `pnpm tv-nav` completo sem update verde; prova: diff inspecionado + PASS nas telas de setas. Re-gravação: 28 passed / 2 failed em 911 s (falhas: `enter-tv` timeout de 900 s no âncora sob contenção e Enter do player, pré-existente — ver abaixo). Diff inspecionado: grafos de setas só com `y` de caixa deslocado (`tv`: 15 nós +46/+94 e caixas das arestas derivadas; `tv-series`: 13 nós −6), nenhum nó/aresta/destino/caminho novo ou sumido; interações: `back-preview` (painted), `search`/`search-back` (painted/nota/foco) e `enter-tv-series` (4 ativações healed) reproduzidos byte a byte com o harness original + grafos antigos (`/tmp/opencode/tvnav-fast2/orig-interactions.log`) — grafos velhos contra o remodel, não efeito do pool/remount. Reexecução sem update nº 1: 28/30 em 309,9 s, telas de setas todas PASS (`tv` 10,3 s, `tv-season` 13,5 s, `tv-series` 10,1 s, `tv-anilist` 2,4 s, player 20,6 s); falhas: Enter do player (pré-existente, falha igual isolada e na lane vizinha com harness original) e `back-season` timeout de contenção (isolado depois: PASS 1,7 s; `enter-tv` isolado com remount: PASS 41,0 s). Uma segunda rodada completa sob contenção de várias lanes: 26/30 com flakes rotativos de timeout (a lane vizinha, sem pool/remount, tem os mesmos timeouts de 15 min)
 - [done] S18.4: gate final — `node scripts/gate.sh` (sem VISUAL) PASS; prova: `GATE: PASS`, 9/10 etapas verdes (visual skipped sem `VISUAL=1`), parede 30,7 s; `git diff --stat`/`git status --short` só nos owner paths da spec (`TODO.md`, `tests/tv-nav/harness.ts`, grafos `tv`/`tv-series` e 4 de interação). Sem commit/push/merge; produção intocada; tolerâncias intactas. Execuções usaram `VISUAL_PORT=5331` (lane vizinha na 5321 e porta 5300 disputada)
+
+## S19 — Lote de defeitos do operador v7 (run `anime-tracker-ui-v7`, em andamento)
+
+Base de trabalho `origin/develop`; lanes novas em `/home/ravi/projects/.worktrees/anime-tracker-ui-v7-lane{1,2}`,
+integracao em `.../anime-tracker-ui-v7`, um dono por arquivo. Prints 1920x1080 antes de gate/baseline/commit;
+decisao final do operador. `origin/develop` andou no meio do run (`bc1025b` -> `791a576` -> `a3eb628`, so
+harness tv-nav de outro run); a integracao final usa `a3eb628`.
+
+- [done] F1 chrome/barra/busca/home (defeitos 2-home, 3, 4, 5-barra, 6, 7): `ringOwner grid|bar|field` +
+  `claimRing` no `tvStage` (um controle pintado por vez em seta, clique e retorno), seta VOLTAR devolve o anel
+  ao item que abriu o campo, busca abre com 0 cards, `TvLoading` na primeira resposta com label/marca em 960px,
+  vazio centrado, anel do `.tv-tile` na caixa externa (titulo/meta dentro), raio do anel por geometria
+  (campo 20->23, card 16->19). Provas: `tests/tv-nav/v7-chrome.spec.ts` 11/11, web 169 arquivos/2140 testes,
+  tsc/prettier/eslint limpos, `prints/01-chrome/` + `measured.json`.
+- [done] F2 serie/temporada (defeitos 1, 2-temporada, 5-serie, 8): `tvSeries.css` sem `--accent` (63 hits em
+  3 estados + dialogo -> 0), anel da temporada na caixa externa, cantos com raio do controle, backdrop da serie
+  em `position: fixed` (barra sobre a arte, ancestrais `rgba(0,0,0,0)`). Provas: RED 14 falhas antes,
+  72 arquivos/1108 testes depois, tsc 0, `prints/02-serie/` + `measured-{before,after}.json`.
+- [done] Integracao (working tree, sem commit) sobre `a3eb628`: `01-chrome.patch` (21 arquivos) + `02-serie.patch`
+  (4 arquivos), os dois com `git apply --check` limpo; 169 arquivos/**2152 testes PASS**, `tsc --noEmit` 0.
+- [pending] Aval do operador sobre os prints. Sem aval: nada de gate/baseline/commit/push/deploy.
+- [pending] Pos-aval: re-record so do campo `painted` de `tests/tv-nav/interactions/graph/{search,search-back,back-preview}.json`
+  no harness novo (`a3eb628`); baseline visual direcionado; `GATE: PASS`.
+- [pending] Commit unico com caminhos explicitos, cherry-pick em develop, push, deploy anime2 e verificacao ao vivo.
+  Grafos `tv`, `tv-series`, `enter tv-series` e `play` continuam nomeados como pre-existentes/outra frente.
+
+Fechamento v7 (2026-12-11): operador aprovou e mandou deployar. Integração das frentes
+01/02 sobre a3eb628 aplicada sem conflito; grafos search/search-back/back-preview
+re-gravados (campo `painted` vazio com o campo focado); baseline visual sem mudança
+(só pintura). Gate completo, commit único, cherry-pick para develop, push e deploy no
+anime2 com verificação ao vivo.

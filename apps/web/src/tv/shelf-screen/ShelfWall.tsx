@@ -12,7 +12,12 @@ import type { TvHomeCard, TvHomeSection } from './types';
  */
 export interface ShelfWallProps {
   view: readonly TvHomeSection[];
-  focusedId: string | null;
+  /**
+   * The card painted as selected, or `null` when the ring belongs to another subtree (the bar's
+   * items, the search field). The page paints **one** selected control at a time, so the wall's last
+   * card lets go the moment the bar carries the ring (operator's v7 defect 4).
+   */
+  paintedId: string | null;
   registerGrid: (id: string) => (element: HTMLElement | null) => void;
   registerCard: (id: string) => (element: HTMLElement | null) => void;
   onActivate: (sectionIndex: number, index: number) => void;
@@ -27,7 +32,7 @@ export interface ShelfWallProps {
 }
 
 export function ShelfWall(props: ShelfWallProps): ReactElement {
-  const { view, focusedId, registerGrid, registerCard, onActivate, columnsFor, band } = props;
+  const { view, paintedId, registerGrid, registerCard, onActivate, columnsFor, band } = props;
 
   return (
     <>
@@ -36,7 +41,7 @@ export function ShelfWall(props: ShelfWallProps): ReactElement {
           key={section.id}
           section={section}
           sectionIndex={sectionIndex}
-          focusedId={focusedId}
+          paintedId={paintedId}
           columns={columnsFor(sectionIndex)}
           registerGrid={registerGrid}
           registerCard={registerCard}

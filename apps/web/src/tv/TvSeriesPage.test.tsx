@@ -3232,6 +3232,85 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
   });
 });
 
+/**
+ * Run anime-tracker-ui-v7, defeito 1: the operator still saw teal on this screen — text, seals, the
+ * primary action's dial and the wait rings. The accent left the whole sheet, so no state (focused,
+ * busy, active, hover) can paint it; every one of them is the brand's pink→amber.
+ */
+describe('<TvSeriesPage /> — o teal saiu da página da série (run anime-tracker-ui-v7, defeito 1)', () => {
+  it('a folha da série não cita o accent em lugar nenhum', () => {
+    const source = seriesCss();
+    expect(source.length).toBeGreaterThan(0);
+    expect(source).not.toMatch(/var\(--accent\b/);
+    expect(source).not.toMatch(/#00c9a7/i);
+  });
+
+  it('textos e selos vestem a marca: eyebrow, nota, próximo EP e flash', () => {
+    expect(cssRule('.tv-series-eyebrow')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+    expect(cssRule('.tv-series-score')).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(cssRule('.tv-series-score')).toMatch(/color:\s*var\(--tv-night\)/);
+    expect(cssRule('.tv-series-flash')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+    expect(cssRule('.tv-series-next')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+    expect(cssRule('.tv-dialog-eyebrow')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+  });
+
+  it('a ação primária (o dial do episódio) é da marca, nunca do accent', () => {
+    const ring = cssRule('.tv-series-orb-ring');
+    expect(ring).toMatch(/var\(--tv-brand-from\b/);
+    expect(ring).toMatch(/var\(--tv-brand-to\b/);
+    expect(ring).not.toMatch(/var\(--accent\b/);
+    expect(cssRule('.tv-series-orb-glyph')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+    expect(cssRule('.tv-series-orb-busy')).toMatch(/var\(--tv-brand-from\b/);
+    expect(cssRule('.tv-series-thumb-bar')).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+  });
+
+  it('os selos de estado e a linha de ação são da marca', () => {
+    for (const tone of ['progress', 'success']) {
+      const rule = cssRule(`.tv-series-status-tag[data-tone='${tone}']`);
+      expect(rule).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
+      expect(rule).toMatch(/color:\s*var\(--tv-brand-from\)/);
+      expect(rule).not.toMatch(/var\(--accent\b/);
+    }
+    expect(cssRule(".tv-series-item-state[data-tone='action']")).toMatch(
+      /color:\s*var\(--tv-brand-from\)/,
+    );
+    expect(cssRule('.tv-series-spinner')).toMatch(/border-top-color:\s*var\(--tv-brand-from\)/);
+  });
+});
+
+/**
+ * Run anime-tracker-ui-v7, defeito 5: the 3 px band had `border-radius` guessed instead of the
+ * button's own, and at every corner a sliver of the card's fill showed between the band and the page.
+ * The invariant is the one the operator asked for: the ring's radius is the button's radius.
+ */
+describe('<TvSeriesPage /> — o anel fecha no raio do botão (run anime-tracker-ui-v7, defeito 5)', () => {
+  it.each([
+    ".tv-series-item[data-focused='true']::before",
+    ".tv-series-chip[data-focused='true']::before",
+    ".tv-series-back[data-focused='true']::before",
+  ])('%s usa border-radius: inherit, sem raio numérico', (selector) => {
+    const band = cssRule(selector);
+    expect(band).toMatch(/border-radius:\s*inherit/);
+    expect(band).not.toMatch(/border-radius:\s*\d/);
+    expect(band).toMatch(/mask-composite:\s*exclude/);
+  });
+});
+
+/**
+ * Run anime-tracker-ui-v7, defeito 8: `/tv/series/:id` painted no surface behind the bar (the shell
+ * already does not), but the art started *below* it, so the viewer read a flat strip of `--bg` as
+ * "the bar has a background". The art is fixed to the viewport, like the preview's, and reaches the
+ * first pixel; the bar itself stays transparent.
+ */
+describe('<TvSeriesPage /> — a arte cobre a barra (run anime-tracker-ui-v7, defeito 8)', () => {
+  it('o backdrop é fixo na viewport, não preso à área abaixo da barra', () => {
+    const backdrop = cssRule('.tv-series-backdrop');
+    expect(backdrop).toMatch(/position:\s*fixed/);
+    expect(backdrop).toMatch(/inset:\s*0/);
+    expect(backdrop).not.toMatch(/position:\s*absolute/);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // the paint of S2: art, ring and the scrim
 // ---------------------------------------------------------------------------
@@ -3271,7 +3350,9 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
     expect(shared).toMatch(/mask-composite:\s*exclude/);
     const ring = cssRule('.tv-series-download-ring');
     expect(ring).toMatch(/conic-gradient\(/);
-    expect(ring).toMatch(/var\(--accent\b/);
+    expect(ring).toMatch(/var\(--tv-brand-from\b/);
+    expect(ring).toMatch(/var\(--tv-brand-to\b/);
+    expect(ring).not.toMatch(/var\(--accent\b/);
     expect(ring).toMatch(/animation:\s*tv-series-ring-spin 900ms linear infinite/);
 
     const source = seriesCss();
@@ -5825,6 +5906,8 @@ describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
     const progress = blocks.find((block) => block.includes('--download-progress')) ?? '';
     expect(progress).toMatch(/conic-gradient\(/);
     expect(progress).toMatch(/var\(--download-progress\)/);
+    expect(progress).toMatch(/var\(--tv-brand-from\b/);
+    expect(progress).not.toMatch(/var\(--accent\b/);
     expect(progress).toMatch(/animation:\s*tv-series-ring-spin 900ms linear infinite/);
   });
 });
@@ -5837,7 +5920,8 @@ describe('<TvSeriesPage /> — borda do download preenchida (frente 12)', () => 
     expect(border).toMatch(/inset:\s*0/);
     expect(border).toMatch(/border-radius:\s*inherit/);
     expect(border).toMatch(/conic-gradient\(/);
-    expect(border).toMatch(/var\(--accent\b/);
+    expect(border).toMatch(/var\(--tv-brand-from\b/);
+    expect(border).not.toMatch(/var\(--accent\b/);
     expect(border).toMatch(/var\(--download-progress\)/);
     expect(border).toMatch(/mask:\s*radial-gradient/);
     // `border-image` não arredonda: a moldura é um elemento pseudo com máscara, nunca uma imagem.

@@ -34,9 +34,15 @@ export interface SearchState {
   browseFailed: boolean;
 }
 
-/** The status line under the results heading, or `undefined` when the answers speak for themselves. */
+/**
+ * The status line under the results heading, or `undefined` when the answers speak for themselves.
+ *
+ * The wait of a **first** query is not a line: it is the mode's one loading block (`TvLoading`,
+ * `searchSectionOf`). A re-query with answers already on the wall keeps them and says the wait here,
+ * so the screen never blinks between two keystrokes.
+ */
 function searchNoteOf(search: SearchState): string | undefined {
-  if (search.searching) return 'Buscando…';
+  if (search.searching) return search.results.length === 0 ? undefined : 'Buscando…';
   if (search.failed) return 'A busca falhou.';
   if (search.results.length === 0) return `Nenhum resultado para «${search.query}».`;
   return undefined;
@@ -81,6 +87,8 @@ export function searchSectionOf(search: SearchState): TvHomeSection | null {
       id: 'search',
       title: `Resultados para “${search.query}”`,
       cards: search.results.map(resultCard),
+      // The first answer is still being read: the mode's one loading block, exactly as the cour.
+      loading: search.searching && search.results.length === 0 ? 'Buscando…' : undefined,
       note: searchNoteOf(search),
       empty,
     };

@@ -11,8 +11,11 @@
 .tv-empty {
   display: flex;
   flex-direction: column;
+  /* Operator's v7 defect 3: the empty answer is centred on the screen, not hung off the left margin. */
+  align-items: center;
   gap: 14px;
   padding: 0 64px;
+  text-align: center;
 }
 
 .tv-empty .tv-empty-text {
@@ -23,6 +26,7 @@
 .tv-empty-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 16px;
 }
 
@@ -50,7 +54,8 @@
   position: absolute;
   inset: -3px;
   padding: 3px;
-  border-radius: 19px;
+  /* 16px of the action + 3px of the band drawn outside it. */
+  border-radius: calc(16px + 3px);
   background: var(--tv-brand-grad);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,

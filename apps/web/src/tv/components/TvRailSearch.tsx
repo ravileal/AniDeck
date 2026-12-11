@@ -106,6 +106,12 @@ export function TvRailSearch({
   const focusInput = (): void => {
     const input = inputRef.current;
     if (input === null) return;
+    /*
+     * The caret coming back is the ring coming back (operator's v7 defect 4): after `↓` handed the
+     * ring to the answers, «Limpar» or `←` from the clear button put it in the field again — and a
+     * card left painted would be a second selection.
+     */
+    stage.claimRing('field');
     input.focus();
     const end = input.value.length;
     input.setSelectionRange(end, end);

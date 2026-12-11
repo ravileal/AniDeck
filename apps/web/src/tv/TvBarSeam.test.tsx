@@ -107,18 +107,19 @@ describe('the shelf ⇄ bar seam', () => {
     expect(barItem('library')).not.toBe(document.activeElement);
     expect(focusedId()).toBe('library:series:1');
 
-    // DURANTE: ↑ from the first line hands the ring up; the wall keeps its stop.
+    // DURANTE: ↑ from the first line hands the ring up. The bar item becomes the one selection and
+    // the wall lets go of its paint — the stop is remembered, not kept lit (v7 defect 4).
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'ArrowUp' });
     await waitFor(() => expect(document.activeElement).toBe(barItem('library')));
-    expect(focusedId()).toBe('library:series:1');
+    expect(focusedId()).toBeUndefined();
     expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(true);
 
-    // → walks the bar, never the wall.
+    // → walks the bar, never the wall; still exactly one painted control.
     fireEvent.keyDown(barItem('library'), { key: 'ArrowRight' });
     await waitFor(() => expect(document.activeElement).toBe(barItem('season')));
-    expect(focusedId()).toBe('library:series:1');
+    expect(focusedId()).toBeUndefined();
 
-    // DEPOIS: ↓ hands the ring back to the card the wall kept.
+    // DEPOIS: ↓ hands the ring back to the card it left, painted again.
     fireEvent.keyDown(barItem('season'), { key: 'ArrowDown' });
     await waitFor(() => expect(document.activeElement).toBe(cards()[0]));
     expect(focusedId()).toBe('library:series:1');
@@ -139,8 +140,10 @@ describe('the shelf ⇄ bar seam', () => {
     await waitFor(() => expect(field()).not.toBeNull());
     expect(document.activeElement).toBe(field());
     expect(document.querySelector('[data-tv-topnav]')?.contains(field())).toBe(true);
-    // The bar's items are not painted while the field is open: one control at a time.
+    // The bar's items are gone and the wall paints no card while the field is open: the caret is the
+    // one control with the ring (v7 defects 4 and 7).
     expect(barItem('library')).toBeNull();
+    expect(focusedId()).toBeUndefined();
 
     fireEvent.change(field() as HTMLInputElement, { target: { value: 'ble' } });
     expect((field() as HTMLInputElement).value).toBe('ble');

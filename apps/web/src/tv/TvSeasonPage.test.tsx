@@ -993,3 +993,41 @@ describe('o verde do accent saiu da temporada (run anime-tracker-ui-v6, defeito 
     expect(add).toMatch(/rgb\(255 154 61 \/ 30%\)/);
   });
 });
+
+/**
+ * Run anime-tracker-ui-v7, defeito 2-temporada: a borda de seleção da capa tem de envolver o **card
+ * inteiro** — capa, título e meta — e não só a imagem. A banda da home (`.tv-tile-thumb` em
+ * `tv.css`) é desligada neste escopo e o anel passa ao box do próprio `.tv-tile`, com o raio do
+ * botão (`inherit`, o invariante do defeito 5).
+ */
+describe('o anel da temporada envolve o card inteiro (run anime-tracker-ui-v7, defeito 2-temporada)', () => {
+  it('o anel é do `.tv-tile`, com o raio do botão e o gradiente da marca', () => {
+    const ring = seasonRule("[data-tv-season] .tv-tile[data-focused='true']::before");
+    expect(ring).toMatch(/position:\s*absolute/);
+    expect(ring).toMatch(/inset:\s*-3px/);
+    expect(ring).toMatch(/border-radius:\s*inherit/);
+    expect(ring).not.toMatch(/border-radius:\s*\d/);
+    expect(ring).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(ring).toMatch(/mask-composite:\s*exclude/);
+  });
+
+  it('a banda antiga, presa ao thumb, não pinta mais neste escopo', () => {
+    const override = seasonRule(
+      "[data-tv-season] .tv-season-slot .tv-tile[data-focused='true'] .tv-tile-thumb::before",
+    );
+    expect(override).toMatch(/content:\s*none/);
+  });
+
+  it('a aba focada usa o raio do próprio botão', () => {
+    const ring = seasonRule("[data-tv-season] .tv-season-tab[data-focused='true']::before");
+    expect(ring).toMatch(/border-radius:\s*inherit/);
+    expect(ring).not.toMatch(/border-radius:\s*\d/);
+  });
+
+  it('o card focado mantém título e meta dentro da caixa que o anel envolve', () => {
+    // A geometria do anel é do box do `.tv-tile`; o componente põe título e meta dentro dele.
+    const tile = seasonRule('[data-tv-season] .tv-tile');
+    expect(tile).toMatch(/position:\s*relative/);
+    expect(tile).toMatch(/border:\s*3px solid transparent/);
+  });
+});

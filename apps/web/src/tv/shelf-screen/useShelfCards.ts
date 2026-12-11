@@ -59,8 +59,12 @@ export function useShelfScroll(options: ShelfScrollOptions): void {
     /*
      * A field owns the focus while it has it (T66 §2): the rail's search is a field, and the shelf
      * repaints itself under a query — stealing the caret mid-word would stop the search dead.
+     *
+     * The bar owns it the same way (operator's v7 defect 6): once the ring is up there, a data change
+     * that repaints the wall must not pull the focus back onto a card the viewer already left.
      */
     if (isTypingTarget(document.activeElement)) return;
+    if (document.activeElement?.closest('[data-tv-topnav]') != null) return;
 
     const element = cardElements.current.get(focusedId);
     if (element === undefined) return;

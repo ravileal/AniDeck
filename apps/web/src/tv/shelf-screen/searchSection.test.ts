@@ -57,14 +57,27 @@ describe('searchSectionOf', () => {
   });
 
   it('says what the rail used to say: searching, failed, nothing found', () => {
-    expect(searchSectionOf(state({ searching: true, results: [] }))?.note).toBe('Buscando…');
+    // The wait of a first query is the mode's one loading block, never a loose status line
+    // (operator's v7 defect 3).
+    const waiting = searchSectionOf(state({ searching: true, results: [] }));
+    expect(waiting?.loading).toBe('Buscando…');
+    expect(waiting?.note).toBeUndefined();
     expect(searchSectionOf(state({ failed: true, results: [] }))?.note).toBe('A busca falhou.');
     expect(searchSectionOf(state({ results: [] }))?.note).toBe('Nenhum resultado para «ble».');
   });
 
   it('lets «searching» win over a stale failure or a stale list', () => {
     const section = searchSectionOf(state({ searching: true, failed: true, results: [] }));
+    expect(section?.loading).toBe('Buscando…');
+    expect(section?.note).toBeUndefined();
+  });
+
+  it('keeps the answers on the wall while a new query is in flight', () => {
+    // A re-query with an answer already painted says the wait on its own line: the wall never blinks.
+    const section = searchSectionOf(state({ searching: true }));
+    expect(section?.loading).toBeUndefined();
     expect(section?.note).toBe('Buscando…');
+    expect(section?.cards).toHaveLength(1);
   });
 });
 

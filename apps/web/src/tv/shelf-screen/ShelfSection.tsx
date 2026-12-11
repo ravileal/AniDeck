@@ -19,7 +19,8 @@ import type { TvHomeSection } from './types';
 export interface ShelfSectionProps {
   section: TvHomeSection;
   sectionIndex: number;
-  focusedId: string | null;
+  /** The card painted as selected, or `null` while another subtree holds the ring. */
+  paintedId: string | null;
   /** Cards per line of this section, as measured off its painted row (`useShelfGrids`). */
   columns: number;
   registerGrid: (id: string) => (element: HTMLElement | null) => void;
@@ -28,9 +29,9 @@ export interface ShelfSectionProps {
 }
 
 export function ShelfSection(props: ShelfSectionProps): ReactElement {
-  const { section, sectionIndex, focusedId, columns, registerGrid, registerCard, onActivate } =
+  const { section, sectionIndex, paintedId, columns, registerGrid, registerCard, onActivate } =
     props;
-  const dimmed = dimmedIds(section.cards, focusedId, columns);
+  const dimmed = dimmedIds(section.cards, paintedId, columns);
 
   return (
     <SectionShell
@@ -45,7 +46,7 @@ export function ShelfSection(props: ShelfSectionProps): ReactElement {
         <TvHomeTile
           key={card.id}
           card={card}
-          focused={focusedId === card.id}
+          focused={paintedId === card.id}
           dimmed={dimmed.has(card.id)}
           register={registerCard(card.id)}
           onActivate={() => {

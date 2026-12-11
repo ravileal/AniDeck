@@ -17,9 +17,23 @@ import { createContext, useContext } from 'react';
 /** Why the main area is taking the ring back. */
 export type TvGridIntent = 'rail' | 'field';
 
+/**
+ * Which subtree owns the ring right now (run anime-tracker-ui-v7, operator's defect 4).
+ *
+ * The screen paints **one** selected control: the card the ring is on, or the bar item it moved to.
+ * A screen that kept painting its last card while the bar already carried the block of light showed
+ * two selections at once — the previous stop never deselected. The owner is therefore stated, not
+ * inferred: `grid` is the wall, `bar` the top bar's items, `field` the search box.
+ */
+export type TvRingOwner = 'grid' | 'bar' | 'field';
+
 export interface TvStage {
   /** `true` when a rail is mounted: only then does a grid's leftmost column hand the ring over. */
   hasRail: boolean;
+  /** The subtree whose control is the one painted as selected. */
+  ringOwner: TvRingOwner;
+  /** An owner states that it holds the ring (the bar opening its field, and closing it again). */
+  claimRing: (owner: TvRingOwner) => void;
   /** A grid at its leftmost column: the rail takes the ring and remembers the line to come back to. */
   enterRail: (line: number) => void;
   /** The rail, on `→`: the grid takes the ring back on the line it left from. */
@@ -39,6 +53,8 @@ export interface TvStage {
 /** The stage of a screen mounted without a shell. */
 export const NO_STAGE: TvStage = Object.freeze({
   hasRail: false,
+  ringOwner: 'grid' as TvRingOwner,
+  claimRing: () => {},
   enterRail: () => {},
   leaveRail: () => {},
   takeRing: () => {},

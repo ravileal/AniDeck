@@ -54,7 +54,7 @@ const paintSearch = (results: AnimeMetadataDTO[] = ANSWERS): HTMLElement => {
       <ShelfSection
         section={section}
         sectionIndex={0}
-        focusedId={null}
+        paintedId={null}
         columns={results.length}
         registerGrid={() => () => {}}
         registerCard={() => () => {}}

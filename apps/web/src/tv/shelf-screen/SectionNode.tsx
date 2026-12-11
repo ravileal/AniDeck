@@ -16,7 +16,8 @@ import type { TvHomeCard, TvHomeSection } from './types';
 export interface SectionNodeProps {
   section: TvHomeSection;
   sectionIndex: number;
-  focusedId: string | null;
+  /** The card painted as selected, or `null` while another subtree holds the ring. */
+  paintedId: string | null;
   /** Cards per line of this section, as measured off its painted row (`useShelfGrids`). */
   columns: number;
   registerGrid: (id: string) => (element: HTMLElement | null) => void;
@@ -30,13 +31,13 @@ export interface SectionNodeProps {
 }
 
 const rowProps = (props: SectionNodeProps): Omit<SectionNodeProps, 'band'> => {
-  const { section, sectionIndex, focusedId, columns, registerGrid, registerCard, onActivate } =
+  const { section, sectionIndex, paintedId, columns, registerGrid, registerCard, onActivate } =
     props;
-  return { section, sectionIndex, focusedId, columns, registerGrid, registerCard, onActivate };
+  return { section, sectionIndex, paintedId, columns, registerGrid, registerCard, onActivate };
 };
 
 export function SectionNode(props: SectionNodeProps): ReactElement | null {
-  const { section, sectionIndex, focusedId, registerCard, onActivate } = props;
+  const { section, sectionIndex, paintedId, registerCard, onActivate } = props;
   const { band } = props;
 
   if (section.kind === 'band') {
@@ -48,7 +49,7 @@ export function SectionNode(props: SectionNodeProps): ReactElement | null {
         card={card}
         index={band.index}
         count={band.entries.length}
-        focused={focusedId === card.id}
+        focused={paintedId === card.id}
         registerCard={registerCard}
         onActivate={() => {
           onActivate(sectionIndex, 0);

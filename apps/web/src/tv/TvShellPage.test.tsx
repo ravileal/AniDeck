@@ -763,11 +763,12 @@ describe('the bar’s remote (←/→ walk, ↓ hands the wall back)', () => {
     // ANTES: the ring is on the wall, the bar is not focused.
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Biblioteca' }));
 
-    // DURANTE: ↑ on the first line hands the ring to the bar, and the wall keeps its stop.
+    // DURANTE: ↑ on the first line hands the ring to the bar; the wall drops its paint, keeping the
+    // stop only as the return target (v7 defect 4).
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'ArrowUp' });
     const library = screen.getByRole('button', { name: 'Biblioteca' });
     await waitFor(() => expect(document.activeElement).toBe(library));
-    expect(cardId()).toBe('library:series:1');
+    expect(cardId()).toBeUndefined();
 
     // ←/→ walk the three items and stop at both ends.
     fireEvent.keyDown(library, { key: 'ArrowRight' });

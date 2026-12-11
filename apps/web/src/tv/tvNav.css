@@ -167,7 +167,8 @@
   position: absolute;
   inset: -3px;
   padding: 3px;
-  border-radius: inherit;
+  /* 20px of the field + the 3px the band is drawn outside it (operator's v7 defect 5). */
+  border-radius: calc(20px + 3px);
   background: var(--tv-brand-grad);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,

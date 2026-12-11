@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { TvStageContext } from './tvStage';
-import type { TvGridIntent, TvStage } from './tvStage';
+import type { TvGridIntent, TvRingOwner, TvStage } from './tvStage';
 
 /**
  * The stage the wall and the rail hand the ring over on (T66 §1).
@@ -20,20 +20,28 @@ export function TvStageProvider({ children }: { children: ReactNode }): ReactEle
   const [railToken, setRailToken] = useState(0);
   const [gridToken, setGridToken] = useState(0);
   const [gridIntent, setGridIntent] = useState<TvGridIntent>('rail');
+  const [ringOwner, setRingOwner] = useState<TvRingOwner>('grid');
   const entryLine = useRef(0);
+
+  const claimRing = useCallback((owner: TvRingOwner): void => {
+    setRingOwner(owner);
+  }, []);
 
   const enterRail = useCallback((line: number): void => {
     entryLine.current = line;
+    setRingOwner('bar');
     setRailToken((current) => current + 1);
   }, []);
 
   const leaveRail = useCallback((): void => {
     setGridIntent('rail');
+    setRingOwner('grid');
     setGridToken((current) => current + 1);
   }, []);
 
   const takeRing = useCallback((): void => {
     setGridIntent('field');
+    setRingOwner('grid');
     setGridToken((current) => current + 1);
   }, []);
 
@@ -41,6 +49,8 @@ export function TvStageProvider({ children }: { children: ReactNode }): ReactEle
   const value = useMemo<TvStage>(
     () => ({
       hasRail: true,
+      ringOwner,
+      claimRing,
       enterRail,
       leaveRail,
       takeRing,
@@ -49,7 +59,7 @@ export function TvStageProvider({ children }: { children: ReactNode }): ReactEle
       gridIntent,
       entryLine: entryLine.current,
     }),
-    [enterRail, gridIntent, gridToken, leaveRail, railToken, takeRing],
+    [claimRing, enterRail, gridIntent, gridToken, leaveRail, railToken, ringOwner, takeRing],
   );
 
   return <TvStageContext.Provider value={value}>{children}</TvStageContext.Provider>;

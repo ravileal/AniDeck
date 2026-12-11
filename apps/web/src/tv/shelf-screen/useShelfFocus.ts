@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
+import type { TvRingOwner } from '../tvStage';
 import { TV_SHELF_FOCUS, tvFocusMemory } from '../tvFocusMemory';
 import { defaultStopOf, stopOf } from './stops';
 import type { FlatStop } from './stops';
@@ -16,8 +17,17 @@ import type { FlatStop } from './stops';
  */
 export interface ShelfFocusOptions {
   flat: readonly FlatStop[];
-  /** The shell's search: a query is the viewer steering the screen, and its end gives the wall back. */
-  searchActive: boolean;
+  /**
+   * The shell's search owns the wall: the field is open (with or without a term), so what `flat`
+   * describes is the answers' wall, not the shelves.
+   */
+  searchOpen: boolean;
+  /**
+   * Who paints the selection right now. The search wall is still a wall: when the ring comes back
+   * from a preview with a standing query, the first answer is the stop even though the shelves are
+   * not painted.
+   */
+  ringOwner: TvRingOwner;
 }
 
 export interface ShelfFocus {
@@ -29,7 +39,7 @@ export interface ShelfFocus {
   focusCard: (id: string) => void;
 }
 
-export function useShelfFocus({ flat, searchActive }: ShelfFocusOptions): ShelfFocus {
+export function useShelfFocus({ flat, searchOpen, ringOwner }: ShelfFocusOptions): ShelfFocus {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const steered = useRef(false);
   const shelfStop = useRef<string | null>(null);
@@ -51,6 +61,12 @@ export function useShelfFocus({ flat, searchActive }: ShelfFocusOptions): ShelfF
   );
 
   useEffect(() => {
+    /*
+     * While the search owns the wall the shelves are not painted: nothing here may take the ring,
+     * and nothing may forget the stop the viewer left (operator's v7 defect 7, and the v4 rule that
+     * closing the search gives the shelf back as it was).
+     */
+    if (searchOpen && ringOwner !== 'grid') return;
     if (defaultStop === null) return;
     if (focusedId === null) {
       setFocusedId(defaultStop);
@@ -63,23 +79,27 @@ export function useShelfFocus({ flat, searchActive }: ShelfFocusOptions): ShelfF
      */
     if (steered.current) return;
     if (focusedId !== defaultStop) setFocusedId(defaultStop);
-  }, [defaultStop, focusedId]);
+  }, [defaultStop, focusedId, ringOwner, searchOpen]);
 
-  /** A card that stopped existing (a series removed) must not keep the ring. */
+  /**
+   * A card that stopped existing (a series removed) must not keep the ring — but a shelf card is
+   * not "gone" while the search is painting another wall, so the rule stays out of the query.
+   */
   useEffect(() => {
+    if (searchOpen) return;
     if (focusedId === null) return;
     if (stopOf(flat, focusedId) !== null) return;
     setFocusedId(flat[0]?.id ?? null);
-  }, [flat, focusedId]);
+  }, [flat, focusedId, searchOpen]);
 
   /**
    * A query replaces the shelves, so `focusedId` stops pointing at a shelf card the moment the
    * results arrive; this ref remembers which card the viewer was on *before* that.
    */
   useEffect(() => {
-    if (searchActive || focusedId === null) return;
+    if (searchOpen || focusedId === null) return;
     if (stopOf(flat, focusedId) !== null) shelfStop.current = focusedId;
-  }, [flat, focusedId, searchActive]);
+  }, [flat, focusedId, searchOpen]);
 
   /**
    * A query is the viewer steering the screen, and a query that just ended gives the wall back.
@@ -91,15 +111,15 @@ export function useShelfFocus({ flat, searchActive }: ShelfFocusOptions): ShelfF
    */
   useEffect(() => {
     const previous = wasSearching.current;
-    wasSearching.current = searchActive;
-    if (previous === searchActive) return;
-    if (searchActive) {
+    wasSearching.current = searchOpen;
+    if (previous === searchOpen) return;
+    if (searchOpen) {
       steered.current = true;
       return;
     }
     const back = shelfStop.current;
     if (back !== null && stopOf(flat, back) !== null) setFocusedId(back);
-  }, [flat, searchActive]);
+  }, [flat, searchOpen]);
 
   const focusCard = useCallback((id: string): void => {
     setFocusedId(id);

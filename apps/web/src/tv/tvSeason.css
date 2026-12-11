@@ -117,7 +117,8 @@
   position: absolute;
   inset: -3px;
   padding: 3px;
-  border-radius: 999px;
+  /* Run anime-tracker-ui-v7, defeito 5: the ring's radius is the button's, never a guessed one. */
+  border-radius: inherit;
   background: var(--tv-brand-grad);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
@@ -190,6 +191,33 @@
   box-shadow:
     0 0 28px rgb(255 77 141 / 45%),
     0 0 44px rgb(255 154 61 / 30%);
+}
+
+/*
+ * Run anime-tracker-ui-v7, defeito 2-temporada: the selection ring wraps the **whole card** — cover,
+ * title and meta — and not only the poster. The shared home rule in `tv.css` paints the band inside
+ * `.tv-tile-thumb`; here the band moves to the tile's own reserved 3 px box (the same ring every
+ * focused card of the mode wears) and the thumb's band is switched off, so the card never shows two
+ * rings. `border-radius: inherit` keeps the band's corners on the button's own radius.
+ */
+[data-tv-season] .tv-tile[data-focused='true']::before {
+  position: absolute;
+  inset: -3px;
+  z-index: 3;
+  padding: 3px;
+  border-radius: inherit;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
+}
+
+[data-tv-season] .tv-season-slot .tv-tile[data-focused='true'] .tv-tile-thumb::before {
+  content: none;
 }
 
 [data-tv-season] .tv-tile-thumb {

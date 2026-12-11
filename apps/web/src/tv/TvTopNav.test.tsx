@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ReactElement } from 'react';
@@ -195,6 +195,45 @@ describe('OK activates the item under the ring (defect 3)', () => {
 
     expect(onPick).toHaveBeenCalledTimes(1);
     expect(onPick).toHaveBeenCalledWith('library');
+  });
+});
+
+describe('the field’s arrow gives the ring back to the menu (defect 6)', () => {
+  const openFieldWithKey = async (): Promise<void> => {
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() => expect(document.querySelector('[data-tv-topnav-field]')).not.toBeNull());
+  };
+
+  it('lands on the destination of the route when the field was opened with `s`', async () => {
+    renderBar('/tv');
+    await openFieldWithKey();
+
+    // DURANTE: the field holds the caret; no item of the bar is painted.
+    expect(document.activeElement?.getAttribute('role')).toBe('searchbox');
+    expect(paintedCurrent()).toBe(0);
+
+    // DEPOIS: the arrow closes the box and the ring goes to «Biblioteca», the screen's item —
+    // never parked on the first item by accident, and never left blurred on the wall.
+    fireEvent.click(document.querySelector('.tv-rail-search-back') as HTMLElement);
+    await waitFor(() => expect(document.activeElement).toBe(item('library')));
+    expect(document.querySelector('[data-tv-topnav-field]')).toBeNull();
+    // NEGATIVO: «Buscar» is not the landing when the viewer did not press it.
+    expect(document.activeElement).not.toBe(item('search'));
+  });
+
+  it('lands on «Buscar» when that is the item the viewer pressed', async () => {
+    renderBar('/tv');
+    enterBar();
+    fireEvent.keyDown(item('library'), { key: 'ArrowRight' });
+    fireEvent.keyDown(item('season'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(item('search'));
+    fireEvent.keyDown(item('search'), { key: 'Enter' });
+    await waitFor(() => expect(document.querySelector('[data-tv-topnav-field]')).not.toBeNull());
+
+    fireEvent.click(document.querySelector('.tv-rail-search-back') as HTMLElement);
+    await waitFor(() => expect(document.activeElement).toBe(item('search')));
+    // NEGATIVO: the ring does not fall back to the first item of the bar.
+    expect(document.activeElement).not.toBe(item('library'));
   });
 });
 
