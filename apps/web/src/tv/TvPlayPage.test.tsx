@@ -771,21 +771,42 @@ describe('useTvPlayMount — a target the route cannot mount', () => {
 });
 
 /**
- * Defeito 7 (run anime-tracker-ui-v6): o slider e as pílulas são paradas do anel **com pintura
- * visível**. A folha do player é lida como escrita (jsdom não resolve `var()`), e as duas regras não
- * podem citar o accent: o anel é o da marca.
+ * Defeitos 1 e 2 (run anime-tracker-ui-v8): o slider é **limpo** e o preenchimento é o azul do
+ * AniDeck.
+ *
+ * A folha do player é lida como escrita (jsdom não resolve `var()`), e o que ela prova é o contrato
+ * da fonte. O v6 pintava a banda da marca (`--tv-brand-from` + glow rosa/âmbar) no trilho e nas
+ * pílulas para dar alcance ao anel; o operador mandou remover esse contorno colorido — o anel que
+ * sobra é neutro. O preenchimento (trilho tocado, pílula de ação, volume e menu de legendas) é o
+ * `--accent` da biblioteca, e o host o resolve para o azul novo do tema, não para o teal.
+ *
+ * A cor que o navegador realmente pinta é medida no Chromium, em `tests/tv-nav/v8-player.spec.ts`;
+ * aqui fica só o que o jsdom consegue afirmar da folha.
  */
 const PLAY_CSS = ['src/tv/tvPlay.css', 'apps/web/src/tv/tvPlay.css']
   .map((relative) => resolve(process.cwd(), relative))
   .find((candidate) => existsSync(candidate));
 
-const playCss = (): string => (PLAY_CSS === undefined ? '' : readFileSync(PLAY_CSS, 'utf8'));
+const THEME_CSS = ['src/theme.css', 'apps/web/src/theme.css']
+  .map((relative) => resolve(process.cwd(), relative))
+  .find((candidate) => existsSync(candidate));
 
+/**
+ * The sheet's declarations, comments stripped: the prose explains the v6 band by name, and what the
+ * contract forbids is the *paint*, not the sentence that records why it is gone.
+ */
+const playCss = (): string =>
+  PLAY_CSS === undefined ? '' : readFileSync(PLAY_CSS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+const themeCss = (): string => (THEME_CSS === undefined ? '' : readFileSync(THEME_CSS, 'utf8'));
+
+/** The rule a selector belongs to, selector lists included: `${selector}` up to the matching `}`. */
 const playRule = (selector: string): string => {
   const source = playCss();
-  const start = source.indexOf(`${selector} {`);
+  const start = source.indexOf(selector);
   if (start < 0) return '';
   const open = source.indexOf('{', start);
+  if (open < 0) return '';
   let depth = 0;
   for (let at = open; at < source.length; at += 1) {
     if (source[at] === '{') depth += 1;
@@ -797,20 +818,57 @@ const playRule = (selector: string): string => {
   return '';
 };
 
-describe('/tv/play — o anel no slider e nas pílulas (run anime-tracker-ui-v6, defeito 7)', () => {
-  it('o slider focado pinta a banda da marca + glow no trilho, sem accent', () => {
-    const track = playRule('.tv-play-host #pl-seek:focus .pl-seek-track');
-    expect(track).toMatch(/0 0 0 3px var\(--tv-brand-from\)/);
-    expect(track).toMatch(/rgb\(255 77 141 \/ 45%\)/);
-    expect(track).toMatch(/rgb\(255 154 61 \/ 30%\)/);
-    expect(track).not.toMatch(/var\(--accent\b/);
+/** Every colour a CSS value paints, as channels: `rgb(255 255 255 / 45%)` → `[255, 255, 255]`. */
+const paintedColors = (value: string): Array<[number, number, number]> => {
+  const found: Array<[number, number, number]> = [];
+  for (const match of value.matchAll(/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/gi)) {
+    found.push([Number(match[1]), Number(match[2]), Number(match[3])]);
+  }
+  return found;
+};
+
+/** The colours that read as a hue: a ring made of these is the band the operator rejected. */
+const chromatic = (value: string): Array<[number, number, number]> =>
+  paintedColors(value).filter(([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) > 8);
+
+describe('/tv/play — slider limpo e fill azul (run anime-tracker-ui-v8, defeitos 1 e 2)', () => {
+  it('a folha não pinta mais a banda/shadow colorido da marca em estado nenhum', () => {
+    const source = playCss();
+    expect(source).not.toBe('');
+    expect(source).not.toMatch(/--tv-brand-from|--tv-brand-to|--tv-brand-grad/);
+    expect(source).not.toMatch(/rgb\(\s*255\s+77\s+141|rgb\(\s*255\s+154\s+61/);
   });
 
-  it('a pílula focada pinta a banda da marca + glow, sem accent', () => {
-    const pill = playRule('.tv-play-host .pl-pill:focus');
-    expect(pill).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
-    expect(pill).toMatch(/0 0 0 3px var\(--tv-brand-from\)/);
-    expect(pill).toMatch(/rgb\(255 77 141 \/ 45%\)/);
-    expect(pill).not.toMatch(/var\(--accent\b/);
+  it('o trilho focado pinta anel neutro, sem cor, e o foco continua legível', () => {
+    for (const selector of [
+      '.tv-play-host #pl-seek:focus .pl-seek-track',
+      '.tv-play-host #pl-seek:focus-visible .pl-seek-track',
+    ]) {
+      const rule = playRule(selector);
+      expect(rule, selector).not.toBe('');
+      expect(rule, selector).not.toMatch(/var\(--tv-brand/);
+      expect(rule, selector).not.toMatch(/gradient/);
+      expect(chromatic(rule), selector).toEqual([]);
+      // The ring is the one affordance the TV keeps: a neutral band, not a deletion.
+      expect(rule, selector).toMatch(/box-shadow:\s*0 0 0 \d+px/);
+    }
+  });
+
+  it('as pílulas focadas pintam anel neutro, sem cor', () => {
+    for (const selector of [
+      '.tv-play-host .pl-pill:focus',
+      '.tv-play-host .pl-pill:focus-visible',
+    ]) {
+      const rule = playRule(selector);
+      expect(rule, selector).not.toBe('');
+      expect(rule, selector).not.toMatch(/var\(--tv-brand/);
+      expect(chromatic(rule), selector).toEqual([]);
+      expect(rule, selector).toMatch(/box-shadow:\s*0 0 0 \d+px/);
+    }
+  });
+
+  it('o host resolve o accent da lib para o azul AniDeck, e o tema declara o token', () => {
+    expect(playRule('.tv-play-host')).toMatch(/--accent:\s*var\(--tv-brand-blue\)/);
+    expect(themeCss()).toMatch(/--tv-brand-blue:\s*#4ea1ff\s*;/i);
   });
 });

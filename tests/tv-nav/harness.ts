@@ -158,9 +158,6 @@ export interface Snapshot {
  * screen reader and `:focus-visible` read. The exception is the TV rail, whose items are real
  * buttons but do not carry `data-focused` (the wall keeps painting its card while the rail owns
  * the key — T66 §1), so the rail is read from the active element too.
- *
- * A season tile in its `Adicionar` state paints `data-focused` on both the poster and the action;
- * the active element is still the poster, which is exactly the ring's stop, so the poster wins.
  */
 export async function snapshot(page: Page): Promise<Snapshot> {
   return page.evaluate(() => {
@@ -188,16 +185,13 @@ export async function snapshot(page: Page): Promise<Snapshot> {
     const id = element === undefined || element === null ? null : idOf(element);
     const box = element === undefined || element === null ? null : element.getBoundingClientRect();
 
-    const add = document.querySelector('[data-tv-season-add][data-focused="true"]');
     const corner = document.querySelector(
       '[data-download-focused="true"], [data-delete-focused="true"], [data-cancel-focused="true"], [data-info-focused="true"]',
     );
     const inPlace =
-      add !== null
-        ? `add:${add.getAttribute('data-tv-season-add') ?? '?'}`
-        : corner !== null
-          ? `corner:${corner.hasAttribute('data-download-focused') ? 'download' : corner.hasAttribute('data-delete-focused') ? 'delete' : corner.hasAttribute('data-info-focused') ? 'info' : 'cancel'}`
-          : null;
+      corner === null
+        ? null
+        : `corner:${corner.hasAttribute('data-download-focused') ? 'download' : corner.hasAttribute('data-delete-focused') ? 'delete' : corner.hasAttribute('data-info-focused') ? 'info' : 'cancel'}`;
 
     const overflows = document.documentElement.scrollWidth > window.innerWidth + 1;
 

@@ -3,47 +3,28 @@ import { titleInitials, titleMetaCardLabel } from '../../api/series';
 import type { AnimeMetadataDTO } from '../../api/types';
 
 /**
- * One poster of the wall: the cover (or its initials), the title, the format line, the «Na
- * biblioteca» mark, and — inside the slot, not on the poster — the «Adicionar» action the ring
- * steps into with `→` at the end of a line.
+ * One poster of the wall: the cover (or its initials), the title, the format line and the «Na
+ * biblioteca» mark.
  *
- * The slot is the tile's own box so the action can sit under the poster without taking a cell of
- * the grid; `data-card-id` is what the screen's focus query looks a poster up by.
+ * The card carries **one** verb, its own opening; adding a series to the library happens on the
+ * detail screen (operator's v8 defect 5: no «Adicionar» pill inside the cards). `data-card-id` is
+ * what the screen's focus query looks a poster up by.
  */
 export interface SeasonTileProps {
   anime: AnimeMetadataDTO;
-  /** In the library — the tracker's, or added in this visit. */
+  /** In the library — the tracker's read. */
   owned: boolean;
-  /** This entry's write is in flight. */
-  busy: boolean;
-  /** Another entry's write is in flight, so this action is disabled. */
-  addDisabled: boolean;
   /** The ring is on this poster. */
   focused: boolean;
   /** The ring is on another poster of the same line, so this one steps back. */
   dimmed: boolean;
-  /** The ring stepped into this tile's action. */
-  addFocused: boolean;
   cardRef: (element: HTMLButtonElement | null) => void;
   onFocus: () => void;
   onOpen: () => void;
-  onAdd: () => void;
 }
 
 export function SeasonTile(props: SeasonTileProps): ReactElement {
-  const {
-    addDisabled,
-    addFocused,
-    anime,
-    busy,
-    cardRef,
-    dimmed,
-    focused,
-    onAdd,
-    onFocus,
-    onOpen,
-    owned,
-  } = props;
+  const { anime, cardRef, dimmed, focused, onFocus, onOpen, owned } = props;
   const meta = titleMetaCardLabel({
     format: anime.format,
     year: anime.year,
@@ -54,7 +35,7 @@ export function SeasonTile(props: SeasonTileProps): ReactElement {
     <div
       className="tv-tile-slot tv-season-slot"
       data-dim={dimmed ? 'true' : 'false'}
-      data-raised={focused || addFocused ? 'true' : 'false'}
+      data-raised={focused ? 'true' : 'false'}
     >
       <button
         type="button"
@@ -88,19 +69,6 @@ export function SeasonTile(props: SeasonTileProps): ReactElement {
         <span className="tv-tile-title">{anime.titleRomaji}</span>
         <span className="tv-tile-meta">{meta}</span>
       </button>
-      {owned ? null : (
-        <button
-          type="button"
-          className="tv-season-add"
-          data-tv-season-add={anime.anilistId}
-          data-focused={addFocused ? 'true' : 'false'}
-          disabled={addDisabled}
-          onClick={onAdd}
-          aria-label={`Adicionar ${anime.titleRomaji} à biblioteca`}
-        >
-          {busy ? 'Adicionando…' : 'Adicionar'}
-        </button>
-      )}
     </div>
   );
 }

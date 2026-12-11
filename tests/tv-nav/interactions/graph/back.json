@@ -39,7 +39,7 @@
           "action": "↑ ↑ (sobe ao episódio)",
           "route": "/tv/series/7",
           "focus": "button",
-          "painted": ["back"],
+          "painted": [],
           "expectRoute": "/tv/series/2",
           "expectFocus": "4:3",
           "verdict": "violation",

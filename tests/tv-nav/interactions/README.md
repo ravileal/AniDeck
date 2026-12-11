@@ -49,7 +49,6 @@ happened".
 | `tab:<t>` | the wall re-reads the cour `<t>` names, the tab paints active, the subtitle names it |
 | `past:<S>:<Y>` | the wall re-reads that past cour, the chip paints active |
 | `season:<id>` | `/tv/anilist/<id>` |
-| `add:<id>` (in place) | `POST /api/v1/series`, and the tile says «Na biblioteca» |
 | `rail:library` / `rail:season` | the library anchor scrolled to the scroller's own `scroll-padding-top` (or `/tv` where that section does not exist) / `/tv/season` |
 | `back`, `remove-series` | `/tv` / `DELETE …` then `/tv` |
 | `situation:<s>` | `PATCH /api/v1/series/<id>` |

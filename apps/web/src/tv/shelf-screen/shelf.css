@@ -109,51 +109,42 @@
   display: none;
 }
 
-/* --- the card's ring, on the card's own box (operator's v7 defect 2) --------- */
+/* --- the card's ring, on the cover (operator's v8 defect 4) ------------------ */
 
 /*
- * The focused card of the shelves wears the one ring of the mode **around the card**, not around
- * the poster: the band and the glow belong to `.tv-tile` — the button that carries the poster, the
- * title and (on a live tile) the episode and the meta line — so the whole object is inside the
- * rectangle the viewer sees selected. The poster keeps only its resting shadow.
+ * For an anime card the ring, the glow and the zoom belong to the **cover**. The v7 rule drew the
+ * band around the card's own box — the button that carries the poster, the title and (on a live
+ * tile) the meta line — so the title sat inside the rectangle being measured. The operator replaced
+ * that rule for anime cards: the selected object is the artwork, so the poster grows and wears the
+ * band while the title and the meta line keep their resting size, position and shadow.
  *
- * The ring is drawn 3px outside the card, so its radius is the card's 16px plus those 3px; a band at
- * `inset: -3px` that inherited the card's radius cut the corners 3px short and let the page show
- * through them. The episode card is excluded: it already rings its own box in this file.
+ * The band and the glow are the ones `tv.css` already paints on the thumb; the v7 sheet had turned
+ * them off in favour of the card's own. What is left to do on the shelf is stop the whole-card
+ * `scale(1.06)` (it would zoom the title with the poster) and zoom the cover instead. The episode
+ * card (16:9 still) keeps its own outside ring below and is not this rule's object.
  */
 .tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile) {
   z-index: 2;
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  /* `tv.css` scales the whole button; on the shelf the zoom moves to the cover. */
+  transform: none;
+  box-shadow: none;
 }
 
 .tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile)::before {
-  position: absolute;
-  inset: -3px;
-  z-index: 4;
-  padding: 3px;
-  border-radius: calc(16px + 3px);
-  background: var(--tv-brand-grad);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  content: '';
-  pointer-events: none;
-}
-
-/* One ring per card: the poster's inner band gives way to the card's own. */
-.tv-shelf .tv-tile[data-focused='true'] .tv-tile-thumb {
-  box-shadow: var(--ui-shadow);
-}
-
-.tv-shelf .tv-tile[data-focused='true'] .tv-tile-thumb:not(.tv-episode-still)::before {
   content: none;
+}
+
+.tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile) .tv-tile-thumb {
+  transform: scale(1.06);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%),
+    var(--ui-shadow-lg);
+}
+
+/* The 16:9 episode still keeps its own outside ring, never a second glow on the image itself. */
+.tv-shelf .tv-episode-tile[data-focused='true'] .tv-tile-thumb {
+  box-shadow: var(--ui-shadow);
 }
 
 /* --- the row's lateral arrows ---------------------------------------------- */

@@ -356,19 +356,14 @@
       "key": "ArrowUp",
       "to": null,
       "inPlace": null,
-      "repeat": "back",
+      "repeat": null,
       "fromBox": {
         "x": 38,
         "y": 120,
         "width": 64,
         "height": 64
       },
-      "toBox": {
-        "x": 38,
-        "y": 120,
-        "width": 64,
-        "height": 64
-      },
+      "toBox": null,
       "expected": null,
       "expectedRegion": null,
       "expectedBox": null,
@@ -458,7 +453,7 @@
       "key": "ArrowUp",
       "to": "back",
       "inPlace": null,
-      "repeat": "back",
+      "repeat": null,
       "fromBox": {
         "x": 60,
         "y": 689,
@@ -570,7 +565,7 @@
       "key": "ArrowUp",
       "to": "back",
       "inPlace": null,
-      "repeat": "back",
+      "repeat": null,
       "fromBox": {
         "x": 244,
         "y": 689,
@@ -682,7 +677,7 @@
       "key": "ArrowUp",
       "to": "back",
       "inPlace": null,
-      "repeat": "back",
+      "repeat": null,
       "fromBox": {
         "x": 444,
         "y": 689,
@@ -891,19 +886,14 @@
       "key": "ArrowUp",
       "to": null,
       "inPlace": null,
-      "repeat": "4:1",
+      "repeat": null,
       "fromBox": {
         "x": 1071,
         "y": 207,
         "width": 782,
         "height": 127
       },
-      "toBox": {
-        "x": 1071,
-        "y": 207,
-        "width": 782,
-        "height": 127
-      },
+      "toBox": null,
       "expected": null,
       "expectedRegion": null,
       "expectedBox": null,
@@ -993,7 +983,7 @@
       "key": "ArrowUp",
       "to": "4:1",
       "inPlace": null,
-      "repeat": "4:1",
+      "repeat": null,
       "fromBox": {
         "x": 1071,
         "y": 342,

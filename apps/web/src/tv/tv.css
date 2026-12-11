@@ -13,11 +13,10 @@
  * Rules of the mode:
  * - the focused card is the only affordance: no `:hover` rule exists on a card, so a TV never shows
  *   a state it cannot leave;
- * - the ring is a 4px accent border drawn from `data-focused` (the engine's state) rather than from
+ * - the ring is a 3px brand band drawn from `data-focused` (the engine's state) rather than from
  *   `:focus`, because the card that is focused is decided by the ring, not by the browser;
- * - that accent border is the *only* thing a focused card paints: `outline` is killed in every
- *   focus state (a remote focus is always a script focus, which Chromium counts as focus-visible)
- *   and no focus style uses `box-shadow`, so no white line ever sits against the green ring;
+ * - on an anime card the band, the glow and the zoom are the **cover image's** (v8 defect 4): the
+ *   title and the meta stay outside the ring, at their own scale and position;
  * - text and cards are not selectable, and the leaves kill the webOS tap highlight (a 4px grey
  *   rectangle that would flash on every OK).
  *
@@ -28,11 +27,12 @@
  * `scroll-padding-top` and the ring's `getBoundingClientRect()` pass agree about where the top edge
  * ends: a card that lands under it was the cut the viewer saw when coming back to the first item.
  *
- * The ring (run anime-tracker-ui-v5): every focused card wears the brand ring — a 3px band of
- * `--tv-brand-grad` (drawn inside the media box so the rounded corner never has to be guessed) plus
- * the pink/amber glow (28/44px) — and a 1.06 scale, while the other cards of its line drop to 0.72:
- * one line lit instead of six equal weights. All colours come from `theme.css` tokens
- * (`--text`, `--muted`, `--tv-brand-*`, `--ui-shadow*`); the sheet adds no hex of its own.
+ * The ring (run anime-tracker-ui-v5, scoped to the cover in v8): every focused card wears the brand
+ * ring — a 3px band of `--tv-brand-grad` (drawn inside the media box so the rounded corner never has
+ * to be guessed) plus the pink/amber glow (28/44px) — and the cover takes a 1.06 zoom, while the
+ * other cards of its line drop to 0.72: one line lit instead of six equal weights. All colours come
+ * from `theme.css` tokens (`--text`, `--muted`, `--tv-brand-*`, `--ui-shadow*`); the sheet adds no
+ * hex of its own.
  */
 
 /* --- shell in TV mode ------------------------------------------------------- */
@@ -107,9 +107,7 @@
  * from `data-focused` on the poster, in the mode's own colour (`--text`), never from `:focus`.
  */
 .tv-tile:focus,
-.tv-tile:focus-visible,
-.tv-tile-add:focus,
-.tv-tile-add:focus-visible {
+.tv-tile:focus-visible {
   outline: none;
 }
 
@@ -172,9 +170,8 @@
 /* --- one tile -------------------------------------------------------------- */
 
 /*
- * The slot is the grid cell. It exists so a search result can carry its «Adicionar» chip *beside*
- * the tile — a button inside a button is not a thing the DOM allows — and so the chip can hang over
- * the poster without the tile's own padding moving.
+ * The slot is the grid cell. It exists so a tile can carry a mark that hangs over the poster
+ * without the tile's own padding moving.
  */
 .tv-tile-slot {
   position: relative;
@@ -218,7 +215,11 @@
   opacity: 0.72;
 }
 
-/* The one ring of the mode: white, 3px, outside the poster, with the muted token as its glow. */
+/*
+ * The base painting of the shelf's card. The launch wall and the series detail replace the whole-card
+ * ring with the cover's own (v8 defect 4) in their scoped sheets; the shelf's rule lives in
+ * `shelf-screen/shelf.css` (frente C), never here.
+ */
 .tv-tile[data-focused='true'] {
   z-index: 2;
   transform: scale(1.06);
@@ -236,6 +237,10 @@
   background: var(--tv-light-7);
   /* Rest shadow, from the theme's own large shadow: the poster sits on the page, not flat in it. */
   box-shadow: var(--ui-shadow);
+  transform-origin: center center;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
 }
 
 /* The ring and its glow, painted from the engine's state — never from `:focus`. */
@@ -359,38 +364,6 @@
   line-height: 1.2;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-/*
- * The secondary verb of a search result: add it and stay in the search. It is a real button for the
- * pointer, tabIndex -1 for a remote (the ring never lands here — OK on the tile is the primary
- * action, and a second ring stop per result would double the walk down the panel).
- */
-.tv-tile-add {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  z-index: 2;
-  max-width: calc(100% - 40px);
-  overflow: hidden;
-  padding: 6px 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--tv-accent-92);
-  color: var(--tv-accent-ink);
-  font: inherit;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.3;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.tv-tile-add[disabled] {
-  background: var(--tv-black-66);
-  color: var(--muted);
-  cursor: default;
 }
 
 /* --- the TV shell: the top bar + content ------------------------------------ */
@@ -923,7 +896,7 @@
   color: var(--text);
 }
 
-/* The slot stacks the poster and the one extra verb a suggestion may carry. */
+/* The slot is the grid cell: the poster and its words, one card. */
 .tv-season-slot {
   display: flex;
   flex-direction: column;
@@ -941,35 +914,6 @@
   color: var(--accent);
   font-size: 14px;
   font-weight: 700;
-}
-
-.tv-season-add {
-  padding: 10px 14px;
-  border: 3px solid transparent;
-  border-radius: 14px;
-  background: var(--tv-light-10);
-  color: var(--text);
-  font: inherit;
-  font-size: 17px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.tv-season-add:hover,
-.tv-season-add:focus,
-.tv-season-add:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-}
-
-/* The action the ring stepped into from the right end of a line (T51 §3). */
-.tv-season-add[data-focused='true'] {
-  border-color: var(--accent);
-}
-
-.tv-season-add[disabled] {
-  color: var(--muted);
-  cursor: default;
 }
 
 .tv-season-pager {
@@ -1666,10 +1610,5 @@
   .tv-tile-meta,
   .tv-tile-badge {
     font-size: 14px;
-  }
-
-  .tv-tile-add {
-    font-size: 14px;
-    padding: 4px 10px;
   }
 }

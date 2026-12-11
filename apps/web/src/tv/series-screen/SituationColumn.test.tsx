@@ -28,6 +28,7 @@ const setup = (overrides: Partial<Parameters<typeof SituationColumn>[0]> = {}) =
     ring: ring(),
     hint: 'escolha uma situação para o tracker',
     hasSeries: true,
+    painted: true,
     removeStopFocused: false,
     removingSeries: false,
     notice: null,

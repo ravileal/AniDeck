@@ -162,6 +162,23 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
    * the screen's own ring.
    */
   const stage = useTvStage();
+
+  /**
+   * The ring comes back from the bar (operator's v8 defect 3): while the bar owned it this screen
+   * painted **no** row, so the bar's `↓` finds no painted card to focus. The counter is the seam —
+   * the render that restores the paint also bumps `gridToken`, and the effect after it gives the
+   * browser's focus back to the row the ring kept.
+   */
+  const answeredGrid = useRef(0);
+  useEffect(() => {
+    if (stage.gridToken === answeredGrid.current) return;
+    answeredGrid.current = stage.gridToken;
+    if (stage.gridToken === 0 || stage.gridIntent !== 'rail') return;
+    pageRef.current
+      ?.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]')
+      ?.focus({ preventScroll: true });
+  }, [pageRef, stage.gridIntent, stage.gridToken]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'ArrowUp') return;

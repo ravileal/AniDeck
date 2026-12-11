@@ -297,8 +297,10 @@ test.describe('the search wait is the one loading block (defect 3)', () => {
   });
 });
 
-test.describe('the card ring wraps the whole card (defect 2-home)', () => {
-  test('the ring and the glow live on the card box, not on the poster', async ({ page }) => {
+test.describe("the card ring is the cover's (defect 2-home, revised by v8 defect 4)", () => {
+  test('the ring, the glow and the zoom live on the cover, not on the card box', async ({
+    page,
+  }) => {
     await openRoute(page, TV);
     for (let index = 0; index < 14; index += 1) {
       await page.keyboard.press('ArrowDown');
@@ -325,31 +327,39 @@ test.describe('the card ring wraps the whole card (defect 2-home)', () => {
         title: box(title),
         meta: box(meta),
         tileShadow: getComputedStyle(tile).boxShadow,
+        tileTransform: getComputedStyle(tile).transform,
         thumbShadow: thumb === null ? null : getComputedStyle(thumb).boxShadow,
+        thumbTransform: thumb === null ? null : getComputedStyle(thumb).transform,
         ringContent: ring.content,
-        ringInset: [ring.top, ring.left],
-        ringRadius: ring.borderTopLeftRadius,
         tileRadius: getComputedStyle(tile).borderTopLeftRadius,
+        thumbRadius: thumb === null ? null : getComputedStyle(thumb).borderTopLeftRadius,
         thumbRingContent: thumbRing?.content ?? null,
+        thumbRingInset: thumbRing === null ? null : [thumbRing.top, thumbRing.left],
+        thumbRingRadius: thumbRing?.borderTopLeftRadius ?? null,
       };
     });
     expect(measure).not.toBeNull();
     const m = measure!;
 
-    // POSITIVO: the card itself draws the ring, outside its box, with the brand glow.
-    expect(m.ringContent).not.toBe('none');
-    expect(m.ringInset).toEqual(['-3px', '-3px']);
-    expect(Number.parseFloat(m.ringRadius)).toBeCloseTo(Number.parseFloat(m.tileRadius) + 3, 1);
-    expect(m.tileShadow).toContain('255, 77, 141');
+    /*
+     * POSITIVO: a capa veste o anel, o glow e o zoom (run anime-tracker-ui-v8, defeito 4). O anel
+     * fica no retângulo dela: `inset: 0`, raio herdado da capa — não o do card.
+     */
+    expect(m.thumbRingContent).not.toBe('none');
+    expect(m.thumbRingInset).toEqual(['0px', '0px']);
+    expect(m.thumbRingRadius).toBe(m.thumbRadius);
+    expect(m.thumbShadow).toContain('255, 77, 141');
+    expect(m.thumbTransform).toBe('matrix(1.06, 0, 0, 1.06, 0, 0)');
 
-    // O anel envolve o título e a meta, não só a capa.
+    // O título fica FORA do retângulo da capa: ele vem abaixo, e o card é mais alto que a capa.
     expect(m.title).not.toBeNull();
-    expect(m.tile!.bottom).toBeGreaterThanOrEqual(m.title!.bottom);
+    expect(m.thumb!.bottom).toBeLessThanOrEqual(m.title!.top);
     expect(m.tile!.bottom).toBeGreaterThan(m.thumb!.bottom);
 
-    // NEGATIVO: the poster keeps no ring of its own and no focused glow.
-    expect(m.thumbRingContent).toBe('none');
-    expect(m.thumbShadow ?? '').not.toContain('255, 77, 141');
+    // NEGATIVO: o card não escala, não projeta sombra e não pinta banda própria.
+    expect(m.tileTransform).toBe('none');
+    expect(m.tileShadow).toBe('none');
+    expect(m.ringContent).toBe('none');
   });
 });
 
@@ -401,12 +411,12 @@ test.describe('the ring follows the control radius, corners clean (defect 5)', (
   });
 
   /**
-   * The pixels, not the sheet: the card is painted a solid colour and the corner is walked on the
-   * diagonal. A ring whose radius is the control's (instead of the control's + 3) leaves **one pixel
-   * of the page** between the band and the card at the corner — the sliver the operator saw; the
-   * concentric band leaves none. Measured on the compositor's own output.
+   * The pixels, not the sheet: the cover is painted a solid colour and the corner is walked on the
+   * diagonal. The v8 band is drawn inside the cover (`inset: 0`, radius inherited), so the corner
+   * must have no pixel of the page between the band and the artwork — the sliver the operator saw
+   * when the band's radius did not match the box. Measured on the compositor's own output.
    */
-  test('no sliver of the page between the band and the card at the corner', async ({ page }) => {
+  test('no sliver of the page between the band and the cover at the corner', async ({ page }) => {
     await openRoute(page, TV);
     for (let index = 0; index < 14; index += 1) {
       const id = await page.evaluate(
@@ -431,7 +441,8 @@ test.describe('the ring follows the control radius, corners clean (defect 5)', (
         const initials = thumb.querySelector<HTMLElement>('.tv-tile-initials');
         if (initials !== null) initials.style.display = 'none';
       }
-      return card.getBoundingClientRect().toJSON();
+      // O anel do v8 mora na CAPA: o canto a medir é o da capa, não o da caixa do card.
+      return (thumb ?? card).getBoundingClientRect().toJSON();
     });
     expect(box).not.toBeNull();
 

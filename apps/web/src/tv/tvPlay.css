@@ -3,10 +3,11 @@
  *
  * The player library paints its own overlay (`position: fixed; inset: 0`), so this route only has
  * to be black behind it and give the mount a box that fills the viewport. Everything inside the
- * player is the library's stylesheet (`.lp-root`); nothing here reaches into it. The one exception
- * is `.tv-play-notice`, the sentence painted when the route has nothing to mount, which lives over
- * the overlay — because the host seals the player's stacking context, not because the notice
- * outbids its `z-index`.
+ * player is the library's stylesheet (`.lp-root`); this sheet reaches into it twice, both stated
+ * below: the host's accent (defeito 2, v8) and the ring on the library's own stops (defeito 1, v8,
+ * after the v6 band was rejected). The other exception is `.tv-play-notice`, the sentence painted
+ * when the route has nothing to mount, which lives over the overlay — because the host seals the
+ * player's stacking context, not because the notice outbids its `z-index`.
  *
  * There is no way-out button: the TV remote's Voltar (Esc/461) is the way out, handled as a route
  * by `TvPlayPage`. Nothing of the route is painted in a corner for the ring to stop on.
@@ -37,6 +38,17 @@
    * would also make the host a containing block for the stage's `fixed` positioning and shrink the
    * player to the host's box instead of the viewport.
    */
+  /*
+   * The AniDeck blue, for the library's `--accent` (run anime-tracker-ui-v8, defeito 2).
+   *
+   * The library paints every "this is the thing" surface from `var(--accent, #4ea1ff)`: the played
+   * part of the bar, the action pill, the volume slider, the subtitle selection. The app defines
+   * `--accent` as the semantic teal, which the player inherited — so the bar filled teal instead of
+   * the product's blue. Redeclaring it here, on the host, fixes every one of those points at once
+   * (including the next library version's) without editing the vendored stylesheet, and without
+   * touching the desktop player, which mounts `.lp-root` outside this host.
+   */
+  --accent: var(--tv-brand-blue);
   isolation: isolate;
 }
 
@@ -79,53 +91,37 @@
   outline-offset: 3px;
 }
 
-/* --- the ring on the library's own stops (run anime-tracker-ui-v6, defeito 7) --- */
+/* --- the ring on the library's own stops (run anime-tracker-ui-v8, defeito 1) --- */
 
 /**
  * The slider and the action pills are stops of the TV ring (the host's policy in
  * `player/tvRing.ts`), and a remote focus is a script focus: the library's own `:focus` paint is a
- * 1px lift of the bar, too quiet to read from three metres. The screen gives them the mode's ring —
- * the same `--tv-brand-from` band and pink/amber glow every focused control wears.
+ * 1px lift of the bar, too quiet to read from three metres. The v6 screen gave them the mode's
+ * brand band — `--tv-brand-from` plus a pink/amber glow — and that is the coloured contour the
+ * operator rejected for v8: the slider is clean in every state, focused or not.
+ *
+ * What stays is light, not colour: a 2px white ring around the track, and around a focused pill.
+ * No gradient, no glow, no coloured border — and nothing at all while the ring is elsewhere, since
+ * every rule below is a `:focus` of the stop itself.
  *
  * Scoped to the host, so nothing here changes the desktop player (which mounts `.lp-root` without
  * `.tv-play-host`) and nothing in the library is edited.
  */
-.tv-play-host #pl-seek:focus {
-  outline: none;
-}
-
+.tv-play-host #pl-seek:focus,
 .tv-play-host #pl-seek:focus-visible {
   outline: none;
 }
 
-.tv-play-host #pl-seek:focus .pl-seek-track {
-  box-shadow:
-    0 0 0 3px var(--tv-brand-from),
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
-}
-
+.tv-play-host #pl-seek:focus .pl-seek-track,
 .tv-play-host #pl-seek:focus-visible .pl-seek-track {
-  box-shadow:
-    0 0 0 3px var(--tv-brand-from),
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
 }
 
-.tv-play-host .pl-pill:focus {
-  border-color: var(--tv-brand-from);
-  outline: none;
-  box-shadow:
-    0 0 0 3px var(--tv-brand-from),
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
-}
-
+.tv-play-host .pl-pill:focus,
 .tv-play-host .pl-pill:focus-visible {
-  border-color: var(--tv-brand-from);
+  border-color: rgba(255, 255, 255, 0.7);
   outline: none;
   box-shadow:
-    0 0 0 3px var(--tv-brand-from),
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+    0 0 0 2px rgba(255, 255, 255, 0.85),
+    0 8px 24px rgb(0 0 0 / 40%);
 }

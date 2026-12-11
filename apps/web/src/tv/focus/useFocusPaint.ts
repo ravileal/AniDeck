@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { TvFocus, TvLayout, TvRowAxis } from './types';
 import { TV_SHELF_SELECTOR } from './constants';
 import { TV_DIALOG_ATTRIBUTE } from './tvDialog';
-import { isInRail, isTypingTarget } from './dom';
+import { useTvStage } from '../tvStage';
+import { isTypingTarget } from './dom';
 import { horizontalPadding, scrollToCard } from './scroll';
 import type { FocusableCard } from './useCardRegistry';
 
@@ -27,9 +28,20 @@ const FOCUS_HOLD_ATTEMPTS = 10;
 const focusInDialog = (): boolean =>
   document.activeElement?.closest(`[${TV_DIALOG_ATTRIBUTE}]`) != null;
 
-/** `true` when the focus is somewhere the ring must not steal it from (a field, the rail, a dialog). */
-const focusElsewhere = (): boolean =>
-  focusInDialog() || isTypingTarget(document.activeElement) || isInRail(document.activeElement);
+/**
+ * `true` when the focus is somewhere the ring must not steal it from (a field, a dialog).
+ *
+ * The navigation is deliberately **not** here: this effect only runs while the grid owns the ring
+ * (`ringOwner === 'grid'`), so a bar item holding the focus at that moment is a stale restore (a
+ * history navigation, a route change) and the ring must take it back (run anime-tracker-ui-v8,
+ * defeito 3). While the bar legitimately owns the ring the effect has already returned.
+ *
+ * The `ringOwner === 'grid'` guard is therefore what keeps this safe: it is the only thing standing
+ * between this and the old "the ring pulls the focus straight back out of the sidebar" dead end
+ * (the reason `isInRail` was here before). If that guard ever moves, restore the rail clause with
+ * it — never one without the other.
+ */
+const focusOffLimits = (): boolean => focusInDialog() || isTypingTarget(document.activeElement);
 
 export interface FocusPaintOptions {
   enabled: boolean;
@@ -49,6 +61,14 @@ const isVerticalShelf = ({ layout, axes, row }: ShelfView): boolean =>
 
 export function useFocusPaint(options: FocusPaintOptions): void {
   const { enabled, focused, rowsKey, layout, axes, cardAt } = options;
+  /**
+   * The ring owns the browser's focus only while it is the **grid's**: with the top bar (or the
+   * search field) owning it, the screen paints nothing and must not pull the focus out of the
+   * navigation. This is what makes a history return deterministic: the browser restores the bar
+   * item's focus, the bar's claim moves `ringOwner` to `grid`, and this effect — re-run by that
+   * change — gives the focus back to the card the ring kept (run anime-tracker-ui-v8, defeito 3).
+   */
+  const { ringOwner } = useTvStage();
   /**
    * A viewport change re-runs the paint/scroll pass. The panel of a TV never resizes, but the same
    * screen is opened in a browser window and on a rotated phone, and the shelf's geometry (48px of
@@ -77,6 +97,7 @@ export function useFocusPaint(options: FocusPaintOptions): void {
    */
   useEffect(() => {
     if (!enabled || focused === null || focusInDialog()) return;
+    if (ringOwner !== 'grid') return;
     const card = cardAt(focused.row, focused.index);
     if (card === undefined) return;
 
@@ -96,7 +117,7 @@ export function useFocusPaint(options: FocusPaintOptions): void {
     let timer = 0;
     const hold = (): void => {
       if (document.activeElement !== (card as unknown as Element)) {
-        if (focusElsewhere()) return;
+        if (focusOffLimits()) return;
         card.focus({ preventScroll: true });
       }
       attempt += 1;
@@ -148,5 +169,5 @@ export function useFocusPaint(options: FocusPaintOptions): void {
     });
     if (next !== shelf.scrollLeft) shelf.scrollLeft = next;
     return cleanup;
-  }, [enabled, focused, rowsKey, layoutTick, cardAt]);
+  }, [enabled, focused, rowsKey, layoutTick, cardAt, ringOwner]);
 }

@@ -19,6 +19,7 @@ import {
   windowKey,
 } from './TvSeasonPage';
 import { TvShellPage } from './TvShellPage';
+import { NO_STAGE, TvStageContext } from './tvStage';
 import { moveOnStopMap } from './useTvFocus';
 
 /**
@@ -251,6 +252,18 @@ const renderSeason = (props: { gridColumns?: number } = {}): void => {
   render(
     <MemoryRouter initialEntries={['/tv/season?tv=1']}>
       <TvSeasonPage {...props} />
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+};
+
+/** The screen with the bar owning the ring (`ringOwner === 'bar'`), as the shell states it. */
+const renderSeasonWithBar = (props: { gridColumns?: number } = {}): void => {
+  render(
+    <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <TvStageContext.Provider value={{ ...NO_STAGE, hasRail: true, ringOwner: 'bar' }}>
+        <TvSeasonPage {...props} />
+      </TvStageContext.Provider>
       <LocationProbe />
     </MemoryRouter>,
   );
@@ -766,7 +779,7 @@ describe('<TvSeasonPage /> — the remote', () => {
     expect(focusedId()).not.toBe('tab:past');
   });
 
-  it('steps into the add action from the end of a line and adds with OK', async () => {
+  it('não existe ação de «Adicionar»: → no fim da linha não abre botão nem escreve', async () => {
     const { calls } = stubApi({
       pages: { 'FALL:2026': () => ({ entries: cour(2), hasNext: false }) },
     });
@@ -777,18 +790,30 @@ describe('<TvSeasonPage /> — the remote', () => {
     press('ArrowRight');
     expect(focusedId()).toBe('season:1001');
 
+    // NEGATIVO: não há pill, nem stop de add, e → no fim da linha clampa no poster.
     press('ArrowRight');
-    const action = document.querySelector<HTMLElement>('[data-tv-season-add][data-focused="true"]');
-    expect(action).not.toBeNull();
-    expect(action?.getAttribute('aria-label')).toBe('Adicionar Anime 1 à biblioteca');
+    expect(document.querySelector('[data-tv-season-add]')).toBeNull();
+    expect(document.querySelector('.tv-season-add')).toBeNull();
+    expect(focusedId()).toBe('season:1001');
 
     press('Enter');
-    await waitFor(() => expect(document.querySelector('[data-tv-season-add="1001"]')).toBeNull());
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1');
-    const posted = calls.filter((call) => call.method === 'POST');
-    expect(posted).toHaveLength(1);
-    expect(posted[0]?.body).toContain('"mode":"future"');
-    expect(focusedId()).toBe('season:1001');
+    expect(document.querySelector('[data-tv-season-add="1001"]')).toBeNull();
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+    // OK no poster continua abrindo a prévia — o caminho de adicionar é outro.
+    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/1001?tv=1');
+  });
+
+  it('with the bar owning the ring, the wall and the tabs paint no control at all', async () => {
+    stubApi({ pages: { 'FALL:2026': () => ({ entries: cour(3), hasNext: false }) } });
+    renderSeasonWithBar({ gridColumns: 3 });
+
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    // The ring still takes its initial stop; the paint must not follow it while the bar owns it.
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-tv-card][data-focused="true"]').length).toBe(0),
+    );
+    expect(tiles().some((tile) => tile.getAttribute('data-focused') === 'true')).toBe(false);
+    expect(document.querySelector('[data-card-id^="tab:"][data-focused="true"]')).toBeNull();
   });
 
   it('marks a tracked entry as «Na biblioteca» and offers no add button', async () => {
@@ -875,8 +900,12 @@ describe('← on the wall opens the bar (T66 §1)', () => {
     expect(document.activeElement).toBe(seasonItem);
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Biblioteca' }));
     expect(bar).not.toBeNull();
-    // The wall keeps its stop while the bar has the ring: coming back lands on it.
-    expect(focusedId()).toBe('season:1003');
+    /*
+     * Run anime-tracker-ui-v8 (defeito 3): the wall keeps its own stop, but paints **nothing** while
+     * the bar owns the ring — the bar item is the only selected control on screen.
+     */
+    expect(focusedId()).toBeNull();
+    expect(document.querySelectorAll('[data-tv-card][data-focused="true"]')).toHaveLength(0);
 
     fireEvent.keyDown(seasonItem, { key: 'ArrowDown' });
 
@@ -930,7 +959,8 @@ describe('← on the wall opens the bar (T66 §1)', () => {
     press('ArrowUp');
     await waitFor(() => expect(document.activeElement).toBe(seasonItem));
     expect(document.activeElement).not.toBe(library);
-    expect(focusedId()).toBe('tab:current');
+    // v8 defeito 3: com a barra dona do anel, a tela não pinta nenhum controle.
+    expect(focusedId()).toBeNull();
 
     // E ↓ devolve à mesma parada da tela.
     fireEvent.keyDown(seasonItem, { key: 'ArrowDown' });
@@ -980,54 +1010,51 @@ describe('o verde do accent saiu da temporada (run anime-tracker-ui-v6, defeito 
     expect(source).not.toMatch(/#00c9a7/i);
   });
 
-  it('a aba ativa e o «Adicionar» vestem o gradiente da marca, com a tinta da página', () => {
+  it('a aba ativa veste o gradiente da marca, com a tinta da página', () => {
     const tab = seasonRule("[data-tv-season] .tv-season-tab[data-active='true']");
     expect(tab).toMatch(/background:\s*var\(--tv-brand-grad\)/);
     expect(tab).toMatch(/color:\s*var\(--tv-night\)/);
     expect(tab).not.toMatch(/var\(--accent\b/);
-
-    const add = seasonRule("[data-tv-season] .tv-season-add[data-focused='true']");
-    expect(add).toMatch(/background:\s*var\(--tv-brand-grad\)/);
-    expect(add).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
-    expect(add).toMatch(/rgb\(255 77 141 \/ 45%\)/);
-    expect(add).toMatch(/rgb\(255 154 61 \/ 30%\)/);
   });
 });
 
 /**
- * Run anime-tracker-ui-v7, defeito 2-temporada: a borda de seleção da capa tem de envolver o **card
- * inteiro** — capa, título e meta — e não só a imagem. A banda da home (`.tv-tile-thumb` em
- * `tv.css`) é desligada neste escopo e o anel passa ao box do próprio `.tv-tile`, com o raio do
- * botão (`inherit`, o invariante do defeito 5).
+ * Run anime-tracker-ui-v8, defeito 4: no card de anime o anel, o zoom e a sombra são da **imagem**
+ * da capa. Isto substitui a regra do v7 (anel no card inteiro): título e meta ficam fora do anel,
+ * sem escala e sem sombra no card.
  */
-describe('o anel da temporada envolve o card inteiro (run anime-tracker-ui-v7, defeito 2-temporada)', () => {
-  it('o anel é do `.tv-tile`, com o raio do botão e o gradiente da marca', () => {
-    const ring = seasonRule("[data-tv-season] .tv-tile[data-focused='true']::before");
-    expect(ring).toMatch(/position:\s*absolute/);
-    expect(ring).toMatch(/inset:\s*-3px/);
-    expect(ring).toMatch(/border-radius:\s*inherit/);
-    expect(ring).not.toMatch(/border-radius:\s*\d/);
-    expect(ring).toMatch(/background:\s*var\(--tv-brand-grad\)/);
-    expect(ring).toMatch(/mask-composite:\s*exclude/);
+describe('o anel da temporada é da capa, não do card inteiro (run anime-tracker-ui-v8, defeito 4)', () => {
+  it('o `.tv-tile` focado não escala nem sombreia', () => {
+    const tile = seasonRule("[data-tv-season] .tv-tile[data-focused='true']");
+    expect(tile).not.toMatch(/transform:\s*scale/);
+    expect(tile).toMatch(/transform:\s*none/);
+    expect(tile).toMatch(/box-shadow:\s*none/);
   });
 
-  it('a banda antiga, presa ao thumb, não pinta mais neste escopo', () => {
-    const override = seasonRule(
-      "[data-tv-season] .tv-season-slot .tv-tile[data-focused='true'] .tv-tile-thumb::before",
-    );
-    expect(override).toMatch(/content:\s*none/);
+  it('o anel e o zoom vivem no `.tv-tile-thumb`', () => {
+    const thumb = seasonRule("[data-tv-season] .tv-tile[data-focused='true'] .tv-tile-thumb");
+    expect(thumb).toMatch(/transform:\s*scale\(1\.06\)/);
+    expect(thumb).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(thumb).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+  });
+
+  it('o card não pinta anel próprio nem desliga a banda do thumb', () => {
+    // As duas regras do v7 (anel em `.tv-tile::before` e banda do thumb desligada) deixaram de existir.
+    expect(seasonRule("[data-tv-season] .tv-tile[data-focused='true']::before")).toBe('');
+    expect(
+      seasonRule(
+        "[data-tv-season] .tv-season-slot .tv-tile[data-focused='true'] .tv-tile-thumb::before",
+      ),
+    ).toBe('');
+  });
+
+  it('não sobra nenhuma regra da pill «Adicionar» na folha da temporada', () => {
+    expect(seasonCss()).not.toMatch(/\.tv-season-add/);
   });
 
   it('a aba focada usa o raio do próprio botão', () => {
     const ring = seasonRule("[data-tv-season] .tv-season-tab[data-focused='true']::before");
     expect(ring).toMatch(/border-radius:\s*inherit/);
     expect(ring).not.toMatch(/border-radius:\s*\d/);
-  });
-
-  it('o card focado mantém título e meta dentro da caixa que o anel envolve', () => {
-    // A geometria do anel é do box do `.tv-tile`; o componente põe título e meta dentro dele.
-    const tile = seasonRule('[data-tv-season] .tv-tile');
-    expect(tile).toMatch(/position:\s*relative/);
-    expect(tile).toMatch(/border:\s*3px solid transparent/);
   });
 });

@@ -1700,3 +1700,49 @@ describe('<App /> in TV mode', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
   });
 });
+
+/**
+ * Defeito 4 (run anime-tracker-ui-v8): na estante e na parede de resultados o anel, o zoom e a
+ * sombra pertencem **à capa**, não ao botão do card. A regra do v7 desenhava a banda na caixa do
+ * `.tv-tile`, com o título e a linha de meta dentro do retângulo; o operador trocou a regra para
+ * cards de anime. O card de EPISÓDIO 16:9 mantém o tratamento próprio (anel externo, abaixo no
+ * arquivo de estilo) e não é o objeto destas asserções.
+ *
+ * Como no jsdom nada é pintado, o que este bloco lê é a folha como escrita — o mesmo pino de
+ * contrato de CSS usado nas outras regras do modo. A cor e a geometria reais são medidas no
+ * Chromium, em `tests/tv-nav/v8-shelf.spec.ts`.
+ */
+describe('/tv — o anel do card de anime veste a capa (run anime-tracker-ui-v8, defeito 4)', () => {
+  const CARD = ".tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile)";
+  const THUMB = `${CARD} .tv-tile-thumb`;
+  const EPISODE_THUMB = ".tv-shelf .tv-episode-tile[data-focused='true'] .tv-tile-thumb";
+
+  it('o card não escala, não projeta sombra e não pinta banda própria', () => {
+    const card = ruleIn(shelfCss(), CARD);
+    expect(card).not.toBe('');
+    expect(card).toMatch(/transform:\s*none/);
+    expect(card).toMatch(/box-shadow:\s*none/);
+    expect(card).not.toMatch(/--tv-brand-grad|--tv-brand-from/);
+    expect(ruleIn(shelfCss(), `${CARD}::before`)).toMatch(/content:\s*none/);
+  });
+
+  it('a capa cresce e veste a banda/glow, no retângulo dela', () => {
+    const thumb = ruleIn(shelfCss(), THUMB);
+    expect(thumb).not.toBe('');
+    expect(thumb).toMatch(/transform:\s*scale\(1\.06\)/);
+    expect(thumb).toMatch(/0 0 28px rgb\(255 77 141 \/ 45%\)/);
+    expect(thumb).toMatch(/0 0 44px rgb\(255 154 61 \/ 30%\)/);
+    expect(thumb).toMatch(/var\(--ui-shadow-lg\)/);
+  });
+
+  it('o card de episódio 16:9 mantém o próprio anel, sem glow duplicado na imagem', () => {
+    const still = ruleIn(shelfCss(), EPISODE_THUMB);
+    expect(still).not.toBe('');
+    expect(still).toMatch(/box-shadow:\s*var\(--ui-shadow\)/);
+    expect(still).not.toMatch(/255 77 141|255 154 61/);
+    // O anel externo do card de episódio continua escrito (não é este defeito que o remove).
+    expect(ruleIn(shelfCss(), ".tv-shelf .tv-episode-tile[data-focused='true']")).toMatch(
+      /0 0 0 3px var\(--tv-brand-from\)/,
+    );
+  });
+});

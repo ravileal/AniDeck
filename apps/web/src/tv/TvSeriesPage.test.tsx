@@ -16,6 +16,7 @@ import type {
 import { REMOVAL_NOTICE_MS } from '../components/undo';
 import { DELETE_ARM_MS, episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
 import { TvTopNav } from './components/TvTopNav';
+import { NO_STAGE, TvStageContext } from './tvStage';
 import { TvStageProvider } from './tvStageProvider';
 import { upcomingNote } from './episode/copy';
 import {
@@ -279,6 +280,23 @@ const renderWithShelf = (series: TvSeriesDetail = detail()): void => {
         {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
         <Route path="/tv/play" element={<PlayProbe />} />
       </Routes>
+    </MemoryRouter>,
+  );
+};
+
+/** The screen with the bar owning the ring (`ringOwner === 'bar'`), as the shell states it. */
+const renderPageWithBar = (series: TvSeriesDetail = detail()): void => {
+  stubFetch({
+    [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+    ...playbackHandlers(series),
+  });
+  render(
+    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+      <TvStageContext.Provider value={{ ...NO_STAGE, hasRail: true, ringOwner: 'bar' }}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        </Routes>
+      </TvStageContext.Provider>
     </MemoryRouter>,
   );
 };
@@ -6448,9 +6466,10 @@ describe('<TvSeriesPage /> — a barra superior', () => {
     press('ArrowUp');
     await waitFor(() => expect(document.activeElement).toBe(library));
 
-    // DEPOIS: a barra tem o foco (primeiro item) e a tela guarda o stop de onde veio.
+    // DEPOIS: a barra tem o foco (primeiro item) e a tela guarda o stop de onde veio — sem pintar
+    // nenhum controle da tela enquanto a barra é dona do anel (run anime-tracker-ui-v8, defeito 3).
     expect(screen.getByRole('button', { name: 'Buscar' })).toBeTruthy();
-    expect(ringCardId()).toBe('back');
+    expect(ringCardId()).toBeNull();
     expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
       false,
     );
@@ -6594,5 +6613,23 @@ describe('<TvSeriesPage /> — a barra superior', () => {
     expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
       false,
     );
+  });
+});
+
+/**
+ * Run anime-tracker-ui-v8, defeito 3: a tela de detalhes consome o `ringOwner`. Com a barra dona do
+ * anel, a lista de episódios, as chips e o voltar não pintam nada — o item do menu é o único
+ * selecionado. A regra é do v7 (shelf-only) e passa a valer aqui também.
+ */
+describe('o dono do anel na tela da série (run anime-tracker-ui-v8, defeito 3)', () => {
+  it('com a barra dona do anel, nenhum controle da tela pinta seleção', async () => {
+    renderPageWithBar();
+    await waitFor(() =>
+      expect(document.querySelectorAll('.tv-series-item').length).toBeGreaterThan(0),
+    );
+
+    // NEGATIVO: a lista, as chips e o voltar não pintam.
+    expect(document.querySelectorAll('[data-tv-card][data-focused="true"]').length).toBe(0);
+    expect(document.querySelector('[data-tv-card][data-focused="true"]')).toBeNull();
   });
 });

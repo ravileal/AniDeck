@@ -36,6 +36,13 @@
   --tv-brand-grad: linear-gradient(90deg, var(--tv-brand-from), var(--tv-brand-to));
 
   /*
+   * The AniDeck blue: the product's own blue, the base the TV palette already tints
+   * (`--tv-blue-14`/`--tv-blue-28` are rgb(78 161 255) at two alphas). It is the colour the player
+   * fills with (run anime-tracker-ui-v8, defeito 2), so it is a token, not a literal in a sheet.
+   */
+  --tv-brand-blue: #4ea1ff;
+
+  /*
    * TV-only palette (Task 6). Every TV literal now resolves here. Values are written in rgb()
    * form so the visual meter keeps reading them as off-token painted colours, exactly as the
    * versioned baseline recorded them; the six app tokens above remain the canonical contract.

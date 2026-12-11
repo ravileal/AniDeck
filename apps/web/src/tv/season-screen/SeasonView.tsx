@@ -1,6 +1,7 @@
 import type { ReactElement, RefObject } from 'react';
 import type { AnimeMetadataDTO } from '../../api/types';
 import { TvLoading } from '../TvLoading';
+import { useTvStage } from '../tvStage';
 import type { TvFocusApi } from '../useTvFocus';
 import { SeasonFoot } from './SeasonFoot';
 import { SeasonGrid } from './SeasonGrid';
@@ -33,24 +34,22 @@ export interface SeasonViewProps {
   emptyLabel: string;
   /** The cour is being read and the wall has nothing to paint yet. */
   loading: boolean;
-  /** The message of the last failed add, or `null`. */
-  addError: string | null;
-  /** The entry whose write is in flight, or `null`. */
-  adding: number | null;
-  /** The tile whose add action the ring stepped into, or `null`. */
-  inAdd: number | null;
   isOwned: (anilistId: number) => boolean;
   onFocus: (row: number, index: number) => void;
   onSelectTab: (id: TvSeasonTab) => void;
   onSelectWindow: (window: SeasonWindow) => void;
   onOpen: (anime: AnimeMetadataDTO) => void;
-  onAdd: (anime: AnimeMetadataDTO) => void;
   onRetry: () => void;
 }
 
 export function SeasonView(props: SeasonViewProps): ReactElement {
-  const { active, addError, gridRow, gridRef, ring, sectionRef, sentinelRef, visible } = props;
+  const { active, gridRow, gridRef, ring, sectionRef, sentinelRef, visible } = props;
   const hasEntries = visible.length > 0;
+  /**
+   * One selected control at a time (operator's v8 defect 3): while the top bar owns the ring, the
+   * wall paints no poster. The ring's own stop is untouched — `↓` hands it back to the same line.
+   */
+  const painted = useTvStage().ringOwner === 'grid';
 
   return (
     <section className="tv-home tv-season" aria-label="Lançamentos" data-tv-season ref={sectionRef}>
@@ -59,16 +58,11 @@ export function SeasonView(props: SeasonViewProps): ReactElement {
         pasts={props.pasts}
         selected={props.selected}
         ring={ring}
+        painted={painted}
         onFocus={props.onFocus}
         onSelectTab={props.onSelectTab}
         onSelectWindow={props.onSelectWindow}
       />
-
-      {addError === null ? null : (
-        <p className="tv-home-status" role="alert">
-          Não foi possível adicionar à biblioteca: {addError}
-        </p>
-      )}
 
       {active.error !== null && hasEntries ? (
         <p className="tv-home-status" role="alert">
@@ -90,12 +84,10 @@ export function SeasonView(props: SeasonViewProps): ReactElement {
           ring={ring}
           gridRow={gridRow}
           gridRef={gridRef}
+          painted={painted}
           isOwned={props.isOwned}
-          adding={props.adding}
-          inAdd={props.inAdd}
           onFocus={props.onFocus}
           onOpen={props.onOpen}
-          onAdd={props.onAdd}
         />
       ) : null}
 

@@ -23,6 +23,8 @@ export interface SituationColumnProps {
   hasSeries: boolean;
   /** The ring is on the removal stop. */
   removeStopFocused: boolean;
+  /** The screen owns the ring; with the top bar holding it, no chip is painted (v8 defect 3). */
+  painted: boolean;
   /** The series' own removal is in flight. */
   removingSeries: boolean;
   /** The refusal line, in the api's words. */
@@ -40,6 +42,7 @@ export function SituationColumn({
   ring,
   hint,
   hasSeries,
+  painted,
   removeStopFocused,
   removingSeries,
   notice,
@@ -60,7 +63,7 @@ export function SituationColumn({
             data-tv-card
             data-chip-id={chip.key}
             data-active={chip.active ? 'true' : 'false'}
-            data-focused={ring.isFocused(CHIP_ROW, index) ? 'true' : 'false'}
+            data-focused={painted && ring.isFocused(CHIP_ROW, index) ? 'true' : 'false'}
             tabIndex={-1}
             ref={ring.registerCard(CHIP_ROW, index)}
             onPointerDown={() => onFocusChip(index)}
@@ -86,7 +89,7 @@ export function SituationColumn({
             className="tv-series-chip tv-series-remove"
             data-tv-card
             data-tv-remove-series
-            data-focused={removeStopFocused ? 'true' : 'false'}
+            data-focused={painted && removeStopFocused ? 'true' : 'false'}
             data-removing={removingSeries ? 'true' : 'false'}
             tabIndex={-1}
             ref={ring.registerCard(REMOVE_ROW, 0)}

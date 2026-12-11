@@ -182,53 +182,34 @@
 }
 
 /*
- * The same brand ring as the home (run anime-tracker-ui-v5): the 3 px `--tv-brand-grad` band is
- * painted by the shared `.tv-tile-thumb` rule in `tv.css`, and this rule adds the glow and the
- * scale. The white frame the operator flagged is gone; the tile keeps its transparent 3 px box.
+ * The poster owns the selection (operator's v8 defect 4, which replaces the v7 whole-card rule):
+ * the 3 px `--tv-brand-grad` band, the glow and the zoom live on the **cover image** only. The
+ * card's box does not move, so the title and the meta line stay out of the ring, at their own size
+ * and position — one card, one object selected.
+ *
+ * The band is the shared `.tv-tile-thumb` rule in `tv.css` (inset 0, inside the poster); this file
+ * only adds the brand glow and the 1.06 zoom, drawn from the engine's `data-focused` state.
  */
 [data-tv-season] .tv-tile[data-focused='true'] {
-  transform: scale(1.06);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
-}
-
-/*
- * Run anime-tracker-ui-v7, defeito 2-temporada: the selection ring wraps the **whole card** — cover,
- * title and meta — and not only the poster. The shared home rule in `tv.css` paints the band inside
- * `.tv-tile-thumb`; here the band moves to the tile's own reserved 3 px box (the same ring every
- * focused card of the mode wears) and the thumb's band is switched off, so the card never shows two
- * rings. `border-radius: inherit` keeps the band's corners on the button's own radius.
- */
-[data-tv-season] .tv-tile[data-focused='true']::before {
-  position: absolute;
-  inset: -3px;
-  z-index: 3;
-  padding: 3px;
-  border-radius: inherit;
-  background: var(--tv-brand-grad);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  content: '';
-  pointer-events: none;
-}
-
-[data-tv-season] .tv-season-slot .tv-tile[data-focused='true'] .tv-tile-thumb::before {
-  content: none;
+  transform: none;
+  box-shadow: none;
 }
 
 [data-tv-season] .tv-tile-thumb {
   border-radius: 16px;
   background: var(--ui-surface-2);
   box-shadow: 0 14px 30px -16px rgb(0 0 0 / 55%);
-  transition: box-shadow 180ms ease;
+  transition:
+    box-shadow 180ms ease,
+    transform 180ms ease;
 }
 
 [data-tv-season] .tv-tile[data-focused='true'] .tv-tile-thumb {
-  box-shadow: 0 22px 48px -18px rgb(0 0 0 / 72%);
+  transform: scale(1.06);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%),
+    0 22px 48px -18px rgb(0 0 0 / 72%);
 }
 
 [data-tv-season] .tv-tile-title {
@@ -252,103 +233,6 @@
   color: var(--tv-brand-from);
   font-size: 13px;
   font-weight: 700;
-}
-
-/* --- the one verb inside the tile ------------------------------------------ */
-
-/*
- * «Adicionar» is part of the tile, not a chip under it: a pill on the cover, visible at rest and a
- * stop of its own when the ring steps into it (`data-focused`). The transparent 3 px border is the
- * ring's reserved box, so the pill does not move when it becomes the focused control.
- *
- * It rests on the theme`s own surface, not on a highlight colour (run anime-tracker-ui-v3): a row
- * paints twelve of these at once, and twelve highlighted blocks turned the one highlight colour of
- * the theme into the wallpaper. The verb lights only on the press the viewer is on — hover, or the
- * ring's stop — and since run anime-tracker-ui-v6 (defeito 5) that light is the brand gradient, never
- * the old accent green.
- *
- * The 78 % navy is a scrim over artwork, like the other literals in this file (`rgb(11 20 34 / …%)`
- * above): it is not a surface token, so it stays a literal on purpose.
- */
-[data-tv-season] .tv-season-add {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 2;
-  min-height: 48px;
-  padding: 0 18px;
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: rgb(11 20 34 / 78%);
-  color: var(--text);
-  font: inherit;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 10px 24px -10px rgb(0 0 0 / 62%);
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease,
-    transform 140ms ease;
-}
-
-[data-tv-season] .tv-season-add:hover,
-[data-tv-season] .tv-season-add:focus,
-[data-tv-season] .tv-season-add:focus-visible {
-  outline: none;
-}
-
-/*
- * The verb lights with the brand (run anime-tracker-ui-v6, defeito 5): hover and the ring's stop
- * used to fill the pill with the accent green; the fill is now the brand gradient with the page's
- * ink, and the focused stop keeps the `--tv-brand-from` border + the 28/44 glow.
- */
-[data-tv-season] .tv-season-add:hover {
-  background: var(--tv-brand-grad);
-  color: var(--tv-night);
-}
-
-[data-tv-season] .tv-season-add[data-focused='true'] {
-  background: var(--tv-brand-grad);
-  color: var(--tv-night);
-  border-color: var(--tv-brand-from);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
-  transform: scale(1.06);
-}
-
-[data-tv-season] .tv-season-add[disabled] {
-  background: rgb(255 255 255 / 12%);
-  color: var(--muted);
-  cursor: default;
-  box-shadow: none;
-}
-
-/*
- * At rest the wall shows the poster, its title and its meta — nothing else (run
- * anime-tracker-ui-v3). The verb belongs to the tile the viewer is on: it appears when the ring is
- * inside the tile (`:focus-within`, which is also when `→` can reach it) or the pointer hovers it.
- * It stays in the DOM either way, so a remote and an assistive device find it exactly as before.
- */
-[data-tv-season] .tv-season-slot .tv-season-add {
-  opacity: 0;
-  transition:
-    opacity 140ms ease,
-    border-color 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease,
-    transform 140ms ease;
-}
-
-[data-tv-season] .tv-season-slot:hover .tv-season-add,
-[data-tv-season] .tv-season-slot:focus-within .tv-season-add,
-[data-tv-season] .tv-season-add[data-focused='true'] {
-  opacity: 1;
 }
 
 /* --- foot of the lazy list ------------------------------------------------- */
@@ -453,13 +337,11 @@
   [data-tv-season] .tv-season-slot,
   [data-tv-season] .tv-tile,
   [data-tv-season] .tv-tile-thumb,
-  [data-tv-season] .tv-season-add,
   [data-tv-season] .tv-season-tab {
     transition: none;
   }
 
-  [data-tv-season] .tv-tile[data-focused='true'],
-  [data-tv-season] .tv-season-add[data-focused='true'] {
+  [data-tv-season] .tv-tile[data-focused='true'] .tv-tile-thumb {
     transform: none;
   }
 }

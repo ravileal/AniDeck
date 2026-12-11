@@ -5,40 +5,42 @@ import { TV_SEASON_STOP_ROWS } from './seasonStopMap';
 
 /**
  * The season screen's capture-phase grammar. The one press it must *not* claim is the one made
- * inside the rail: those items are buttons with their own listener (`railKeys`), and a screen that
+ * inside the navigation: those items are buttons with their own listener, and a screen that
  * answered them too measured OK on «Biblioteca» opening the first poster instead of the shelf —
  * the same guard the shelf states with `shelfPressOf`.
+ *
+ * Operator's v8 defect 5 removed the «Adicionar» action from the cards: the wall no longer has an
+ * in-place verb, so `→` at the end of a line stays the ring's own clamp.
  */
 
 const base = (overrides: Partial<SeasonKeyInput> = {}): SeasonKeyInput => ({
   key: 'ArrowLeft',
-  addIndex: null,
   focused: { row: 2, index: 0 },
   gridRow: 2,
-  tileCount: 6,
   hasRail: true,
-  canAdd: () => true,
   columnsOf: () => 3,
   ...overrides,
 });
 
-const railItem = (): Element => {
-  const rail = document.createElement('aside');
-  rail.setAttribute('data-tv-rail', '');
+const navItem = (attribute: string): Element => {
+  const nav = document.createElement('nav');
+  nav.setAttribute(attribute, '');
   const item = document.createElement('button');
   item.textContent = 'Biblioteca';
-  rail.appendChild(item);
-  document.body.appendChild(rail);
+  nav.appendChild(item);
+  document.body.appendChild(nav);
   return item;
 };
 
-describe('seasonKeyAction and the rail', () => {
-  it('leaves every press made inside the rail to the rail', () => {
-    const target = railItem();
-    for (const key of ['Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape']) {
-      expect(seasonKeyAction(base({ key, target }))).toBeNull();
+describe('seasonKeyAction and the navigation', () => {
+  it('leaves every press made inside the rail or the top bar to the navigation', () => {
+    for (const attribute of ['data-tv-rail', 'data-tv-topnav']) {
+      const target = navItem(attribute);
+      for (const key of ['Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape']) {
+        expect(seasonKeyAction(base({ key, target }))).toBeNull();
+      }
+      target.parentElement?.remove();
     }
-    target.parentElement?.remove();
   });
 
   it('still hands the wall’s left edge over when the press is the wall’s', () => {
@@ -47,6 +49,15 @@ describe('seasonKeyAction and the rail', () => {
       line: 0,
       from: 'wall',
     });
+  });
+
+  it('hands the line the wall left from, not always the first one', () => {
+    expect(seasonKeyAction(base({ key: 'ArrowLeft', focused: { row: 2, index: 6 } }))).toEqual({
+      kind: 'rail',
+      line: 2,
+      from: 'wall',
+    });
+    expect(seasonKeyAction(base({ key: 'ArrowLeft', focused: { row: 2, index: 1 } }))).toBeNull();
   });
 
   it('ignores a target that is not an element (a synthetic press)', () => {
@@ -84,19 +95,14 @@ describe('seasonKeyAction and the rail', () => {
     ).toBeNull();
   });
 
-  it('trata uma tecla feita dentro da barra como da barra, não do anel', () => {
-    const bar = document.createElement('nav');
-    bar.setAttribute('data-tv-topnav', '');
-    const item = document.createElement('button');
-    item.textContent = 'Biblioteca';
-    bar.appendChild(item);
-    document.body.appendChild(bar);
-
-    for (const key of ['Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape']) {
-      expect(seasonKeyAction(base({ key, target: item }))).toBeNull();
+  /*
+   * Operator's v8 defect 5: with the «Adicionar» pill gone there is no action inside a tile, so the
+   * right end of a line is not a seam any more — the ring clamps there, like every other wall.
+   */
+  it('→ no fim da linha não entra em verbo nenhum: a tecla é do anel', () => {
+    for (const key of ['ArrowRight', 'Enter']) {
+      expect(seasonKeyAction(base({ key, focused: { row: 2, index: 5 } }))).toBeNull();
     }
-
-    bar.remove();
   });
 });
 

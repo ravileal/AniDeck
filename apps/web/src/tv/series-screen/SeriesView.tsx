@@ -2,6 +2,7 @@ import type { ReactElement, RefObject } from 'react';
 import { EpisodeList } from '../episode/EpisodeList';
 import type { TvEpisodeRow } from '../episode/row';
 import { CHIP_ROW, REMOVE_ROW } from '../tvSeriesScreen';
+import { useTvStage } from '../tvStage';
 import type { TvSeriesDetail } from '../tvSeriesApi';
 import type { PendingState } from './pending';
 import { SeriesBackdrop } from './SeriesBackdrop';
@@ -43,6 +44,12 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
   const { rows, chips, paint, hint, empty, screen } = state;
   const { ring, subfocus, stopIndex, press, removeStopFocused } = screen;
   const { armedDelete, removingDelete, removalKey, noticeKey, deleteRow } = removal;
+  /**
+   * One selected control at a time (operator's v8 defect 3): while the top bar owns the ring, the
+   * episode list paints no row and no chip. The ring's stop is untouched — `↓` gives it back.
+   */
+  const painted = useTvStage().ringOwner === 'grid';
+  const isFocused = (row: number, index: number): boolean => painted && ring.isFocused(row, index);
 
   return (
     <section
@@ -54,7 +61,7 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
     >
       <SeriesBackdrop
         backdrop={paint.backdrop}
-        backFocused={ring.isFocused(0, 0)}
+        backFocused={isFocused(0, 0)}
         backRef={ring.registerCard(0, 0)}
         onBack={props.leaveToLibrary}
         onActivate={screen.activateFromBanner}
@@ -68,6 +75,7 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
           ring={ring}
           hint={hint}
           hasSeries={series !== null}
+          painted={painted}
           removeStopFocused={removeStopFocused}
           removingSeries={props.removingSeries}
           notice={situation.notice}
@@ -87,7 +95,7 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
         ring={{
           stopOf: (key: string) => stopIndex.get(key) ?? null,
           registerCard: ring.registerCard,
-          isFocused: ring.isFocused,
+          isFocused,
         }}
         subfocus={subfocus}
         removal={{ key: removalKey, noticeKey, busyKey: removingDelete }}
