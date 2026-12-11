@@ -44,7 +44,19 @@ export const TOLERANCE = 8;
 /** Opens the screen against the stub, waits for its data and the splash, and freezes motion. */
 export async function openRoute(page: Page, spec: ScreenSpec): Promise<void> {
   await page.clock.setFixedTime(FIXED_NOW);
-  await page.goto(spec.route);
+  /*
+   * `#splash` puts the splash in its `settled` entry (420 ms floor instead of `SPLASH_MIN_MS`).
+   * A `goto` to the URL+hash the page is already on is a hash-only navigation that does not reload
+   * the document, which would silently reuse the previous measurement's state — so when already
+   * there, `reload()` is what guarantees the fresh document this harness measures from.
+   */
+  const target = `${spec.route}#splash`;
+  const current = new URL(page.url());
+  if (`${current.pathname}${current.hash}` === target) {
+    await page.reload();
+  } else {
+    await page.goto(target);
+  }
   await page.locator(spec.anchor).first().waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.querySelector('[data-tv-splash]') === null);
   await page.addStyleTag({ content: FREEZE_MOTION });
