@@ -1457,19 +1457,57 @@
   .tv-series {
     position: absolute;
     grid-template-columns: minmax(0, 1fr);
+    /* Two stacked children need two auto rows: the base single `minmax(0, 1fr)` row squeezed
+       the info column into the episodes column and both painted over each other. */
+    grid-template-rows: auto auto;
+    align-content: start;
     row-gap: 24px;
     padding: 28px 24px 32px;
     overflow-y: auto;
   }
 
+  /* The round way out is absolute: reserve its corner so the eyebrow never slides under it. */
+  .tv-series-back {
+    top: 12px;
+    left: 12px;
+    width: 44px;
+    height: 44px;
+  }
+
   .tv-series-info {
     justify-content: flex-start;
     gap: 12px;
+    padding-top: 56px;
+  }
+
+  .tv-series-title {
+    font-size: 32px;
+  }
+
+  .tv-series-meta {
+    font-size: 18px;
   }
 
   .tv-series-synopsis {
     max-width: 100%;
     -webkit-line-clamp: 4;
+  }
+
+  .tv-series-episodes {
+    justify-content: flex-start;
+  }
+
+  .tv-series-episodes-head {
+    flex-wrap: wrap;
+  }
+
+  .tv-series-episodes-heading {
+    font-size: 24px;
+  }
+
+  .tv-series-legend {
+    font-size: 15px;
+    white-space: normal;
   }
 
   .tv-series-list {
