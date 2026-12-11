@@ -737,7 +737,11 @@ describe('the top bar replaces the rail', () => {
   it('is a row of the shell: the content starts below it', () => {
     const shell = declarations(shellCss(), '.tv-shell');
     expect(shell['flex-direction']).toBe('column');
-    expect(shell.height).toBe('100vh');
+    // dvh tracks the visible viewport on phone browsers, where 100vh is taller than the
+    // visible area and the document becomes scrollable (the bar scrolls away with it);
+    // the vh declaration stays first as the fallback for engines without dvh.
+    expect(shell.height).toBe('100dvh');
+    expect(shellCss()).toMatch(/\.tv-shell \{[^}]*height: 100vh;[^}]*height: 100dvh;/s);
   });
 
   it('opens /tv/season keeping the query string, and marks «Lançamentos» current', async () => {
@@ -757,6 +761,39 @@ describe('the top bar replaces the rail', () => {
     expect(screen.getByRole('button', { name: 'Biblioteca' }).getAttribute('data-current')).toBe(
       'false',
     );
+  });
+
+  it('scrolls only the shelf scroller to «Biblioteca» — never the document', async () => {
+    stubApi();
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+
+    const intoView = vi.fn();
+    (Element.prototype as unknown as { scrollIntoView: typeof intoView }).scrollIntoView = intoView;
+    const scroller = document.querySelector<HTMLElement>('section.tv-shelf')!;
+    let scrollTopSets = 0;
+    let scrollValue = 0;
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => scrollValue,
+      set: (next: number) => {
+        scrollTopSets += 1;
+        scrollValue = next;
+      },
+    });
+
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Biblioteca' }));
+
+      // Native scrollIntoView scrolls every scrollable ancestor — on a phone browser, where
+      // the document is taller than the visible viewport, that includes the document itself:
+      // the shell slides up and the menu goes off-screen with the page stuck at the top. The
+      // pick must move only the shelf's own scroller.
+      expect(intoView).not.toHaveBeenCalled();
+      expect(scrollTopSets).toBeGreaterThan(0);
+    } finally {
+      delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 });
 

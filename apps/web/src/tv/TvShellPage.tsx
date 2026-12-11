@@ -5,6 +5,7 @@ import { TvShelfPage } from './TvShelfPage';
 import { TvTopNav } from './components/TvTopNav';
 import { TvSplash } from './TvSplash';
 import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './components/TvRail';
+import { scrollSectionTarget } from './sectionScroll';
 import { TvSearchProvider } from './tvSearch';
 import { TvStageProvider } from './tvStageProvider';
 
@@ -99,9 +100,7 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
         if (pathname !== '/tv') navigate({ pathname: '/tv', search });
         return;
       }
-      if (typeof target.scrollIntoView === 'function') {
-        target.scrollIntoView({ block: 'start' });
-      }
+      scrollSectionTarget(target);
     },
     [navigate, pathname, search],
   );
