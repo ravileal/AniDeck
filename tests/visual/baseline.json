@@ -183,7 +183,7 @@
       "width": 1280,
       "box": {
         "x": 0,
-        "y": 390,
+        "y": 484,
         "w": 1280,
         "h": 1068
       }
@@ -211,17 +211,17 @@
         "x": 0,
         "y": 100,
         "w": 1280,
-        "h": 228
+        "h": 322
       },
       "shelf": {
         "x": 0,
-        "y": 346,
+        "y": 440,
         "w": 1280,
         "h": 1112
       },
       "shelfTile": {
         "x": 64,
-        "y": 404,
+        "y": 498,
         "w": 180,
         "h": 330
       }
@@ -375,7 +375,7 @@
       "width": 1440,
       "box": {
         "x": 0,
-        "y": 412,
+        "y": 506,
         "w": 1440,
         "h": 1203
       }
@@ -403,17 +403,17 @@
         "x": 0,
         "y": 100,
         "w": 1440,
-        "h": 250
+        "h": 344
       },
       "shelf": {
         "x": 0,
-        "y": 368,
+        "y": 462,
         "w": 1440,
         "h": 1247
       },
       "shelfTile": {
         "x": 64,
-        "y": 426,
+        "y": 520,
         "w": 210,
         "h": 375
       }
@@ -924,8 +924,7 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×2 (button)",
-      "borderColor #ffffff ×1 (button)"
+      "backgroundColor #ffffff ×2 (button)"
     ]
   },
   "/tv/series/2@1440x900": {
@@ -975,19 +974,19 @@
       },
       "list": {
         "x": 799,
-        "y": 195,
+        "y": 184,
         "w": 577,
-        "h": 657
+        "h": 668
       },
       "firstRow": {
         "x": 807,
-        "y": -79,
+        "y": -85,
         "w": 561,
         "h": 125
       },
       "resumedRow": {
         "x": 803,
-        "y": 460,
+        "y": 454,
         "w": 568,
         "h": 127
       }
@@ -1456,8 +1455,7 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×2 (button)",
-      "borderColor #ffffff ×1 (button)"
+      "backgroundColor #ffffff ×2 (button)"
     ]
   },
   "/tv/series/2@1280x800": {
@@ -1507,19 +1505,19 @@
       },
       "list": {
         "x": 709,
-        "y": 195,
+        "y": 184,
         "w": 507,
-        "h": 557
+        "h": 568
       },
       "firstRow": {
         "x": 717,
-        "y": -129,
+        "y": -135,
         "w": 491,
         "h": 125
       },
       "resumedRow": {
         "x": 714,
-        "y": 410,
+        "y": 404,
         "w": 497,
         "h": 127
       }
@@ -2165,8 +2163,7 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×2 (button)",
-      "borderColor #ffffff ×1 (button)"
+      "backgroundColor #ffffff ×2 (button)"
     ]
   },
   "/tv/series/2@1920x1080": {
@@ -2216,19 +2213,19 @@
       },
       "list": {
         "x": 1068,
-        "y": 195,
+        "y": 184,
         "w": 788,
-        "h": 837
+        "h": 848
       },
       "firstRow": {
         "x": 1076,
-        "y": 11,
+        "y": 5,
         "w": 772,
         "h": 125
       },
       "resumedRow": {
         "x": 1071,
-        "y": 550,
+        "y": 544,
         "w": 782,
         "h": 127
       }
@@ -2257,7 +2254,7 @@
       "width": 1920,
       "box": {
         "x": 0,
-        "y": 412,
+        "y": 506,
         "w": 1920,
         "h": 802
       }
@@ -2285,17 +2282,17 @@
         "x": 0,
         "y": 100,
         "w": 1920,
-        "h": 250
+        "h": 344
       },
       "shelf": {
         "x": 0,
-        "y": 368,
+        "y": 462,
         "w": 1920,
         "h": 846
       },
       "shelfTile": {
         "x": 64,
-        "y": 426,
+        "y": 520,
         "w": 210,
         "h": 375
       }
@@ -2936,8 +2933,7 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×2 (button)",
-      "borderColor #ffffff ×1 (button)"
+      "backgroundColor #ffffff ×2 (button)"
     ]
   },
   "/tv/series/2@3840x2160": {
@@ -2987,19 +2983,19 @@
       },
       "list": {
         "x": 2143,
-        "y": 257,
+        "y": 252,
         "w": 1633,
         "h": 1793
       },
       "firstRow": {
         "x": 2151,
-        "y": 281,
+        "y": 276,
         "w": 1617,
         "h": 125
       },
       "resumedRow": {
         "x": 2141,
-        "y": 820,
+        "y": 815,
         "w": 1637,
         "h": 127
       }
@@ -3028,7 +3024,7 @@
       "width": 3840,
       "box": {
         "x": 0,
-        "y": 412,
+        "y": 506,
         "w": 3840,
         "h": 401
       }
@@ -3056,17 +3052,17 @@
         "x": 0,
         "y": 100,
         "w": 3840,
-        "h": 250
+        "h": 344
       },
       "shelf": {
         "x": 0,
-        "y": 368,
+        "y": 462,
         "w": 3840,
         "h": 445
       },
       "shelfTile": {
         "x": 64,
-        "y": 426,
+        "y": 520,
         "w": 210,
         "h": 375
       }

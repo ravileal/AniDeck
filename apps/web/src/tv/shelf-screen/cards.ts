@@ -51,7 +51,7 @@ const baseCard = (series: TvSeriesSummary): SeriesCardFields => ({
 
 /**
  * The same card under the id of the section that holds it. The memory id is left alone: a viewer
- * who opened «Continuar assistindo» must come back to that series' first live card, not to a
+ * who opened «Continue assistindo» must come back to that series' first live card, not to a
  * section-qualified id that may have moved.
  */
 export const sectionCard = (section: string, card: TvHomeCard): TvHomeCard => ({
@@ -84,7 +84,7 @@ export function recentCard(series: TvSeriesSummary, hit: RecentHit, now: number)
   };
 }
 
-/** «Continuar assistindo»: the episode whose minutes are left, and how much of it was watched. */
+/** «Continue assistindo»: the episode whose minutes are left, and how much of it was watched. */
 export function continueCard(series: TvSeriesSummary, episode: TvEpisode): TvHomeCard {
   const progress = episode.progress;
   return {

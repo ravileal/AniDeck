@@ -18,7 +18,7 @@ import type { TvHomeCard, TvHomeSection } from './types';
  * the way back remembers, when Escape does nothing — while `TvShelfPage` stays the composition root.
  *
  * **An episode card is the episode.** A card that names an episode («Lançando recentemente»,
- * «Continuar assistindo») asks the api whether *that* episode is playable and, when it is, mounts
+ * «Continue assistindo») asks the api whether *that* episode is playable and, when it is, mounts
  * `/tv/play` with the answer it just received — the viewer pressed OK on the frame they saw, not on
  * the series. Only when the answer names nothing playable (or the read fails) does the press fall
  * back to the series screen, which is where adding/downloading lives. A library or search card never

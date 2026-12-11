@@ -3,7 +3,7 @@ import { titleInitials } from '../../api/series';
 import type { TvHomeCard, TvHomeSection } from './types';
 
 /**
- * The wide card of «Continuar assistindo»: the show's art across the whole usable width, with the
+ * The wide card of «Continue assistindo»: the show's art across the whole usable width, with the
  * HUD printed *over* the art.
  *
  * One entry is on screen at a time — a viewer standing in front of the television asked for *the*

@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTvStage } from '../tvStage';
 import { claimTvSearchRequest, discardTvSearchRequest, requestTvSearch } from '../tvSearchReturn';
+import { useTvSearch } from '../tvSearch';
 import { LaunchIcon, LibraryIcon, SearchIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
 import { useTopNavRemote } from './useTopNavRemote';
@@ -88,6 +89,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const stage = useTvStage();
+  const { setBrowsing } = useTvSearch();
   const [fieldOpen, setFieldOpen] = useState(false);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   /** The wall card the bar took the ring from, so `↓` can hand it back without a query. */
@@ -96,6 +98,14 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const returnToItems = useRef(false);
   /** The last `railToken` this bar answered, so one hand-over is one landing. */
   const answeredRail = useRef(0);
+
+  /*
+   * The wall paints the cour while the field is open and empty (operator's correction 8, run
+   * anime-tracker-ui-v5), and the wall lives in another subtree: the one flag is published here.
+   */
+  useEffect(() => {
+    setBrowsing(fieldOpen);
+  }, [fieldOpen, setBrowsing]);
 
   const current: DestinationId = pathname === '/tv/season' ? 'season' : 'library';
 
@@ -173,6 +183,16 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     focusItem(0);
   }, [focusItem]);
 
+  /**
+   * The arrow of the expanded field: the menu comes back and takes the ring (operator's correction
+   * 9, run anime-tracker-ui-v5). «Biblioteca · Lançamentos · Buscar» are always one press away, so
+   * leaving the search never strands the viewer on the wall.
+   */
+  const backToMenu = useCallback((): void => {
+    returnToItems.current = true;
+    setFieldOpen(false);
+  }, []);
+
   /*
    * The way in: a grid handed the ring to the rail (`stage.enterRail`), and the bar — which is the
    * rail now — takes it on its first item. Item refs are painted after this render, hence the effect.
@@ -226,7 +246,12 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
       {fieldOpen ? (
         <div className="tv-topnav-field" data-tv-topnav-field>
-          <TvRailSearch autoFocus onAutoFocus={() => undefined} onDismiss={closeField} />
+          <TvRailSearch
+            autoFocus
+            onAutoFocus={() => undefined}
+            onDismiss={closeField}
+            onBack={backToMenu}
+          />
         </div>
       ) : (
         <div className="tv-topnav-items">

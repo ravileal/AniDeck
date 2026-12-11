@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import type { AnimePreviewDTO } from '../../api/types';
+import { TvLoading } from '../TvLoading';
 import type { TvFocusApi, TvStopMap } from '../useTvFocus';
 
 /**
@@ -98,11 +99,7 @@ export function PreviewNotices({
 }): ReactElement {
   return (
     <>
-      {loading ? (
-        <p className="tv-preview-status" role="status">
-          Carregando…
-        </p>
-      ) : null}
+      {loading ? <TvLoading /> : null}
       {error === null ? null : (
         <p className="tv-preview-status" role="alert">
           Não foi possível carregar a prévia: {error}

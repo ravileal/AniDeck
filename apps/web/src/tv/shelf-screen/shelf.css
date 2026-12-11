@@ -1,5 +1,5 @@
 /*
- * The 10-foot shelf: the full-width «Continuar assistindo» band, the episode carousel and the
+ * The 10-foot shelf: the full-width «Continue assistindo» band, the episode carousel and the
  * library wall (a vertical grid of posters).
  *
  * Loaded by `TvShelfPage.tsx`, after `tv.css` (which `main.tsx` loads first), and every rule is
@@ -47,15 +47,18 @@
  * «whole» when it sits between the padding edges — the number the horizontal pass reads back with
  * `getComputedStyle(row).paddingLeft`.
  *
- * The block padding is the ring's room: `overflow-x: auto` clips vertically too, and the focused
- * poster is drawn outside its box plus a 6% scale.
+ * The block padding is the ring's room (run anime-tracker-ui-v5): `overflow-x: auto` clips vertically
+ * too, and the focused card is drawn with a 3px ring, a 28/44px glow and a 1.06 scale. 56px holds
+ * the scaled box (≈5.4px of growth per edge, measured at 1920) plus the whole 44px halo with a few
+ * pixels to spare — the cut glow the operator saw came from the old 14/12px padding, which held
+ * only the poster's own height.
  */
 .tv-shelf .tv-home-row {
   display: flex;
   flex-wrap: nowrap;
   gap: var(--tv-shelf-gutter);
   min-width: 0;
-  padding: 14px var(--tv-shelf-margin) 12px;
+  padding: 60px var(--tv-shelf-margin);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -170,8 +173,11 @@
 
 /*
  * The card is the banner: art across the whole usable width, the HUD printed over it. It owns the
- * ring (3px of `--text` plus the muted glow) and a whisper of scale — a 1792px card that grew like
- * a poster would leave the frame.
+ * ring and a whisper of scale — a 1792px card that grew like a poster would leave the frame.
+ *
+ * Since run anime-tracker-ui-v5 the ring is the mode's one ring: the `--tv-brand-grad` band, drawn
+ * inside the card (the card clips its own art, so the band lives on its inner edge) with the same
+ * pink/amber glow the «Lançando recentemente» stills wear.
  */
 .tv-shelf .tv-continue-card {
   position: relative;
@@ -202,9 +208,26 @@
   z-index: 2;
   transform: scale(1.005);
   box-shadow:
-    0 0 0 3px var(--text),
-    0 0 28px var(--muted),
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%),
     var(--ui-shadow-lg);
+}
+
+/* The band itself: 3px of the brand gradient on the card's inner edge, XOR-masked into a frame. */
+.tv-shelf .tv-continue-card[data-focused='true']::before {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  padding: 3px;
+  border-radius: inherit;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
 }
 
 /* The art covers the banner; the HUD sits on top of it. */
@@ -252,7 +275,8 @@
 .tv-shelf .tv-continue-hud {
   position: absolute;
   right: 172px;
-  bottom: 30px;
+  /* Raised (operator): the whole HUD — eyebrow, title, progress — sits a step above the foot. */
+  bottom: 54px;
   left: 172px;
   display: flex;
   flex-direction: column;
@@ -289,12 +313,11 @@
   text-overflow: ellipsis;
 }
 
-/* The bar and the Stories dots share the HUD's last line: progress on the left, position on the
-   right, the way a player reads. */
+/* The progress bar closes the HUD; the Stories dots sit centred just below it, at the card's
+   foot (operator) — out of flow, so the bar's own line never moves when the dots appear. */
 .tv-shelf .tv-continue-foot {
   display: flex;
   align-items: center;
-  gap: 28px;
   min-width: 0;
   margin-top: 10px;
 }
@@ -315,10 +338,15 @@
 }
 
 .tv-shelf .tv-continue-dots {
+  position: absolute;
+  left: 50%;
+  /* Vertically centred between the progress bar above and the card's base below. */
+  bottom: -32px;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 8px;
+  transform: translateX(-50%);
 }
 
 /* Stories dots: one small circle per entry, the one on screen filled with the accent. */
@@ -368,8 +396,11 @@
   gap: 0;
 }
 
-/* The focused episode card wears the brand gradient ring and glow, like the shell's poster ring
-   but in the brand colours the reference print uses. */
+/*
+ * The focused episode card wears the one ring of the mode (run anime-tracker-ui-v5): 3px of
+ * `--tv-brand-grad` drawn outside the still plus the pink/amber glow. Every other focused card
+ * (poster, continuation banner, season tile, series row) restates this same recipe.
+ */
 .tv-shelf .tv-episode-tile[data-focused='true'] {
   box-shadow:
     0 0 0 3px var(--tv-brand-from),
@@ -382,7 +413,7 @@
   inset: -3px;
   z-index: 4;
   padding: 3px;
-  border-radius: 17px;
+  border-radius: 19px;
   background: var(--tv-brand-grad);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,

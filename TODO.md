@@ -472,3 +472,43 @@ Gate completo/baseline/commit/push seguem BLOQUEADOS; captura final de 4 prints 
   causa do scale 1.06, caixa de layout em 64), foco pintado (matrix 1.06), 0 setas, sem overflow
   horizontal; Escape devolve as 3 prateleiras com o foco em `continue:series:4`
 - [done] A2-4 vitest `apps/web` 156 arquivos / 1927 testes verdes, `tsc --noEmit` e eslint focados limpos
+
+## Frente B — correções do operador (run anime-tracker-ui-v5, executor-2)
+
+Base: `feat/tv-ui-v5` @ 0651911. Arquivos desta frente: `components/TvTopNav.tsx`,
+`components/useTopNavRemote.ts`, `components/TvRailSearch.tsx`, `tvNav.css`, `tvSearch.tsx`,
+`useSearchAnswers.ts`, `useSeasonBrowse.ts` (novo), `useSeasonBrowse.test.ts` (novo),
+`TvLoading.tsx`/`TvLoading.test.tsx` + `tvLoading.css` (novos), `tvSearchReturn.ts`,
+`shelf-screen/searchSection.ts` + teste, `shelf-screen/useShelfView.ts`, `TvShelfPage.tsx`,
+`ShelfStatus.tsx`, `TvShellPage.tsx`, `season-screen/SeasonView.tsx`/`useSeasonScreen.ts` (só
+loading), `index.html`, `public/brand/**`, `site.webmanifest`. Proibido: `tv.css`, `shelf.css`,
+`tvSeason.css`, `tvSeries.css` (executor-1).
+
+- [done] B1 teste RED do browse inicial: abrir o campo sem termo pinta cards da temporada
+  (`GET /api/v1/metadata/season`, limit 24) em vez de parede vazia; some ao digitar, volta ao limpar
+- [done] B2 teste RED da seta de voltar: botão à esquerda do campo, clique e Enter fecham o campo
+  e devolvem o foco a Biblioteca/Lançamentos/Buscar; ArrowLeft no início do input alcança o botão
+- [done] B3 teste RED do loading: componente único com `role=status`, marca AniDeck + anel,
+  usado na home, temporada, série e browse (sem «Carregando…» solto)
+- [done] B4 teste RED do texto: «Continue assistindo» em todo o modo TV
+- [done] B5 CSS/asset: fundo do campo transparente, wordmark 40px, favicon/manifest com o D em
+  destaque (só desktop/manifest), anel da seta e raios 16/14/999
+- [done] B6 verde: rodar `pnpm exec vitest run src/tv`, `tsc --noEmit`, eslint focados; medir
+  (bg, wordmark, cards iniciais, foco da seta, favicon) e reportar ao manager
+
+Resultado B (2026-12-11 00:00 UTC): `vitest run src/tv` 70 arquivos / 1063 testes verdes; `tsc
+--noEmit` 0; eslint 0. Wordmark 40px, campo `background: transparent`, browse com 24 cards
+(`TV_SEASON_BROWSE_LIMIT`), seta «Voltar ao menu» com anel gradiente 3px + glow 28/44px, loading
+único (`data-tv-loading`) na home, temporada, série, browse e prévia; ícones `app-icon-192/512` +
+`favicon-32`/`apple-touch-icon` regerados com o D ocupando ~92% do quadro e manifest apontando para
+eles. Ajustei 3 asserts de `TvShelfPage.test.tsx` que ainda pinavam o contrato antigo (scroll
+`hidden`, anel branco) para o contrato novo do executor-1 (`overflow-y: auto` + barra oculta, anel
+gradiente). Prints e gate completo seguem parados até o aval do operador.
+
+Fechamento (2026-12-11): operador aprovou os prints 1920x1080 das 4 rotas mais busca
+aberta/loading e a home com 3 itens em «Continue assistindo» (bolinhas centro-inferior do
+banner, HUD elevado). Barra do topo transparente e sem linha inferior; fundos iniciais
+restaurados ao azul-noite anterior. Baseline visual re-gravado (só `/tv/series/2`),
+`pnpm quality --update --force` para os blocos duplicados de CSS do anel/glow, gate
+completo `GATE: PASS`. Commit único na branch, cherry-pick para `develop`, push e deploy
+no anime2 com verificação ao vivo.

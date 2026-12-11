@@ -463,7 +463,7 @@
   position: relative;
   padding: 10px;
   border: 3px solid transparent;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--tv-light-7);
   color: var(--text);
   font: inherit;
@@ -481,14 +481,38 @@
   background: var(--tv-light-4);
 }
 
-/* The same ring for an episode row: the accent border, no outline (killed above), no white frame. */
+/*
+ * The same brand ring for an episode row (run anime-tracker-ui-v5): the 3 px `--tv-brand-grad`
+ * band covers the row's reserved border box, with the pink/amber glow the «Lançando recentemente»
+ * stills wear. The border colour stays `--accent` underneath so the row keeps a semantic edge if
+ * the gradient ever fails to paint; no outline (killed above), no white frame.
+ */
 .tv-series-item[data-focused='true'] {
   z-index: 1;
   border-color: var(--accent);
   background: var(--tv-light-16);
   transform: scale(1.012);
-  box-shadow: 0 12px 30px var(--tv-black-55);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%),
+    0 12px 30px var(--tv-black-55);
   outline: none;
+}
+
+.tv-series-item[data-focused='true']::before {
+  position: absolute;
+  inset: -3px;
+  z-index: 4;
+  padding: 3px;
+  border-radius: 17px;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
 }
 
 /*
@@ -1077,7 +1101,7 @@
   width: 176px;
   height: 99px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 16px;
   background: var(--tv-light-8);
 }
 
@@ -1419,7 +1443,7 @@
   width: min(760px, 84vw);
   padding: 34px 38px 30px;
   border: 1px solid var(--tv-light-12);
-  border-radius: 18px;
+  border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 30px 80px var(--tv-black-55);
 }

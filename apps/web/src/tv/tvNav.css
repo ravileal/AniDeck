@@ -26,8 +26,9 @@
   gap: 24px;
   height: var(--tv-nav-h);
   padding: 0 64px;
-  border-bottom: 1px solid rgb(255 255 255 / 8%);
-  background: linear-gradient(180deg, rgb(6 12 20 / 96%) 0%, rgb(6 12 20 / 84%) 100%);
+  /* No bottom border either: nothing draws a line between the bar and the wall. */
+  /* Transparent (operator): the bar is the page, not a strip over it. */
+  background: transparent;
   color: var(--text);
   -webkit-user-select: none;
   user-select: none;
@@ -44,7 +45,8 @@
 .tv-topnav-brand-img {
   display: block;
   width: auto;
-  height: 48px;
+  /* Operator's v5 correction 4: the wordmark a little smaller than the 48px of the remodel. */
+  height: 40px;
 }
 
 /* --- the group ------------------------------------------------------------- */
@@ -154,11 +156,111 @@
   padding: 0 18px;
   border-width: 3px;
   border-radius: 20px;
-  background: rgb(255 255 255 / 8%);
+  /* Operator's v5 correction 1: the field wears the page's own background, never a lighter pill. */
+  background: transparent;
+  /* Correction 11: the focus is the mode's ring — the brand gradient and its glow, not a token line. */
+  border-color: transparent;
+}
+
+.tv-topnav-field .tv-rail-search-field::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  padding: 3px;
+  border-radius: inherit;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.tv-topnav-field .tv-rail-search-field:focus-within {
+  border-color: transparent;
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-topnav-field .tv-rail-search-field:focus-within::after {
+  opacity: 1;
 }
 
 .tv-topnav-field .tv-rail-search-input {
   font-size: 22px;
+}
+
+/* --- the arrow back to the menu (operator's v5 correction 9) --------------- */
+
+/*
+ * The field's left edge is the way out: a round arrow that returns to Biblioteca · Lançamentos ·
+ * Buscar. Its focus is the mode's ring — the brand gradient as the ring and the brand's glow —
+ * never the browser's outline.
+ */
+.tv-rail-search-back {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.tv-rail-search-back::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.tv-rail-search-back:hover {
+  color: var(--text);
+}
+
+.tv-rail-search-back:focus,
+.tv-rail-search-back:focus-visible {
+  outline: none;
+  color: var(--text);
+  background: rgb(255 255 255 / 8%);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-rail-search-back:focus::before,
+.tv-rail-search-back:focus-visible::before {
+  opacity: 1;
 }
 
 /* --- the right column ------------------------------------------------------ */

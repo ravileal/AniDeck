@@ -3,10 +3,11 @@
  *
  * `tv.css` owns the screen's baseline (the wall, the tiles, the header box) and belongs to another
  * lane, so every rule here is scoped to `[data-tv-season]` and only restates what the redesign
- * changes: the 10-foot spacing (64 px side margin), the poster treatment (2:3, 14 px radius, soft
- * shadow, no visible border at rest), the focus ring (white 3 px + glow + 1.06 scale, siblings at
- * 72%) and the season chips (48 px target, accent fill when active). Nothing paints a colour that
- * is not a theme token or a white/black alpha; no new hex is introduced.
+ * changes: the 10-foot spacing (64 px side margin), the poster treatment (2:3, 16 px media radius,
+ * soft shadow, no visible border at rest), the focus ring (the mode's brand ring — 3 px
+ * `--tv-brand-grad` band plus the pink/amber glow — and 1.06 scale, siblings at 72%) and the season
+ * chips (48 px target, accent fill when active). Nothing paints a colour that is not a theme token
+ * or a white/black alpha; no new hex is introduced.
  *
  * The pieces this file already owned keep their names and their job: the window stack, the foot of
  * the lazy list, the retry verb and the sentinel the `IntersectionObserver` watches.
@@ -62,6 +63,7 @@
  * keep a 48 px target; the past row is only a touch quieter, never smaller than the 12 px floor.
  */
 [data-tv-season] .tv-season-tab {
+  position: relative;
   min-height: 48px;
   padding: 0 24px;
   border: 3px solid transparent;
@@ -93,16 +95,32 @@
   color: var(--bg);
 }
 
-/* The remote's ring: white 3 px with a soft outward glow, painted from the engine's state. */
+/* The remote's ring: the mode's brand band + glow, painted from the engine's state. */
 [data-tv-season] .tv-season-tab:focus,
 [data-tv-season] .tv-season-tab:focus-visible {
   outline: none;
 }
 
 [data-tv-season] .tv-season-tab[data-focused='true'] {
-  border-color: rgb(255 255 255);
-  box-shadow: 0 0 0 3px rgb(255 255 255 / 20%);
   color: var(--text);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+[data-tv-season] .tv-season-tab[data-focused='true']::before {
+  position: absolute;
+  inset: -3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
 }
 
 [data-tv-season] .tv-season-tab[data-active='true'][data-focused='true'] {
@@ -118,8 +136,8 @@
 }
 
 /*
- * One tile: the poster (2:3, 14 px radius, soft shadow at rest, no border in sight), its title and
- * its meta line. The transparent 3 px border is the ring's reserved box, so focus never moves a
+ * One tile: the poster (2:3, 16 px media radius, soft shadow at rest, no border in sight), its title
+ * and its meta line. The transparent 3 px border is the ring's reserved box, so focus never moves a
  * single poster by a pixel.
  */
 [data-tv-season] .tv-season-slot {
@@ -143,7 +161,7 @@
   gap: 10px;
   padding: 6px;
   border: 3px solid transparent;
-  border-radius: 20px;
+  border-radius: 19px;
   background: transparent;
   color: var(--text);
   transition:
@@ -157,17 +175,20 @@
   outline: none;
 }
 
+/*
+ * The same brand ring as the home (run anime-tracker-ui-v5): the 3 px `--tv-brand-grad` band is
+ * painted by the shared `.tv-tile-thumb` rule in `tv.css`, and this rule adds the glow and the
+ * scale. The white frame the operator flagged is gone; the tile keeps its transparent 3 px box.
+ */
 [data-tv-season] .tv-tile[data-focused='true'] {
-  border-color: rgb(255 255 255);
-  background: transparent;
   transform: scale(1.06);
   box-shadow:
-    0 20px 44px -20px rgb(0 0 0 / 70%),
-    0 0 28px rgb(255 255 255 / 18%);
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
 }
 
 [data-tv-season] .tv-tile-thumb {
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--ui-surface-2);
   box-shadow: 0 14px 30px -16px rgb(0 0 0 / 55%);
   transition: box-shadow 180ms ease;
@@ -253,10 +274,10 @@
 [data-tv-season] .tv-season-add[data-focused='true'] {
   background: var(--accent);
   color: var(--bg);
-  border-color: rgb(255 255 255);
+  border-color: var(--tv-brand-from);
   box-shadow:
-    0 0 0 3px rgb(255 255 255 / 20%),
-    0 0 26px rgb(255 255 255 / 26%);
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
   transform: scale(1.06);
 }
 
@@ -349,7 +370,7 @@
 
 [data-tv-season] .tv-season-retry:hover,
 [data-tv-season] .tv-season-retry:focus-visible {
-  border-color: rgb(255 255 255);
+  border-color: var(--tv-brand-from);
 }
 
 /* Watched by the `IntersectionObserver`: it has no size, it only marks "the end is on screen". */

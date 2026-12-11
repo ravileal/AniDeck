@@ -80,7 +80,13 @@ export interface TvHomeSection {
   /** A line under the heading, before the cards: the search's status, when it has one. */
   note?: string;
   /**
-   * What the section paints: `band` is the wide «Continuar assistindo» card (one entry at a time,
+   * The section is waiting for its cards: the mode's one `TvLoading` block is painted under the
+   * heading, with this label (operator's correction 10, run anime-tracker-ui-v5). A section paints
+   * either this or `note`, never both.
+   */
+  loading?: string;
+  /**
+   * What the section paints: `band` is the wide «Continue assistindo» card (one entry at a time,
    * ←/→ page it), `episode` is the 16:9 still carousel, and a missing kind is the poster carousel.
    */
   kind?: 'band' | 'episode' | 'row';

@@ -170,9 +170,10 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
   const emptyLabel =
     active.error !== null
       ? `Não foi possível carregar a temporada: ${active.error}`
-      : active.loading
-        ? 'Carregando…'
-        : 'Nenhum anime nesta temporada.';
+      : 'Nenhum anime nesta temporada.';
+
+  /* The wall is being read and has nothing yet: the screen paints the mode's one loading block. */
+  const loading = active.loading && visible.length === 0;
 
   const retry = useCallback((): void => {
     loadPage(selected, Math.max(1, active.page + 1));
@@ -190,6 +191,7 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
     ring,
     gridRow: TV_SEASON_STOP_ROWS.grid,
     emptyLabel,
+    loading,
     addError: add.addError,
     adding: add.adding,
     inAdd: add.inAdd,

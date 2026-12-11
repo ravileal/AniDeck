@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import { TvLoading } from '../TvLoading';
 import { ShelfRowFrame } from './ShelfRowFrame';
 import type { TvHomeSection } from './types';
 
@@ -37,6 +38,7 @@ export function SectionShell(props: SectionShellProps): ReactElement {
       data-section={section.id}
     >
       <h2 className="tv-home-heading">{section.title}</h2>
+      {section.loading === undefined ? null : <TvLoading label={section.loading} />}
       {section.note === undefined ? null : (
         <p className="tv-home-status" role="status" data-tv-search-status>
           {section.note}

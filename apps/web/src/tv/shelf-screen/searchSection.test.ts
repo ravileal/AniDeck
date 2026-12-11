@@ -31,6 +31,10 @@ const state = (overrides: Partial<Parameters<typeof searchSectionOf>[0]> = {}) =
   results: [anime(101, 'Bleach')],
   searching: false,
   failed: false,
+  browse: false,
+  browseResults: [],
+  browseLoading: false,
+  browseFailed: false,
   ...overrides,
 });
 
@@ -61,5 +65,57 @@ describe('searchSectionOf', () => {
   it('lets «searching» win over a stale failure or a stale list', () => {
     const section = searchSectionOf(state({ searching: true, failed: true, results: [] }));
     expect(section?.note).toBe('Buscando…');
+  });
+});
+
+/**
+ * The field no longer opens on an empty wall (operator's correction 8, run anime-tracker-ui-v5): an
+ * open field with no term paints the calendar cour — the same discovery route the season screen
+ * already reads — as cards of the same wall. Typing takes the wall over; clearing gives it back.
+ */
+describe('searchSectionOf — the initial browse of the cour', () => {
+  const browseState = (
+    overrides: Partial<Parameters<typeof searchSectionOf>[0]> = {},
+  ): Parameters<typeof searchSectionOf>[0] => ({
+    ...state({ active: false, query: '', results: [] }),
+    browse: true,
+    browseResults: [anime(11, 'Sousou no Frieren'), anime(22, 'Dandadan')],
+    ...overrides,
+  });
+
+  it('paints the cour as one section of the same wall while the field is open with no term', () => {
+    const section = searchSectionOf(browseState());
+
+    expect(section?.id).toBe('search');
+    expect(section?.title).toBe('Em exibição nesta temporada');
+    expect(section?.cards.map((card) => card.id)).toEqual(['search:11', 'search:22']);
+    expect(section?.cards[0]?.kind).toBe('result');
+    expect(section?.cards[0]?.href).toBe('/tv/anilist/11');
+    expect(section?.note).toBeUndefined();
+  });
+
+  it('paints nothing while the field is closed', () => {
+    expect(searchSectionOf(browseState({ browse: false }))).toBeNull();
+  });
+
+  it('says the browse is loading, failed, or that the cour is empty', () => {
+    // The wait is the mode's one TvLoading block, not a status line (operator's correction 10).
+    const loading = searchSectionOf(browseState({ browseLoading: true, browseResults: [] }));
+    expect(loading?.loading).toBe('Carregando a temporada…');
+    expect(loading?.note).toBeUndefined();
+    expect(searchSectionOf(browseState({ browseFailed: true, browseResults: [] }))?.note).toBe(
+      'Não foi possível carregar a temporada.',
+    );
+    expect(searchSectionOf(browseState({ browseResults: [] }))?.note).toBe(
+      'Nenhum anime nesta temporada.',
+    );
+  });
+
+  it('gives the typed answers priority over the browse, and the browse back when cleared', () => {
+    const answering = searchSectionOf(browseState({ active: true, query: 'ble' }));
+    expect(answering?.title).toBe('Resultados para “ble”');
+
+    const browsing = searchSectionOf(browseState({ active: false, query: '' }));
+    expect(browsing?.title).toBe('Em exibição nesta temporada');
   });
 });

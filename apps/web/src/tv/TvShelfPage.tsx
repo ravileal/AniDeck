@@ -29,7 +29,7 @@ import { useTvStage } from './tvStage';
 /**
  * `/tv` — the 10-foot home (task T37; F5/S3 built the screen, F6/S1 turned all of it into a wall).
  *
- * The screen is a **wide band, one carousel and one wall**: «Continuar assistindo» (16:9 art across
+ * The screen is a **wide band, one carousel and one wall**: «Continue assistindo» (16:9 art across
  * the page, the HUD printed over it, ←/→ paging its entries) on top, then «Lançando recentemente» as
  * a one-line carousel of episode cards (16:9 stills, arrows only while it overflows) and «Biblioteca»
  * as a **vertical grid** of 2:3 posters the page scrolls down, line by line.
@@ -97,7 +97,7 @@ const SHELF_SECTIONS: ReadonlyArray<{
   title: string;
   kind: 'band' | 'episode' | 'row';
 }> = [
-  { id: 'continue', title: 'Continuar assistindo', kind: 'band' },
+  { id: 'continue', title: 'Continue assistindo', kind: 'band' },
   { id: 'recent', title: 'Lançando recentemente', kind: 'episode' },
   { id: 'library', title: 'Biblioteca', kind: 'row' },
 ];
@@ -264,8 +264,14 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   return (
     <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
-      {/* The library's status lines belong to the library: a query owns the wall (T66 §2). */}
-      <ShelfStatus error={library.error} loading={loading} empty={empty} hidden={tvSearch.active} />
+      {/* The library's status lines belong to the library: a query — or the cour the field opens on
+          — owns the wall (T66 §2; operator's v5 correction 8). */}
+      <ShelfStatus
+        error={library.error}
+        loading={loading}
+        empty={empty}
+        hidden={tvSearch.active || tvSearch.browse}
+      />
       <ShelfWall
         view={view}
         focusedId={focusedId}

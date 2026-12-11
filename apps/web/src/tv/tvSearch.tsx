@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { AnimeMetadataDTO } from '../api/types';
 import { searchReturnOf, tvSearchTermOf } from './tvSearchReturn';
 import { TV_RAIL_SEARCH_DEBOUNCE_MS, useSearchAnswers } from './useSearchAnswers';
+import { useSeasonBrowse } from './useSeasonBrowse';
 
 export { TV_RAIL_SEARCH_DEBOUNCE_MS };
 
@@ -32,6 +33,17 @@ export interface TvSearch {
   searching: boolean;
   /** The last request failed. */
   failed: boolean;
+  /**
+   * The field is open with no standing query (operator's correction 8, run anime-tracker-ui-v5):
+   * the wall paints the cour instead of an empty screen.
+   */
+  browse: boolean;
+  /** The cour the browse paints. */
+  browseResults: readonly AnimeMetadataDTO[];
+  browseLoading: boolean;
+  browseFailed: boolean;
+  /** The bar says the field opened or closed; the wall reads this as "paint the cour". */
+  setBrowsing: (open: boolean) => void;
   /** Bumped when the field must take the caret: a cleared query, the × button. */
   fieldToken: number;
   setTerm: (value: string) => void;
@@ -49,6 +61,11 @@ export const NO_SEARCH: TvSearch = Object.freeze({
   results: [],
   searching: false,
   failed: false,
+  browse: false,
+  browseResults: [],
+  browseLoading: false,
+  browseFailed: false,
+  setBrowsing: () => {},
   fieldToken: 0,
   setTerm: () => {},
   clear: () => {},
@@ -76,10 +93,17 @@ export function TvSearchProvider({ children }: { children: ReactNode }): ReactEl
   const seed = tvSearchTermOf(state);
   const [term, setTerm] = useState(seed);
   const [fieldToken, setFieldToken] = useState(0);
+  /*
+   * The field is the bar's to open and close, but the wall paints the browse, so the one flag is
+   * held here (operator's correction 8, run anime-tracker-ui-v5). It exists only while the field is
+   * open, and only paints the cour while no query stands.
+   */
+  const [browsing, setBrowsing] = useState(false);
 
   const query = term.trim();
   const active = query.length >= TV_RAIL_SEARCH_MIN_CHARS;
   const { results, searching, failed, reset } = useSearchAnswers(active, query, seed);
+  const browse = useSeasonBrowse(browsing && !active);
 
   const clear = useCallback((): void => {
     setTerm('');
@@ -106,12 +130,31 @@ export function TvSearchProvider({ children }: { children: ReactNode }): ReactEl
       results,
       searching,
       failed,
+      browse: browsing,
+      browseResults: browse.results,
+      browseLoading: browse.loading,
+      browseFailed: browse.failed,
+      setBrowsing,
       fieldToken,
       setTerm,
       clear,
       open,
     }),
-    [active, clear, failed, fieldToken, open, query, results, searching, term],
+    [
+      active,
+      browse.failed,
+      browse.loading,
+      browse.results,
+      browsing,
+      clear,
+      failed,
+      fieldToken,
+      open,
+      query,
+      results,
+      searching,
+      term,
+    ],
   );
 
   return <TvSearchContext.Provider value={value}>{children}</TvSearchContext.Provider>;

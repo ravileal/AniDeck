@@ -1,5 +1,6 @@
 import type { ReactElement, RefObject } from 'react';
 import type { AnimeMetadataDTO } from '../../api/types';
+import { TvLoading } from '../TvLoading';
 import type { TvFocusApi } from '../useTvFocus';
 import { SeasonFoot } from './SeasonFoot';
 import { SeasonGrid } from './SeasonGrid';
@@ -30,6 +31,8 @@ export interface SeasonViewProps {
   gridRow: number;
   /** The line under the title while the wall is empty (a load, an error, an empty cour). */
   emptyLabel: string;
+  /** The cour is being read and the wall has nothing to paint yet. */
+  loading: boolean;
   /** The message of the last failed add, or `null`. */
   addError: string | null;
   /** The entry whose write is in flight, or `null`. */
@@ -73,7 +76,9 @@ export function SeasonView(props: SeasonViewProps): ReactElement {
         </p>
       ) : null}
 
-      {hasEntries ? null : (
+      {hasEntries ? null : props.loading ? (
+        <TvLoading label="Carregando a temporada…" />
+      ) : (
         <p className="tv-home-status" role="status">
           {props.emptyLabel}
         </p>

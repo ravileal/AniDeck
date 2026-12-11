@@ -501,6 +501,13 @@ describe('<TvSeasonPage /> — the lazy list', () => {
 
     await scrollToEnd();
     await waitFor(() => expect(document.querySelector('[data-tv-season-loading]')).not.toBeNull());
+    // The foot's wait is the mode's one loading block — the same mark, ring and announcement.
+    const foot = document.querySelector('[data-tv-season-loading]');
+    const footLoading = foot?.querySelector('[data-tv-loading]');
+    expect(footLoading?.getAttribute('role')).toBe('status');
+    expect(footLoading?.textContent).toContain('Carregando mais lançamentos');
+    // Negative: the old loose line class is gone from the foot.
+    expect(foot?.querySelector('.tv-season-loading')).toBeNull();
 
     answer.release?.({
       entries: cour(5).map((row, index) => ({ ...row, anilistId: 7000 + index })),

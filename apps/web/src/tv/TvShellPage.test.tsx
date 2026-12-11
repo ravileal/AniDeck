@@ -614,7 +614,8 @@ describe('the first frame of /tv (T51 §4)', () => {
 
     const shell = document.querySelector('[data-tv-shell]');
     const splash = document.querySelector('[data-tv-splash]');
-    const status = document.querySelector('.tv-home-status');
+    // Since the v5 corrections the wait is the one loading block, not a loose status line.
+    const status = document.querySelector('[data-tv-loading]');
 
     expect(shell).not.toBeNull();
     expect(status?.textContent).toContain('Carregando');
@@ -900,9 +901,13 @@ describe('the search lives in the bar and answers on the wall', () => {
 
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Escape' });
     expect(field().value).toBe('');
-    // Limpar a busca devolve o caret ao campo que a possui; a parede não rouba o foco.
+    // Limpar a busca devolve o caret ao campo que a possui; a parede não rouba o foco — e, com o
+    // campo aberto e vazio, a parede é a temporada (correção 8 do operador), nunca a biblioteca.
     expect(document.activeElement).toBe(field());
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Em exibição nesta temporada' })).toBeTruthy(),
+    );
+    expect(screen.queryByRole('region', { name: 'Biblioteca' })).toBeNull();
 
     fireEvent.keyDown(field(), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
@@ -1020,5 +1025,203 @@ describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     // E o pedido morreu ali: a próxima parede não abre uma busca que ninguém pediu.
     expect(claimTvSearchRequest()).toBe(false);
+  });
+});
+
+/**
+ * Operator's corrections 8, 9 and 10 (run anime-tracker-ui-v5): the field opens on the cour instead
+ * of an empty wall, carries an arrow back to the menu on its left, and every wait is the one
+ * `TvLoading` block instead of a loose «Carregando…».
+ */
+describe('the open field: the cour first, the arrow back, one loading', () => {
+  const courAnime = (id: number, title: string): unknown => ({
+    anilistId: id,
+    malId: null,
+    titleRomaji: title,
+    titleEnglish: null,
+    titleNative: null,
+    synonyms: [],
+    format: 'TV',
+    year: 2026,
+    episodesTotal: 12,
+    status: 'RELEASING',
+    coverImage: `https://img.invalid/cour-${String(id)}.jpg`,
+    bannerImage: null,
+    airDates: {},
+    relations: [],
+    genres: [],
+    description: null,
+    studios: [],
+    averageScore: null,
+  });
+
+  const COUR = [courAnime(901, 'Frieren'), courAnime(902, 'Dandadan'), courAnime(903, 'Orb')];
+
+  /** The library read answers empty, so every card on screen belongs to the browse. */
+  const stubCourApi = (cour: readonly unknown[] = COUR): { calls: string[] } => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        if (url.startsWith('/api/v1/metadata/season')) return Promise.resolve(jsonResponse(cour));
+        if (url.startsWith('/api/v1/metadata/search')) return Promise.resolve(jsonResponse([]));
+        if (/^\/api\/v1\/series\/\d+\/episodes$/.test(url))
+          return Promise.resolve(jsonResponse([]));
+        if (url.startsWith('/api/v1/series')) return Promise.resolve(jsonResponse([]));
+        return Promise.resolve(jsonResponse([]));
+      }),
+    );
+    return { calls };
+  };
+
+  it('opens on the cour as cards of the wall, and gives the wall back when the term clears', async () => {
+    const { calls } = stubCourApi();
+    renderShell();
+
+    // ANTES: the field is closed and the wall has nothing (empty library, no browse request).
+    await waitFor(() => expect(screen.getByText(/Nada por aqui ainda/)).toBeTruthy());
+    expect(cards()).toHaveLength(0);
+    expect(calls.some((url) => url.startsWith('/api/v1/metadata/season'))).toBe(false);
+
+    // DURANTE: the field opens with no term — the cour paints, as the wall's own cards.
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    expect(screen.getByRole('heading', { name: 'Em exibição nesta temporada' })).toBeTruthy();
+    expect(cards().map((card) => card.getAttribute('data-card-id'))).toEqual([
+      'search:901',
+      'search:902',
+      'search:903',
+    ]);
+    expect(calls.some((url) => url.startsWith('/api/v1/metadata/season'))).toBe(true);
+    // The shelf's own empty line is about a wall that is not painted: the browse owns the screen.
+    expect(screen.queryByText(/Nada por aqui ainda/)).toBeNull();
+
+    // A term takes the wall over; with no answer the note says so and no card is painted.
+    fireEvent.change(field(), { target: { value: 'zz' } });
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Resultados para “zz”' })).toBeTruthy(),
+    );
+    expect(cards()).toHaveLength(0);
+    expect(screen.queryByRole('heading', { name: 'Em exibição nesta temporada' })).toBeNull();
+
+    // DEPOIS: clearing the term gives the cour back — the empty wall was the regression.
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    expect(screen.getByRole('heading', { name: 'Em exibição nesta temporada' })).toBeTruthy();
+  });
+
+  it('paints the one loading block while the cour is being read — not a loose line', async () => {
+    // The cour read never answers: the open field owns a TvLoading until it does.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('/api/v1/metadata/season')) {
+          return new Promise<Response>(() => undefined);
+        }
+        return Promise.resolve(jsonResponse([]));
+      }),
+    );
+    renderShell();
+    await waitFor(() => expect(screen.getByText(/Nada por aqui ainda/)).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() =>
+      expect(document.querySelector('#tv-section-search [data-tv-loading]')).not.toBeNull(),
+    );
+    const loading = document.querySelector('#tv-section-search [data-tv-loading]');
+    expect(loading).not.toBeNull();
+    expect(loading?.getAttribute('role')).toBe('status');
+    expect(loading?.textContent).toContain('Carregando a temporada');
+    // Negative: the old loose status line is gone from the browse.
+    expect(document.querySelector('#tv-section-search [data-tv-search-status]')).toBeNull();
+  });
+
+  it('carries the arrow back on the left of the field: click and Enter return the menu', async () => {
+    stubCourApi();
+    renderShell();
+    await waitFor(() => expect(screen.getByText(/Nada por aqui ainda/)).toBeTruthy());
+    fireEvent.keyDown(window, { key: 's' });
+
+    const back = screen.getByRole('button', { name: 'Voltar ao menu' });
+    // The arrow is the first control of the field: the left edge of the expanded bar.
+    expect(back.closest('.tv-rail-search-field')?.firstElementChild).toBe(back);
+
+    fireEvent.click(back);
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' }));
+
+    // Reopened: ← at the start of the input reaches the arrow, and Enter on it goes back too.
+    fireEvent.keyDown(window, { key: 's' });
+    const reopened = field();
+    expect(document.activeElement).toBe(reopened);
+    fireEvent.keyDown(reopened, { key: 'ArrowLeft' });
+    const arrow = screen.getByRole('button', { name: 'Voltar ao menu' });
+    expect(document.activeElement).toBe(arrow);
+
+    fireEvent.keyDown(arrow, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' }));
+  });
+
+  it('paints the one loading block while the library has not answered — never a loose line', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+    renderShell(3);
+
+    const home = document.querySelector('.tv-home') as HTMLElement;
+    const loading = home.querySelector('[data-tv-loading]');
+    expect(loading).not.toBeNull();
+    expect(loading?.getAttribute('role')).toBe('status');
+    expect(loading?.textContent).toContain('Carregando');
+    expect(home.querySelector('.tv-home-status')).toBeNull();
+  });
+});
+
+/** The measureable side of the same corrections: the stylesheet's own numbers and the icon files. */
+describe('the v5 corrections, measured in the stylesheets and assets', () => {
+  it('gives the wordmark 40px and the field the page background, not a lighter pill', () => {
+    expect(declarations(navCss(), '.tv-topnav').background).toBe('transparent');
+    expect(declarations(navCss(), '.tv-topnav')['border-bottom']).toBeUndefined();
+    expect(declarations(navCss(), '.tv-topnav-brand-img').height).toBe('40px');
+    expect(declarations(navCss(), '.tv-topnav-field .tv-rail-search-field').background).toBe(
+      'transparent',
+    );
+  });
+
+  it('draws the arrow back with the brand ring and its glow', () => {
+    const ring = declarations(navCss(), '.tv-rail-search-back::before');
+    expect(ring.background).toBe('var(--tv-brand-grad)');
+    expect(px(ring.padding)).toBe(3);
+    const focus = declarations(navCss(), '.tv-rail-search-back:focus');
+    expect(focus['box-shadow']).toContain('28px');
+    expect(focus['box-shadow']).toContain('44px');
+    expect(px(declarations(navCss(), '.tv-rail-search-back')['border-radius'])).toBe(999);
+  });
+
+  it('points the desktop and manifest icons at the D-forward mark', () => {
+    const root = process.cwd();
+    const manifest = JSON.parse(
+      readFileSync(resolve(root, 'public/brand/site.webmanifest'), 'utf8'),
+    ) as { icons: Array<{ src: string; sizes: string }> };
+    expect(manifest.icons.map((icon) => icon.src)).toEqual([
+      '/brand/app-icon-192.png',
+      '/brand/app-icon-512.png',
+    ]);
+    for (const file of [
+      'public/brand/app-icon-192.png',
+      'public/brand/app-icon-512.png',
+      'public/brand/favicon-32.png',
+      'public/brand/apple-touch-icon.png',
+    ]) {
+      expect(existsSync(resolve(root, file))).toBe(true);
+    }
+    const html = readFileSync(resolve(root, 'index.html'), 'utf8');
+    expect(html).toContain('/brand/favicon-32.png');
+    expect(html).toContain('/brand/app-icon-192.png');
   });
 });

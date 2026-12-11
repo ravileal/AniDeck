@@ -5,7 +5,8 @@ import { sectionsKeyOf } from './stops';
 import type { TvHomeSection } from './types';
 
 /**
- * What the screen is showing right now: the shelves, or the one wall that answers a query.
+ * What the screen is showing right now: the shelves, or the one wall that answers a query — or,
+ * since the v5 corrections, the one wall that opens on the cour while the field is empty.
  *
  * The split matters to the ring: `sectionsKey` is the identity of what is painted, and the scroll
  * pass depends on it, so a section that appears above the focused card moves it down the page and
@@ -13,7 +14,7 @@ import type { TvHomeSection } from './types';
  */
 export interface ShelfViewState {
   view: TvHomeSection[];
-  /** `null` while no query stands — the shelves are the page then. */
+  /** `null` while no query stands and the field is closed — the shelves are the page then. */
   searchSection: TvHomeSection | null;
   sectionsKey: string;
 }
@@ -21,7 +22,17 @@ export interface ShelfViewState {
 export function useShelfView(sections: readonly TvHomeSection[], search: TvSearch): ShelfViewState {
   const searchSection = useMemo(
     () => searchSectionOf(search),
-    [search.active, search.failed, search.query, search.results, search.searching],
+    [
+      search.active,
+      search.browse,
+      search.browseFailed,
+      search.browseLoading,
+      search.browseResults,
+      search.failed,
+      search.query,
+      search.results,
+      search.searching,
+    ],
   );
 
   const view = useMemo<TvHomeSection[]>(

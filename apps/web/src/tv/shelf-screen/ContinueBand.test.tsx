@@ -40,7 +40,7 @@ const renderBand = (
   const registerCard = vi.fn();
   render(
     <ContinueBand
-      section={{ id: 'continue', title: 'Continuar assistindo' }}
+      section={{ id: 'continue', title: 'Continue assistindo' }}
       card={card(options.card)}
       index={options.index ?? 1}
       count={options.count ?? 4}

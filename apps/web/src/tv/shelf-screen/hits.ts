@@ -3,7 +3,7 @@ import { DAY_MS, parseInstant } from './labels';
 
 /**
  * The two questions the home asks of a series' episodes: **what is news** («Lançando
- * recentemente») and **what is half-watched** («Continuar assistindo»).
+ * recentemente») and **what is half-watched** («Continue assistindo»).
  *
  * Both are pure: the caller passes the one instant the screen read, so nothing here reaches for the
  * wall clock and the same fixtures answer the same way on any day the suite runs.
@@ -115,7 +115,7 @@ const hitOf = (episode: TvEpisode, at: number, upcoming: boolean): RecentHit => 
 });
 
 /**
- * The episode «Continuar assistindo» points at: the **last** one with progress and `watched=false`.
+ * The episode «Continue assistindo» points at: the **last** one with progress and `watched=false`.
  * The api's `watched` is already the verdict at `WATCHED_REMAINING_RATIO`; the front never
  * recomputes it (it would drift from the server the day the ratio changes).
  */

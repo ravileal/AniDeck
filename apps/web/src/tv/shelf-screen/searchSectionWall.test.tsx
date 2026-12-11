@@ -41,6 +41,10 @@ const paintSearch = (results: AnimeMetadataDTO[] = ANSWERS): HTMLElement => {
     results,
     searching: false,
     failed: false,
+    browse: false,
+    browseResults: [],
+    browseLoading: false,
+    browseFailed: false,
   });
   if (section === null) throw new Error('a standing query must build a section');
 
