@@ -8,6 +8,7 @@
 import { BadGatewayException, Logger } from '@nestjs/common';
 import { IMPORT_ELIGIBLE_STATES, normaliseInfoHash } from '@ravileal/anime-tracker-domain';
 import type { QueueItem } from '../db/types.js';
+import { IMPORT_ERRORS, toFailure } from '../importer/importer.errors.js';
 import { findEpisodeDownload } from '../series/series.episodes.js';
 import type { DownloadCompletedPayload } from './importer.port.js';
 import { IMPORT_FAILED, PROGRESS_TICK_SLUG, PROGRESS_TICK_TIMEOUT_MS } from './queue.contracts.js';
@@ -93,10 +94,21 @@ export class QueueEventService {
       await this.deps.queue.transition(item.id, 'imported', { lastError: null });
       return { ok: true, imported: true };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`import of download ${item.id} failed: ${message}`);
+      const failure = toFailure(error);
+      // A completion that fires before the payload is on disk (grab/watch race: the player or a
+      // probe answers while the download client is still at 0%) is transient by contract — the
+      // row goes back to `downloading` with the reason visible, and the watchdog/recovery
+      // completes it again once the files actually land. Failing it here stranded the grab.
+      if (failure.code === IMPORT_ERRORS.downloadDirMissing) {
+        this.logger.warn(
+          `import of download ${item.id} deferred: ${failure.code} (payload not on disk yet)`,
+        );
+        await this.deps.queue.transition(item.id, 'downloading', { lastError: failure.code });
+        return { ok: true, imported: false, reason: 'download_dir_missing' };
+      }
+      this.logger.error(`import of download ${item.id} failed: ${failure.code}`);
       await this.deps.queue.transition(item.id, 'failed', {
-        lastError: message === '' ? IMPORT_FAILED : message,
+        lastError: failure.code === '' ? IMPORT_FAILED : failure.code,
       });
       return { ok: true, imported: false, reason: 'import_failed' };
     }

@@ -40,7 +40,10 @@ export const TRANSITIONS: Readonly<Record<QueueState, readonly QueueState[]>> = 
   queued: ['published', 'failed', 'cancelled'],
   published: ['downloading', 'failed', 'cancelled', 'swapped'],
   downloading: ['importing', 'failed', 'cancelled', 'swapped'],
-  importing: ['imported', 'failed'],
+  // `downloading` is the defer edge: a completion that fires before the payload is on disk
+  // (`download_dir_missing`) sends the row back to downloading instead of failing it; the
+  // watchdog/recovery completes it again once the files actually land.
+  importing: ['imported', 'failed', 'downloading'],
   imported: [],
   failed: ['queued'],
   cancelled: [],

@@ -233,18 +233,16 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
       completion(item.id, path.join(app.downloads, 'nope')),
     ).expect(200);
 
-    expect(missing.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    expect(missing.body).toEqual({ ok: true, imported: false, reason: 'download_dir_missing' });
+    // Deferred, not failed: the completion fired before the payload landed, so the row goes
+    // back to downloading and a later delivery (recovery/watchdog) imports it.
     await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
-      state: 'failed',
+      state: 'downloading',
       lastError: 'download_dir_missing',
     });
     expect(await blockedRows(app)).toEqual([]);
 
     const download = await writeDownload(app.downloads, 'Yagate Kimi ni Naru - 01', 'late file');
-    await request(app.app.getHttpServer()).post(`/api/v1/queue/${item.id}/retry`).expect(202);
-    // The retry only republishes download.queued; simulate the client starting and finishing.
-    await app.db.queue.transition(item.id, 'published', { lastError: null });
-    await app.db.queue.transition(item.id, 'downloading', { lastError: null });
 
     const retried = await postCompletion(app, completion(item.id, download.directory)).expect(200);
 
@@ -399,9 +397,9 @@ describe('download.completed — in-place import (ANIME_INPLACE)', () => {
 
     const response = await postCompletion(app, completion(item.id, seriesDir)).expect(200);
 
-    expect(response.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    expect(response.body).toEqual({ ok: true, imported: false, reason: 'download_dir_missing' });
     await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
-      state: 'failed',
+      state: 'downloading',
       lastError: 'download_dir_missing',
     });
     // Transient: still no blocklist row, and the downloaded file was left alone.

@@ -189,22 +189,22 @@ describe('POST /api/v1/events/download.completed — importer', () => {
     await expect(db.queue.listTransitions(item.id)).resolves.toHaveLength(2);
   });
 
-  it('moves importing → failed with lastError when the importer throws', async () => {
+  it('defers importing → downloading when the importer cannot find the payload yet', async () => {
     const { app, db, importer } = await boot();
     const { item } = await seedQueueItem(db, { state: 'downloading' });
     importer.failure = new Error('download_dir_missing');
 
     const response = await postCompletion(app, completionBody(item.id)).expect(200);
 
-    expect(response.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    expect(response.body).toEqual({ ok: true, imported: false, reason: 'download_dir_missing' });
     expect(importer.calls).toHaveLength(1);
     await expect(db.queue.findById(item.id)).resolves.toMatchObject({
-      state: 'failed',
+      state: 'downloading',
       lastError: 'download_dir_missing',
     });
     const transitions = await db.queue.listTransitions(item.id);
     expect(transitions.at(-2)).toMatchObject({ from: 'downloading', to: 'importing' });
-    expect(transitions.at(-1)).toMatchObject({ from: 'importing', to: 'failed' });
+    expect(transitions.at(-1)).toMatchObject({ from: 'importing', to: 'downloading' });
   });
 
   it('moves importing → failed with import_failed when the importer reports no import', async () => {

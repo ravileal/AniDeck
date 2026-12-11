@@ -8,6 +8,7 @@ import type { AppConfig } from '../config/config.js';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueHealthUpdate, QueueItem } from '../db/types.js';
+import { IMPORT_ERRORS, ImportFailure } from '../importer/importer.errors.js';
 import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
 import { QueueEventService } from './queue.events.js';
@@ -614,6 +615,29 @@ describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', 
     expect(harness.probe).toHaveBeenCalledTimes(1);
     expect(harness.publish).not.toHaveBeenCalled();
     expect(tick).toMatchObject({ ok: true, inFlight: 0, probed: 0 });
+  });
+
+  it('defers a completion whose files are not on disk yet instead of failing the row', async () => {
+    const harness = build([row({ state: 'downloading' })]);
+    harness.importer.import.mockRejectedValueOnce(
+      new ImportFailure(IMPORT_ERRORS.downloadDirMissing),
+    );
+
+    // ANTES: downloading, nothing imported, no error recorded.
+    expect(harness.rows[0]).toMatchObject({ state: 'downloading', lastError: null });
+
+    const outcome = await harness.events.complete({ download_id: 'queue-1', hash: HASH });
+
+    // DEPOIS: still downloading (the watchdog/recovery completes it when the files land),
+    // the transient reason stays visible, and the row is NOT failed.
+    expect(outcome).toEqual({ ok: true, imported: false, reason: 'download_dir_missing' });
+    expect(harness.rows[0]).toMatchObject({ state: 'downloading' });
+    expect(harness.rows[0]?.state).not.toBe('failed');
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'importing', { lastError: null });
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'downloading', {
+      lastError: 'download_dir_missing',
+    });
+    expect(harness.transition).not.toHaveBeenCalledWith('queue-1', 'failed', expect.anything());
   });
 
   it('leaves name absent when the client holds no files, keeping the release fallback', async () => {
