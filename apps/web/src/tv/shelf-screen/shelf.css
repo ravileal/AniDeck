@@ -614,7 +614,9 @@
 
   .tv-shelf .tv-continue-hud {
     right: 56px;
-    bottom: 18px;
+    /* The dots hang 26px below the HUD: at an 18px bottom they fell outside the card's
+       overflow:hidden edge and disappeared on phones. 44px keeps them inside. */
+    bottom: 44px;
     left: 56px;
     gap: 4px;
   }
