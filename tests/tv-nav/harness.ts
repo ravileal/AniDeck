@@ -299,6 +299,14 @@ const FRAME = () =>
  */
 export async function settleFocus(page: Page): Promise<void> {
   await page.evaluate(async () => {
+    /*
+     * The scrollers a TV screen can actually move, by their own CSS (`overflow: auto`):
+     * `.tv-home` (the shelf and season pages), `.tv-home-row` (the shelf's sideways row),
+     * `.tv-series-list` (the episode list) and `.tv-preview` (AniList) — plus the document's own
+     * scrolling element. Scanning every element on the page found the same set, at the cost of
+     * walking the whole tree once per animation frame.
+     */
+    const SCROLLER_SELECTOR = '.tv-home, .tv-home-row, .tv-series-list, .tv-preview';
     const signature = (): string => {
       const active = document.activeElement;
       const painted = [
@@ -306,8 +314,13 @@ export async function settleFocus(page: Page): Promise<void> {
       ]
         .map((element) => `${element.getAttribute('data-card-id') ?? element.className}`)
         .join(',');
-      const scrollers = [...document.querySelectorAll('*')]
-        .filter((element) => element.scrollTop !== 0 || element.scrollLeft !== 0)
+      const seen = new Set<Element>();
+      const scrollers = [...document.querySelectorAll(SCROLLER_SELECTOR), document.scrollingElement]
+        .filter((element): element is Element => {
+          if (element === null || seen.has(element)) return false;
+          seen.add(element);
+          return element.scrollTop !== 0 || element.scrollLeft !== 0;
+        })
         .map((element) => `${String(element.scrollTop)}:${String(element.scrollLeft)}`)
         .join(',');
       const rail = document.querySelector('[data-tv-rail]')?.getBoundingClientRect().width ?? 0;
