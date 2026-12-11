@@ -407,16 +407,43 @@ const THEME_PATH = ['src/theme.css', 'apps/web/src/theme.css']
   .map((relative) => resolve(process.cwd(), relative))
   .find((candidate) => existsSync(candidate));
 
-/** The accent the app actually ships, read from the token sheet rather than guessed here. */
-const accentToken = (): string => {
-  const theme = THEME_PATH === undefined ? '' : readFileSync(THEME_PATH, 'utf8');
-  return /--accent:\s*([^;]+);/.exec(theme)?.[1]?.trim() ?? '';
-};
-
 /** A TV token as shipped by the theme: the paint is asserted at its single source of truth. */
 const themeToken = (name: string): string => {
   const theme = THEME_PATH === undefined ? '' : readFileSync(THEME_PATH, 'utf8');
   return new RegExp(`${name}:\\s*([^;]+);`).exec(theme)?.[1]?.trim() ?? '';
+};
+
+/**
+ * WCAG 2.1 relative luminance and contrast, so a colour choice is proven by the number and not by
+ * the eye. The chip's ink is chosen against the gradient's two stops, not against a blend of them.
+ * Accepts the two forms the theme ships: `#rrggbb` and `rgb(r g b)` (the CSS Color 4 space form).
+ */
+const channelsOf = (colour: string): [number, number, number] => {
+  const hex = /^#([0-9a-f]{6})$/i.exec(colour.trim());
+  const rgb = /^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\)$/i.exec(colour.trim());
+  if (hex !== null) {
+    const at = hex[1] ?? '';
+    return [0, 2, 4].map((index) => parseInt(at.slice(index, index + 2), 16)) as [
+      number,
+      number,
+      number,
+    ];
+  }
+  if (rgb !== null) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  throw new Error(`cor não reconhecida: ${colour}`);
+};
+
+const luminance = (colour: string): number => {
+  const [r = 0, g = 0, b = 0] = channelsOf(colour).map((value) => {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+const contrast = (first: string, second: string): number => {
+  const [high = 0, low = 0] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
 };
 
 /** The `{ … }` of one top-level rule: `.tv-series-chip[data-focused='true'] { … }`. */
@@ -3061,7 +3088,12 @@ const paintBrowserFocusRing = (): void =>
   injectCss('button:focus, div:focus { outline: 3px solid #fff; }');
 
 describe('<TvSeriesPage /> — o anel de foco', () => {
-  it('o chip focado mostra só o anel accent: borda accent, outline none', async () => {
+  /**
+   * Run anime-tracker-ui-v6, defeito 1: o anel dos itens da série é o da marca (banda de 3 px
+   * `--tv-brand-grad` + glow rosa/âmbar), o mesmo da home e da temporada. O accent (teal) sai de
+   * todo anel/borda de item focado — é o "verde fora do AniDeck" que o operador mediu na tela.
+   */
+  it('o chip focado usa o anel da marca, não o accent', async () => {
     paintBrowserFocusRing();
     injectCss(seriesCss());
     renderPage();
@@ -3079,15 +3111,21 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     expect(style.boxShadow).not.toMatch(WHITE);
 
     // jsdom answers `border-color` as written (it does not substitute `var()`), so the ring is read
-    // from the rule that paints it — and it has to be the app's accent token, not a literal white.
+    // from the rule that paints it: the reserved 3 px box stays transparent and the brand band and
+    // the glow do the painting.
     const ring = cssRule(".tv-series-chip[data-focused='true']");
-    expect(ring).toMatch(/border-color:\s*var\(--accent\b/);
-    expect(ring).not.toMatch(WHITE);
-    expect(accentToken()).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(style.borderColor === '' || style.borderColor.includes('--accent')).toBe(true);
+    expect(ring).not.toMatch(/var\(--accent\b/);
+    expect(ring).toMatch(/border-color:\s*transparent/);
+    expect(ring).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(ring).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+
+    const band = cssRule(".tv-series-chip[data-focused='true']::before");
+    expect(band).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(band).toMatch(/mask-composite:\s*exclude/);
+    expect(style.borderColor === '' || style.borderColor.includes('transparent')).toBe(true);
   });
 
-  it('o episódio focado tem a mesma borda accent e nenhum retângulo branco', async () => {
+  it('o episódio focado usa o anel da marca, não o accent', async () => {
     paintBrowserFocusRing();
     injectCss(seriesCss());
     renderPage();
@@ -3103,18 +3141,81 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     expect(style.boxShadow).not.toMatch(WHITE);
 
     const ring = cssRule(".tv-series-item[data-focused='true']");
-    expect(ring).toMatch(/border-color:\s*var\(--accent\b/);
-    expect(ring).not.toMatch(WHITE);
+    expect(ring).not.toMatch(/var\(--accent\b/);
+    expect(ring).toMatch(/border-color:\s*transparent/);
+    expect(ring).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(ring).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+
+    const band = cssRule(".tv-series-item[data-focused='true']::before");
+    expect(band).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(band).toMatch(/mask-composite:\s*exclude/);
   });
 
-  it('o botão de voltar e o ícone de baixar têm anel próprio, e nenhum branco', () => {
-    const back = cssRule(".tv-series-back[data-focused='true']");
-    expect(back).toMatch(/border-color:\s*var\(--accent\b/);
-    expect(back).not.toMatch(WHITE);
+  it('voltar, baixar, falha, monitor e excluir: anel da marca, nunca accent', () => {
+    const band = (selector: string): string => cssRule(selector);
 
-    const download = cssRule(".tv-series-download[data-download-focused='true']");
-    expect(download).toMatch(/border-color:\s*var\(--accent\b/);
-    expect(download).not.toMatch(WHITE);
+    // A seta redonda: a mesma banda de 3 px do chip e do episódio.
+    expect(band(".tv-series-back[data-focused='true']")).not.toMatch(/var\(--accent\b/);
+    expect(band(".tv-series-back[data-focused='true']")).toMatch(/border-color:\s*transparent/);
+    expect(band(".tv-series-back[data-focused='true']::before")).toMatch(
+      /background:\s*var\(--tv-brand-grad\)/,
+    );
+
+    // Os cantos redondos de 46 px: borda `--tv-brand-from` (o padrão dos botões do modo, o mesmo
+    // do «Adicionar» da temporada) e o glow da marca.
+    for (const selector of [
+      ".tv-series-download[data-download-focused='true']",
+      ".tv-series-info-button[data-info-focused='true']",
+      ".tv-series-monitor[data-monitor-focused='true']",
+      ".tv-series-delete[data-delete-focused='true']",
+    ]) {
+      const rule = band(selector);
+      expect(rule).not.toMatch(/var\(--accent\b/);
+      expect(rule).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
+      expect(rule).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    }
+  });
+
+  it('nenhum estado focado da folha pinta borda ou anel com o accent', () => {
+    const source = seriesCss();
+    const focusedRules: string[] = [];
+    for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const [, selector = '', body = ''] = match;
+      if (!/focused/.test(selector)) continue;
+      focusedRules.push(`${selector.trim()} {${body}}`);
+    }
+    expect(focusedRules.length).toBeGreaterThan(5);
+    // A regressão que o operador viu: um anel/borda accent em qualquer item focado.
+    for (const rule of focusedRules) {
+      expect(rule).not.toMatch(/(?:border|outline)[a-z-]*:[^;]*--accent\b/);
+    }
+    // E nenhuma cor literal de teal escondida na folha (o token é a única fonte).
+    expect(source).not.toMatch(/#00c9a7/i);
+  });
+
+  /**
+   * Revisão do F2 (run anime-tracker-ui-v6): o estado **ativo** de um item também deixou o accent —
+   * o chip da situação ativa veste o gradiente da marca com a tinta da página. O contraste é medido
+   * nos dois stops do gradiente, com a fórmula do WCAG 2.1, para a tinta não ser escolhida no olho.
+   */
+  it('o chip ativo da situação usa o gradiente da marca, com contraste medido', async () => {
+    injectCss(seriesCss());
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    const active = document.querySelector<HTMLElement>('.tv-series-chip[data-active="true"]');
+    expect(active).not.toBeNull();
+    expect(document.querySelectorAll('.tv-series-chip[data-active="true"]')).toHaveLength(1);
+
+    const rule = cssRule(".tv-series-chip[data-active='true']");
+    expect(rule).not.toMatch(/var\(--accent\b/);
+    expect(rule).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+
+    const ink = themeToken('--tv-night');
+    expect(ink).not.toBe('');
+    for (const stop of [themeToken('--tv-brand-from'), themeToken('--tv-brand-to')]) {
+      expect(contrast(ink, stop)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('não há borda nem outline branco em nenhum foco da folha da série', () => {
@@ -6288,5 +6389,126 @@ describe('<TvSeriesPage /> — a barra superior', () => {
     // A barra não tem linha acima: a tecla morre nela, e a tela não rouba o foco de volta.
     await waitFor(() => expect(document.activeElement).toBe(library));
     expect(ringCardId()).toBe('4:2');
+  });
+
+  /**
+   * O seam da temporada (run anime-tracker-ui-v6, defeito 4): no EP1 — a primeira linha da lista —
+   * `↑` entrega o anel à barra, como a home faz na primeira fileira. Antes disto o mapa de stops
+   * não tinha `up` na linha dos episódios e a tecla clampava no primeiro still; o controle remoto
+   * só alcançava a barra pela seta de voltar.
+   *
+   * Medido nos três pontos, com asserção positiva e negativa:
+   * ANTES   — EP1 pintado como focado e segurando o foco do browser; barra clara.
+   * DURANTE — a tecla no EP1 solta o foco do episódio (nenhum episódio é `document.activeElement`).
+   * DEPOIS  — «Biblioteca» (primeiro item) com o foco, e o handler da barra ativo (`→` anda nela);
+   *           `↓` devolve o anel ao EP1, o stop que a tela guardou.
+   */
+  it('EP1 + ↑ entrega o anel à barra; ↓ devolve ao EP1', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    const episodeCard = (id: string): HTMLElement => {
+      const node = document.querySelector<HTMLElement>(`[data-card-id="${id}"]`);
+      if (node === null) throw new Error(`o episódio ${id} não foi pintado`);
+      return node;
+    };
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+
+    // ANTES: o anel desce até o EP1; a barra está pintada e sem o foco.
+    for (let step = 0; step < 8 && focusedCardId() !== '4:1'; step += 1) {
+      press('ArrowUp');
+      await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    }
+    expect(focusedCardId()).toBe('4:1');
+    expect(document.activeElement).toBe(episodeCard('4:1'));
+    expect(episodeCard('4:1').getAttribute('data-focused')).toBe('true');
+    expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(false);
+    expect(document.activeElement).not.toBe(library);
+
+    // DURANTE: ↑ no EP1 solta o foco do episódio — nenhum episódio continua sendo o foco.
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+    expect(document.activeElement?.getAttribute('data-card-id')).toBeNull();
+    expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
+      false,
+    );
+
+    // DEPOIS: o primeiro item da barra tem o foco, com o destino que ele carrega.
+    expect(library.getAttribute('data-item-id')).toBe('library');
+    expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(true);
+    expect(document.activeElement?.getAttribute('data-card-id')).toBeNull();
+
+    // E ↓ devolve o anel ao EP1, a linha que a tela guardou para o viewer — é o handler da barra
+    // respondendo (o `↓` da barra é quem entrega o anel de volta).
+    fireEvent.keyDown(library, { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(episodeCard('4:1')));
+    expect(episodeCard('4:1').getAttribute('data-focused')).toBe('true');
+    expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(false);
+  });
+
+  it('↑ no EP2 continua andando a lista e não entrega a barra', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+
+    // EP2 é a primeira linha visível da temporada, não a primeira do stop map: ↑ anda a lista.
+    press('ArrowUp');
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('4:1');
+    expect(document.activeElement).not.toBe(library);
+    expect(document.querySelector('[data-tv-topnav-item]:focus')).toBeNull();
+
+    // E o EP1, uma tecla depois, entrega: o seam depende do stop, não da ordem dos testes.
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+  });
+
+  /**
+   * A navegação é dona das teclas que nascem nela (run anime-tracker-ui-v6, achado da F2): com a
+   * barra focada, `→` era engolido pela gramática da temporada (`useRowSubfocus.enterCorner` lia a
+   * tecla sem a guarda `isInRail` que o `useRingKeys` já tinha): o item da barra não andava e o
+   * canto «Excluir» do EP1 era armado **sem o foco visível na tela**, um segundo estado pintado que
+   * o viewer não pediu. Medido nos três pontos, positiva e negativa:
+   *
+   * ANTES   — «Biblioteca» focada; nenhum canto de ação pintado.
+   * DURANTE — `→` na barra: o item não pode continuar em «Biblioteca» (negativa) e o caminho
+   *           `→` da temporada não pode armar o `Excluir` do EP1 (negativa).
+   * DEPOIS  — «Lançamentos» focada (positiva) e nenhum `data-delete-focused="true"` na tela.
+   */
+  it('→ na barra anda na barra e não arma o Excluir do EP1', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+    const season = screen.getByRole('button', { name: 'Lançamentos' });
+    const deleteCorner = (): Element | null =>
+      document.querySelector('[data-delete-focused="true"]');
+
+    for (let step = 0; step < 8 && focusedCardId() !== '4:1'; step += 1) {
+      press('ArrowUp');
+      await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    }
+    expect(focusedCardId()).toBe('4:1');
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+
+    // ANTES: a barra tem o foco e a temporada não pintou nenhum canto de ação.
+    expect(deleteCorner()).toBeNull();
+    expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(true);
+
+    // DURANTE: → é da barra; não pode ficar preso e não pode armar o canto do episódio.
+    fireEvent.keyDown(library, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.activeElement).toBe(season));
+    expect(document.activeElement).not.toBe(library);
+    expect(deleteCorner()).toBeNull();
+
+    // DEPOIS: a barra anda e a temporada continua com o stop guardado, sem canto armado.
+    expect(season.getAttribute('data-item-id')).toBe('season');
+    expect(document.activeElement?.getAttribute('data-tv-topnav-item')).toBe('true');
+    expect(document.activeElement?.getAttribute('data-card-id')).toBeNull();
+    expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
+      false,
+    );
   });
 });

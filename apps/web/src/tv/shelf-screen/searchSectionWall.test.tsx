@@ -1,5 +1,6 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { AnimeMetadataDTO } from '../../api/types';
 import { searchSectionOf } from './searchSection';
 import { ShelfSection } from './ShelfSection';
@@ -49,18 +50,28 @@ const paintSearch = (results: AnimeMetadataDTO[] = ANSWERS): HTMLElement => {
   if (section === null) throw new Error('a standing query must build a section');
 
   const { container } = render(
-    <ShelfSection
-      section={section}
-      sectionIndex={0}
-      focusedId={null}
-      columns={results.length}
-      registerGrid={() => () => {}}
-      registerCard={() => () => {}}
-      onActivate={() => {}}
-    />,
+    <MemoryRouter initialEntries={['/tv']}>
+      <ShelfSection
+        section={section}
+        sectionIndex={0}
+        focusedId={null}
+        columns={results.length}
+        registerGrid={() => () => {}}
+        registerCard={() => () => {}}
+        onActivate={() => {}}
+      />
+      <LocationProbe />
+    </MemoryRouter>,
   );
   return container;
 };
+
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="loc">{location.pathname}</span>;
+}
+
+const location = (): string => screen.getByTestId('loc').textContent ?? '';
 
 afterEach(() => {
   cleanup();
@@ -114,5 +125,76 @@ describe('«Resultados para …» on the wall', () => {
     expect(wall.querySelectorAll('[data-tv-card]')).toHaveLength(0);
     // The empty wall is still the grid: the same frame, with no tiles inside it.
     expect(wall.querySelector('[data-tv-grid]')?.getAttribute('data-tv-layout')).toBe('grid');
+  });
+});
+
+describe('a search with no answer is a way out, not a wall (defect 11)', () => {
+  it('carries the two ways out as values, with the route each one opens', () => {
+    const section = searchSectionOf({
+      active: true,
+      query: 'zzz',
+      results: [],
+      searching: false,
+      failed: false,
+      browse: false,
+      browseResults: [],
+      browseLoading: false,
+      browseFailed: false,
+    });
+
+    expect(section?.empty?.actions.map((action) => [action.label, action.to])).toEqual([
+      ['Lançamentos', '/tv/season'],
+      ['Biblioteca', '/tv'],
+    ]);
+    // NEGATIVO: a query with answers is never the empty state.
+    const answered = searchSectionOf({
+      active: true,
+      query: 'ble',
+      results: ANSWERS,
+      searching: false,
+      failed: false,
+      browse: false,
+      browseResults: [],
+      browseLoading: false,
+      browseFailed: false,
+    });
+    expect(answered?.empty).toBeUndefined();
+  });
+
+  it('paints the empty text and the two actions, and no ghost card', () => {
+    const wall = paintSearch([]);
+    const actions = Array.from(wall.querySelectorAll<HTMLElement>('[data-tv-empty-action]'));
+
+    expect(wall.querySelector('[data-tv-empty]')).not.toBeNull();
+    expect(wall.querySelector('[data-tv-empty]')?.textContent).toContain(
+      'Escolha por onde continuar:',
+    );
+    expect(actions.map((action) => action.textContent)).toEqual([
+      expect.stringContaining('Lançamentos'),
+      expect.stringContaining('Biblioteca'),
+    ]);
+    // NEGATIVO: the empty state paints no poster to get lost in.
+    expect(wall.querySelectorAll('[data-tv-card]')).toHaveLength(0);
+  });
+
+  it('walks the two actions with ←/→ and opens the route of the one under the focus', () => {
+    const wall = paintSearch([]);
+    const [season, library] = Array.from(
+      wall.querySelectorAll<HTMLElement>('[data-tv-empty-action]'),
+    );
+
+    if (season === undefined || library === undefined) throw new Error('two actions are expected');
+    season.focus();
+    expect(document.activeElement).toBe(season);
+
+    fireEvent.keyDown(season, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(library);
+    expect(document.activeElement).not.toBe(season);
+
+    fireEvent.keyDown(library, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(season);
+
+    fireEvent.keyDown(season, { key: 'Enter' });
+    expect(location()).toBe('/tv/season');
   });
 });

@@ -89,6 +89,7 @@ export function TvRailSearch({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const backRef = useRef<HTMLButtonElement | null>(null);
+  const clearRef = useRef<HTMLButtonElement | null>(null);
 
   /** The request is answered once, with the browser's focus and nothing else. */
   useEffect(() => {
@@ -101,6 +102,15 @@ export function TvRailSearch({
   const wallCards = search.active ? search.results : search.browseResults;
   const hasWall = search.active ? search.results.length > 0 : search.browse;
 
+  /** Puts the caret back in the field, always at the end of what it holds. */
+  const focusInput = (): void => {
+    const input = inputRef.current;
+    if (input === null) return;
+    input.focus();
+    const end = input.value.length;
+    input.setSelectionRange(end, end);
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'ArrowLeft' && onBack !== undefined) {
       // At the start of the text `←` has nothing to move: it is the way to the arrow, not a no-op.
@@ -112,13 +122,41 @@ export function TvRailSearch({
       backRef.current?.focus();
       return;
     }
+    /*
+     * `→` at the end of the text is the way to «Limpar» (run anime-tracker-ui-v6, defect 9): the
+     * caret has nowhere to go, so the press belongs to the next control of the row instead of being
+     * swallowed. Anywhere else in the text the press is the caret's and never steals the focus.
+     */
+    if (event.key === 'ArrowRight' && clearRef.current !== null) {
+      const input = event.currentTarget;
+      const end = input.value.length;
+      const atEnd = (input.selectionStart ?? 0) === end && (input.selectionEnd ?? 0) === end;
+      if (!atEnd) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clearRef.current.focus();
+      return;
+    }
     if (event.key === 'ArrowDown') {
       // The answers are on the wall now: ↓ hands the ring over instead of walking a strip that is
       // no longer here. Without cards the press belongs to the rail's own items (it bubbles).
-      if (!hasWall || wallCards.length === 0) return;
+      if (hasWall && wallCards.length > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        stage.takeRing();
+        return;
+      }
+      /*
+       * A standing query with no answer is the empty state's row now (run anime-tracker-ui-v6,
+       * defect 11): ↓ leaves the field for the first way out instead of staying trapped in the
+       * caret. Nothing else to reach (the cour still loading, a closed field): the press bubbles.
+       */
+      if (!search.active) return;
+      const firstAction = document.querySelector<HTMLElement>('[data-tv-empty-action]');
+      if (firstAction === null) return;
       event.preventDefault();
       event.stopPropagation();
-      stage.takeRing();
+      firstAction.focus();
       return;
     }
     if (event.key === 'Enter') {
@@ -154,10 +192,18 @@ export function TvRailSearch({
             onClick={onBack}
             onKeyDown={(event) => {
               // A remote's OK is Enter: the arrow is the same door as the click.
-              if (event.key !== 'Enter') return;
-              event.preventDefault();
-              event.stopPropagation();
-              onBack();
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                onBack();
+                return;
+              }
+              // `→` leaves the arrow towards the text it belongs to (defect 8): never a dead end.
+              if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                event.stopPropagation();
+                focusInput();
+              }
             }}
           >
             <BackArrow />
@@ -180,10 +226,33 @@ export function TvRailSearch({
         />
         {search.term === '' ? null : (
           <button
+            ref={clearRef}
             type="button"
             className="tv-rail-search-clear"
             aria-label="Limpar busca"
-            onClick={() => search.clear()}
+            onClick={() => {
+              search.clear();
+              focusInput();
+            }}
+            onKeyDown={(event) => {
+              /*
+               * `←` goes back to the text; OK clears and leaves the caret where the viewer types
+               * (defect 9). Both swallow the press: the bar and the wall behind it own no part of
+               * this row.
+               */
+              if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                event.stopPropagation();
+                focusInput();
+                return;
+              }
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                search.clear();
+                focusInput();
+              }
+            }}
           >
             ×
           </button>

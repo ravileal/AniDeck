@@ -78,3 +78,54 @@
   outline: 3px solid var(--accent, #4ea1ff);
   outline-offset: 3px;
 }
+
+/* --- the ring on the library's own stops (run anime-tracker-ui-v6, defeito 7) --- */
+
+/**
+ * The slider and the action pills are stops of the TV ring (the host's policy in
+ * `player/tvRing.ts`), and a remote focus is a script focus: the library's own `:focus` paint is a
+ * 1px lift of the bar, too quiet to read from three metres. The screen gives them the mode's ring —
+ * the same `--tv-brand-from` band and pink/amber glow every focused control wears.
+ *
+ * Scoped to the host, so nothing here changes the desktop player (which mounts `.lp-root` without
+ * `.tv-play-host`) and nothing in the library is edited.
+ */
+.tv-play-host #pl-seek:focus {
+  outline: none;
+}
+
+.tv-play-host #pl-seek:focus-visible {
+  outline: none;
+}
+
+.tv-play-host #pl-seek:focus .pl-seek-track {
+  box-shadow:
+    0 0 0 3px var(--tv-brand-from),
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-play-host #pl-seek:focus-visible .pl-seek-track {
+  box-shadow:
+    0 0 0 3px var(--tv-brand-from),
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-play-host .pl-pill:focus {
+  border-color: var(--tv-brand-from);
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--tv-brand-from),
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-play-host .pl-pill:focus-visible {
+  border-color: var(--tv-brand-from);
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--tv-brand-from),
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}

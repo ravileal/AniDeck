@@ -99,3 +99,19 @@ describe('seasonKeyAction and the rail', () => {
     bar.remove();
   });
 });
+
+/**
+ * Run anime-tracker-ui-v6, defeito 6: as abas seguem o calendário na ordem que o operador pediu —
+ * passada, atual, próxima. A abertura continua na atual (`seasonWindowFor`/`useSeasonRing`), o que
+ * muda é a posição na linha: «passadas» é a primeira e «próxima» a última.
+ */
+describe('TV_SEASON_TAB_IDS — a ordem do calendário', () => {
+  it('é passada → atual → próxima, exatamente', async () => {
+    const { TV_SEASON_TAB_IDS } = await import('./seasonWindows');
+    expect(TV_SEASON_TAB_IDS).toEqual(['past', 'current', 'next']);
+
+    // As duas negativas que o pedido nomeia: atual não é a primeira, passada não é a última.
+    expect(TV_SEASON_TAB_IDS[0]).not.toBe('current');
+    expect(TV_SEASON_TAB_IDS[TV_SEASON_TAB_IDS.length - 1]).not.toBe('past');
+  });
+});

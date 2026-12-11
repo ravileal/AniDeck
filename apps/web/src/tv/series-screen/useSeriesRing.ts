@@ -146,15 +146,20 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
   });
 
   /**
-   * The bar above the screen (run anime-tracker-ui-v3): `↑` on the back row hands the ring to the
-   * navigation, the same seam the shelf uses on its first line.
+   * The bar above the screen (run anime-tracker-ui-v3): `↑` hands the ring to the navigation — on
+   * the back row, and (run anime-tracker-ui-v6, defeito 4) on the **first episode**, so the seam
+   * `episódio → barra` is the home's own `↑` on the first line.
    *
-   * Before this, the bar was **unreachable** from `/tv/series/:id`: the stop map's first row has
-   * nothing above it, so `↑` clamped on the back button and a remote had no way to reach
-   * «Biblioteca»/«Lançamentos»/«Buscar». The press is claimed in the capture phase, like the
-   * season's grammar, so `useTvFocus` never reads it; a press made *inside* the bar is the bar's
-   * (the guard `isInRail` answers for both navigations), and `↑` inside a row's corner is the
-   * corner's, so the hand-over only happens on the screen's own ring.
+   * Before this, the bar was only reachable through the back arrow: the stop map's first row had
+   * nothing above it, so `↑` clamped on the back button; and the episode row had no `up` at all, so
+   * a viewer standing on EP1 could not climb either. Now `↑` on EP1 hands the ring over, exactly
+   * like `↑` on the back row; on any other episode the same key keeps walking the list (the map's
+   * `up`), which is the negative half of the contract.
+   *
+   * The press is claimed in the capture phase, like the season's grammar, so `useTvFocus` never
+   * reads it; a press made *inside* the bar is the bar's (the guard `isInRail` answers for both
+   * navigations), and `↑` inside a row's corner is the corner's, so the hand-over only happens on
+   * the screen's own ring.
    */
   const stage = useTvStage();
   useEffect(() => {
@@ -162,7 +167,11 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
       if (event.key !== 'ArrowUp') return;
       if (isInRail(event.target)) return;
       if (subfocusRef.current?.current() !== null) return;
-      if (ring.focused === null || ring.focused.row !== BACK_ROW) return;
+      const at = ring.focused;
+      if (at === null) return;
+      const atBack = at.row === BACK_ROW;
+      const atFirstEpisode = at.row === EPISODE_ROW && at.index === 0;
+      if (!atBack && !atFirstEpisode) return;
       event.preventDefault();
       event.stopPropagation();
       stage.enterRail(0);

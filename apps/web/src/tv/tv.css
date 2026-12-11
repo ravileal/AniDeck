@@ -407,7 +407,12 @@
   width: 100%;
   height: 100vh;
   overflow: hidden;
-  background: var(--tv-night-deep);
+  /*
+   * No fill of its own (operator's v6 defect 2): an opaque shell is a surface behind the bar, which
+   * turned the transparent nav into a strip of `--tv-night-deep` over every screen but its own.
+   * The document's background is the one floor under both the bar and the wall.
+   */
+  background: transparent;
 }
 
 .tv-shell-main {

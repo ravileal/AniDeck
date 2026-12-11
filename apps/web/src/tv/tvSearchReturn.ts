@@ -98,3 +98,35 @@ export function claimTvSearchRequest(): boolean {
 export function discardTvSearchRequest(): void {
   searchRequested = false;
 }
+
+/**
+ * Where the search was opened from (run anime-tracker-ui-v6, defect 9).
+ *
+ * «Buscar» is an item of the bar on every route, but the answers live on `/tv`, so opening the
+ * field from `/tv/season` (or a series, or a preview) is a trip to the wall. Voltar used to close
+ * the field **on the wall**, stranding the viewer one route away from where they started; the
+ * origin is the one fact the trip has to carry back, and it is a route string, not storage.
+ */
+let searchOrigin: string | null = null;
+
+/** The bar records where the field was opened before it takes the viewer to the wall. */
+export function rememberSearchOrigin(origin: string): void {
+  searchOrigin = origin;
+}
+
+/** The origin of the standing search, claimed once: a close is one trip back. */
+export function claimSearchOrigin(): string | null {
+  const origin = searchOrigin;
+  searchOrigin = null;
+  return origin;
+}
+
+/** `true` while a search owes the viewer a route back. */
+export function hasSearchOrigin(): boolean {
+  return searchOrigin !== null;
+}
+
+/** Drops an origin no close will claim (the trip ended somewhere else, e.g. a preview opened). */
+export function discardSearchOrigin(): void {
+  searchOrigin = null;
+}

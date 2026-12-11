@@ -1,4 +1,6 @@
 import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
@@ -9,7 +11,7 @@ import { PLAYER_UNREACHABLE_MESSAGE } from '../player/playerLoad';
 import { reportProgress } from '../player/progressReport';
 import { TvPlayPage } from './TvPlayPage';
 import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
-import { tvPlayState } from './tvPlayState';
+import { readTvPlayState, tvPlayState } from './tvPlayState';
 import type { TvPlayState } from './tvPlayState';
 import { useTvPlayMount } from './useTvPlayMount';
 
@@ -268,7 +270,13 @@ describe('/tv/play — mounting the library', () => {
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(lastPlayerMount()).toBeNull();
-    expect(screen.getByRole('button', { name: 'Voltar para a série' })).toBeTruthy();
+    /*
+     * A route with no answer has no series behind it, so the way out says «Voltar» and lands on the
+     * shelf (run anime-tracker-ui-v6, defeito 10) — «Voltar para a série» named a destination the
+     * state never had.
+     */
+    expect(screen.getByRole('button', { name: 'Voltar' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Voltar para a série' })).toBeNull();
   });
 });
 
@@ -348,6 +356,62 @@ describe('/tv/play — the way out', () => {
     // be worse than the one it replaces, so the assertion is about the DOM, not about paint.
     expect(screen.queryByRole('button', { name: 'Sair do player' })).toBeNull();
     expect(document.querySelector('#tv-play-exit')).toBeNull();
+  });
+});
+
+/**
+ * Defeito 10 (run anime-tracker-ui-v6): o Voltar devolve o viewer à tela de **origem**. O estado da
+ * rota carrega `returnTo` — `/tv` quando o play nasceu na home, `/tv/series/:id` quando nasceu na
+ * página do anime — e o `readTvPlayState` sanea o campo: um estado sem ele (deep link, reload) ou
+ * com um destino inventado cai no fallback seguro.
+ */
+describe('/tv/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', () => {
+  it('HOME → play → Escape → /tv, e nunca a página da série', async () => {
+    renderPlay(playState({ returnTo: '/tv' }));
+    await mounted();
+
+    press('Escape');
+
+    expect(await screen.findByTestId('shelf-route')).toBeTruthy();
+    expect(screen.queryByTestId('series-route')).toBeNull();
+  });
+
+  it('SÉRIE → play → Escape → /tv/series/2, e nunca a home', async () => {
+    renderPlay(playState({ returnTo: '/tv/series/2' }));
+    await mounted();
+
+    press('Escape');
+
+    expect((await screen.findByTestId('series-route')).textContent).toBe('/tv/series/2');
+    expect(screen.queryByTestId('shelf-route')).toBeNull();
+  });
+
+  it('o estado carrega a origem, e o sem origem cai no fallback seguro', () => {
+    expect(readTvPlayState(playState({ returnTo: '/tv' }))?.returnTo).toBe('/tv');
+    expect(readTvPlayState(playState({ returnTo: '/tv/series/2' }))?.returnTo).toBe('/tv/series/2');
+    // Um estado antigo (reload, deep link) não tem o campo: série quando há seriesId, senão /tv.
+    expect(readTvPlayState({ ...playState(), returnTo: undefined })?.returnTo).toBe('/tv/series/2');
+    expect(
+      readTvPlayState({ ...playState({ seriesId: null }), returnTo: undefined })?.returnTo,
+    ).toBe('/tv');
+  });
+
+  it('destino inventado não vira rota: volta ao fallback do seriesId', () => {
+    expect(readTvPlayState({ ...playState(), returnTo: 'https://evil.example/x' })?.returnTo).toBe(
+      '/tv/series/2',
+    );
+    // Outra série também é inválida: a origem é a série que tocou.
+    expect(readTvPlayState({ ...playState(), returnTo: '/tv/series/99' })?.returnTo).toBe(
+      '/tv/series/2',
+    );
+  });
+
+  it('o aviso sem destino de série diz «Voltar», não «Voltar para a série»', async () => {
+    // Um estado que não monta (deep link): o aviso pinta o caminho de saída, e o rótulo segue a origem.
+    renderPlay(null);
+    const back = await screen.findByRole('button', { name: 'Voltar' });
+    expect(back).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Voltar para a série' })).toBeNull();
   });
 });
 
@@ -703,5 +767,50 @@ describe('useTvPlayMount — a target the route cannot mount', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     view.unmount();
     host.remove();
+  });
+});
+
+/**
+ * Defeito 7 (run anime-tracker-ui-v6): o slider e as pílulas são paradas do anel **com pintura
+ * visível**. A folha do player é lida como escrita (jsdom não resolve `var()`), e as duas regras não
+ * podem citar o accent: o anel é o da marca.
+ */
+const PLAY_CSS = ['src/tv/tvPlay.css', 'apps/web/src/tv/tvPlay.css']
+  .map((relative) => resolve(process.cwd(), relative))
+  .find((candidate) => existsSync(candidate));
+
+const playCss = (): string => (PLAY_CSS === undefined ? '' : readFileSync(PLAY_CSS, 'utf8'));
+
+const playRule = (selector: string): string => {
+  const source = playCss();
+  const start = source.indexOf(`${selector} {`);
+  if (start < 0) return '';
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  for (let at = open; at < source.length; at += 1) {
+    if (source[at] === '{') depth += 1;
+    else if (source[at] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, at + 1);
+    }
+  }
+  return '';
+};
+
+describe('/tv/play — o anel no slider e nas pílulas (run anime-tracker-ui-v6, defeito 7)', () => {
+  it('o slider focado pinta a banda da marca + glow no trilho, sem accent', () => {
+    const track = playRule('.tv-play-host #pl-seek:focus .pl-seek-track');
+    expect(track).toMatch(/0 0 0 3px var\(--tv-brand-from\)/);
+    expect(track).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(track).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+    expect(track).not.toMatch(/var\(--accent\b/);
+  });
+
+  it('a pílula focada pinta a banda da marca + glow, sem accent', () => {
+    const pill = playRule('.tv-play-host .pl-pill:focus');
+    expect(pill).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
+    expect(pill).toMatch(/0 0 0 3px var\(--tv-brand-from\)/);
+    expect(pill).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(pill).not.toMatch(/var\(--accent\b/);
   });
 });

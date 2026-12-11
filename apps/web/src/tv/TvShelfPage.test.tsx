@@ -225,12 +225,19 @@ const PlayStateProbe = (): ReactElement => {
     seriesId?: number | null;
     episodeId?: number | null;
     playback?: { hash?: string | null };
+    returnTo?: string | null;
   };
   const flat =
     state === null || state === undefined
       ? ''
       : `${String(state.seriesId)}:${String(state.episodeId)}:${state.playback?.hash ?? ''}`;
-  return <span data-testid="play-state">{flat}</span>;
+  // The play's origin (run anime-tracker-ui-v6, defeito 10): the route to return to on Esc.
+  return (
+    <>
+      <span data-testid="play-state">{flat}</span>
+      <span data-testid="play-return">{state?.returnTo ?? ''}</span>
+    </>
+  );
 };
 
 const renderHome = (gridColumns?: number): void => {
@@ -1360,6 +1367,8 @@ describe('<TvShelfPage /> — OK num episódio', () => {
     expect(playbackReads(calls, 40)).toBe(1);
     // The route carries the answer it just received: series 4, episode 40, the API's own file.
     expect(screen.getByTestId('play-state').textContent).toBe('4:40:deadbeef');
+    // And the origin: a play born on the home returns to the home (defeito 10), never to the series.
+    expect(screen.getByTestId('play-return').textContent).toBe('/tv');
     // The way back still remembers the exact card that was pressed.
     expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('recent:series:4');
     // Negative: the press never went through the series screen.
@@ -1377,6 +1386,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'));
     expect(playbackReads(calls, 41)).toBe(1);
     expect(screen.getByTestId('play-state').textContent).toBe('4:41:deadbeef');
+    expect(screen.getByTestId('play-return').textContent).toBe('/tv');
   });
 
   it('cai para a série quando o episódio não é tocável — sem modal e sem erro na tela', async () => {

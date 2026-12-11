@@ -8,13 +8,13 @@
   ],
   "nodes": [
     {
-      "id": "tab:current",
-      "label": "Temporada atual",
+      "id": "tab:past",
+      "label": "Temporadas passadas",
       "region": "tabs",
       "box": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
       "approach": [
@@ -22,13 +22,13 @@
       ]
     },
     {
-      "id": "tab:next",
-      "label": "Próxima temporada",
+      "id": "tab:current",
+      "label": "Temporada atual",
       "region": "tabs",
       "box": {
-        "x": 906,
+        "x": 951,
         "y": 129,
-        "width": 232,
+        "width": 206,
         "height": 48
       },
       "approach": [
@@ -37,13 +37,13 @@
       ]
     },
     {
-      "id": "tab:past",
-      "label": "Temporadas passadas",
+      "id": "tab:next",
+      "label": "Próxima temporada",
       "region": "tabs",
       "box": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "approach": [
@@ -384,72 +384,21 @@
   ],
   "edges": [
     {
-      "from": "tab:current",
+      "from": "tab:past",
       "key": "ArrowLeft",
       "to": null,
-      "inPlace": null,
-      "repeat": "tab:current",
-      "fromBox": {
-        "x": 688,
-        "y": 129,
-        "width": 206,
-        "height": 48
-      },
-      "toBox": {
-        "x": 688,
-        "y": 129,
-        "width": 206,
-        "height": 48
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "tab:current",
-      "key": "ArrowRight",
-      "to": "tab:next",
       "inPlace": null,
       "repeat": "tab:past",
       "fromBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
-        "height": 48
-      },
-      "toBox": {
-        "x": 906,
-        "y": 129,
-        "width": 232,
-        "height": 48
-      },
-      "expected": "tab:next",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 906,
-        "y": 129,
-        "width": 232,
-        "height": 48
-      },
-      "remembered": null
-    },
-    {
-      "from": "tab:current",
-      "key": "ArrowUp",
-      "to": null,
-      "inPlace": null,
-      "repeat": "tab:current",
-      "fromBox": {
-        "x": 688,
-        "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
       "toBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
       "expected": null,
@@ -458,7 +407,58 @@
       "remembered": null
     },
     {
-      "from": "tab:current",
+      "from": "tab:past",
+      "key": "ArrowRight",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:next",
+      "fromBox": {
+        "x": 688,
+        "y": 129,
+        "width": 251,
+        "height": 48
+      },
+      "toBox": {
+        "x": 951,
+        "y": 129,
+        "width": 206,
+        "height": 48
+      },
+      "expected": "tab:current",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 951,
+        "y": 129,
+        "width": 206,
+        "height": 48
+      },
+      "remembered": null
+    },
+    {
+      "from": "tab:past",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tab:past",
+      "fromBox": {
+        "x": 688,
+        "y": 129,
+        "width": 251,
+        "height": 48
+      },
+      "toBox": {
+        "x": 688,
+        "y": 129,
+        "width": 251,
+        "height": 48
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tab:past",
       "key": "ArrowDown",
       "to": "season:195604",
       "inPlace": null,
@@ -466,7 +466,7 @@
       "fromBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
       "toBox": {
@@ -486,47 +486,19 @@
       "remembered": "season:195539"
     },
     {
-      "from": "tab:next",
+      "from": "tab:current",
       "key": "ArrowLeft",
-      "to": "tab:current",
-      "inPlace": null,
-      "repeat": "tab:current",
-      "fromBox": {
-        "x": 906,
-        "y": 129,
-        "width": 232,
-        "height": 48
-      },
-      "toBox": {
-        "x": 688,
-        "y": 129,
-        "width": 206,
-        "height": 48
-      },
-      "expected": "tab:current",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 688,
-        "y": 129,
-        "width": 206,
-        "height": 48
-      },
-      "remembered": null
-    },
-    {
-      "from": "tab:next",
-      "key": "ArrowRight",
       "to": "tab:past",
       "inPlace": null,
       "repeat": "tab:past",
       "fromBox": {
-        "x": 906,
+        "x": 951,
         "y": 129,
-        "width": 232,
+        "width": 206,
         "height": 48
       },
       "toBox": {
-        "x": 1150,
+        "x": 688,
         "y": 129,
         "width": 251,
         "height": 48
@@ -534,7 +506,7 @@
       "expected": "tab:past",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1150,
+        "x": 688,
         "y": 129,
         "width": 251,
         "height": 48
@@ -542,21 +514,49 @@
       "remembered": null
     },
     {
-      "from": "tab:next",
-      "key": "ArrowUp",
-      "to": null,
+      "from": "tab:current",
+      "key": "ArrowRight",
+      "to": "tab:next",
       "inPlace": null,
       "repeat": "tab:next",
       "fromBox": {
-        "x": 906,
+        "x": 951,
+        "y": 129,
+        "width": 206,
+        "height": 48
+      },
+      "toBox": {
+        "x": 1168,
         "y": 129,
         "width": 232,
         "height": 48
       },
-      "toBox": {
-        "x": 906,
+      "expected": "tab:next",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1168,
         "y": 129,
         "width": 232,
+        "height": 48
+      },
+      "remembered": null
+    },
+    {
+      "from": "tab:current",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 951,
+        "y": 129,
+        "width": 206,
+        "height": 48
+      },
+      "toBox": {
+        "x": 951,
+        "y": 129,
+        "width": 206,
         "height": 48
       },
       "expected": null,
@@ -565,15 +565,15 @@
       "remembered": null
     },
     {
-      "from": "tab:next",
+      "from": "tab:current",
       "key": "ArrowDown",
       "to": "season:212888",
       "inPlace": null,
       "repeat": "season:210482",
       "fromBox": {
-        "x": 906,
+        "x": 951,
         "y": 129,
-        "width": 232,
+        "width": 206,
         "height": 48
       },
       "toBox": {
@@ -593,49 +593,49 @@
       "remembered": "season:195539"
     },
     {
-      "from": "tab:past",
+      "from": "tab:next",
       "key": "ArrowLeft",
-      "to": "tab:next",
+      "to": "tab:current",
       "inPlace": null,
-      "repeat": "tab:current",
+      "repeat": "tab:past",
       "fromBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "toBox": {
-        "x": 906,
+        "x": 951,
         "y": 129,
-        "width": 232,
+        "width": 206,
         "height": 48
       },
-      "expected": "tab:next",
+      "expected": "tab:current",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 906,
+        "x": 951,
         "y": 129,
-        "width": 232,
+        "width": 206,
         "height": 48
       },
       "remembered": null
     },
     {
-      "from": "tab:past",
+      "from": "tab:next",
       "key": "ArrowRight",
       "to": null,
       "inPlace": null,
-      "repeat": "tab:past",
+      "repeat": "tab:next",
       "fromBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "toBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "expected": null,
@@ -644,21 +644,21 @@
       "remembered": null
     },
     {
-      "from": "tab:past",
+      "from": "tab:next",
       "key": "ArrowUp",
       "to": null,
       "inPlace": null,
-      "repeat": "tab:past",
+      "repeat": "tab:next",
       "fromBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "toBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "expected": null,
@@ -667,15 +667,15 @@
       "remembered": null
     },
     {
-      "from": "tab:past",
+      "from": "tab:next",
       "key": "ArrowDown",
       "to": "season:205909",
       "inPlace": null,
       "repeat": "season:160275",
       "fromBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "toBox": {
@@ -748,9 +748,9 @@
     {
       "from": "season:195539",
       "key": "ArrowUp",
-      "to": "tab:current",
+      "to": "tab:past",
       "inPlace": null,
-      "repeat": "tab:current",
+      "repeat": "tab:past",
       "fromBox": {
         "x": 56,
         "y": 199,
@@ -760,15 +760,15 @@
       "toBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
-      "expected": "tab:current",
+      "expected": "tab:past",
       "expectedRegion": null,
       "expectedBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
       "remembered": null
@@ -860,9 +860,9 @@
     {
       "from": "season:195516",
       "key": "ArrowUp",
-      "to": "tab:current",
+      "to": "tab:past",
       "inPlace": null,
-      "repeat": "tab:current",
+      "repeat": "tab:past",
       "fromBox": {
         "x": 358,
         "y": 199,
@@ -872,15 +872,15 @@
       "toBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
-      "expected": "tab:current",
+      "expected": "tab:past",
       "expectedRegion": null,
       "expectedBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
       "remembered": null
@@ -972,9 +972,9 @@
     {
       "from": "season:195604",
       "key": "ArrowUp",
-      "to": "tab:current",
+      "to": "tab:past",
       "inPlace": null,
-      "repeat": "tab:current",
+      "repeat": "tab:past",
       "fromBox": {
         "x": 661,
         "y": 199,
@@ -984,15 +984,15 @@
       "toBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
-      "expected": "tab:current",
+      "expected": "tab:past",
       "expectedRegion": null,
       "expectedBox": {
         "x": 688,
         "y": 129,
-        "width": 206,
+        "width": 251,
         "height": 48
       },
       "remembered": null
@@ -1084,9 +1084,9 @@
     {
       "from": "season:212888",
       "key": "ArrowUp",
-      "to": "tab:next",
+      "to": "tab:current",
       "inPlace": null,
-      "repeat": "tab:next",
+      "repeat": "tab:current",
       "fromBox": {
         "x": 964,
         "y": 199,
@@ -1094,17 +1094,17 @@
         "height": 531
       },
       "toBox": {
-        "x": 906,
+        "x": 951,
         "y": 129,
-        "width": 232,
+        "width": 206,
         "height": 48
       },
-      "expected": "tab:next",
+      "expected": "tab:current",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 906,
+        "x": 951,
         "y": 129,
-        "width": 232,
+        "width": 206,
         "height": 48
       },
       "remembered": null
@@ -1196,9 +1196,9 @@
     {
       "from": "season:205909",
       "key": "ArrowUp",
-      "to": "tab:past",
+      "to": "tab:next",
       "inPlace": null,
-      "repeat": "tab:past",
+      "repeat": "tab:next",
       "fromBox": {
         "x": 1266,
         "y": 199,
@@ -1206,17 +1206,17 @@
         "height": 531
       },
       "toBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
-      "expected": "tab:past",
+      "expected": "tab:next",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "remembered": null
@@ -1303,9 +1303,9 @@
     {
       "from": "season:191656",
       "key": "ArrowUp",
-      "to": "tab:past",
+      "to": "tab:next",
       "inPlace": null,
-      "repeat": "tab:past",
+      "repeat": "tab:next",
       "fromBox": {
         "x": 1569,
         "y": 199,
@@ -1313,17 +1313,17 @@
         "height": 531
       },
       "toBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
-      "expected": "tab:past",
+      "expected": "tab:next",
       "expectedRegion": null,
       "expectedBox": {
-        "x": 1150,
+        "x": 1168,
         "y": 129,
-        "width": 251,
+        "width": 232,
         "height": 48
       },
       "remembered": null
@@ -1412,7 +1412,7 @@
       "key": "ArrowUp",
       "to": "season:195539",
       "inPlace": null,
-      "repeat": "tab:current",
+      "repeat": "tab:past",
       "fromBox": {
         "x": 56,
         "y": 485,
@@ -1524,7 +1524,7 @@
       "key": "ArrowUp",
       "to": "season:195516",
       "inPlace": null,
-      "repeat": "tab:current",
+      "repeat": "tab:past",
       "fromBox": {
         "x": 358,
         "y": 485,
@@ -1636,7 +1636,7 @@
       "key": "ArrowUp",
       "to": "season:195604",
       "inPlace": null,
-      "repeat": "tab:current",
+      "repeat": "tab:past",
       "fromBox": {
         "x": 661,
         "y": 485,
@@ -1748,7 +1748,7 @@
       "key": "ArrowUp",
       "to": "season:212888",
       "inPlace": null,
-      "repeat": "tab:next",
+      "repeat": "tab:current",
       "fromBox": {
         "x": 964,
         "y": 485,
@@ -1860,7 +1860,7 @@
       "key": "ArrowUp",
       "to": "season:205909",
       "inPlace": null,
-      "repeat": "tab:past",
+      "repeat": "tab:next",
       "fromBox": {
         "x": 1266,
         "y": 485,
@@ -1967,7 +1967,7 @@
       "key": "ArrowUp",
       "to": "season:191656",
       "inPlace": null,
-      "repeat": "tab:past",
+      "repeat": "tab:next",
       "fromBox": {
         "x": 1569,
         "y": 485,
@@ -2867,9 +2867,14 @@
   ],
   "terminals": [
     {
-      "from": "tab:current",
+      "from": "tab:past",
       "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Temporada atual\" takes the ring"
+      "reason": "no control esquerda of \"Temporadas passadas\" takes the ring"
+    },
+    {
+      "from": "tab:past",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Temporadas passadas\" takes the ring"
     },
     {
       "from": "tab:current",
@@ -2878,18 +2883,13 @@
     },
     {
       "from": "tab:next",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Próxima temporada\" takes the ring"
+    },
+    {
+      "from": "tab:next",
       "key": "ArrowUp",
       "reason": "no control cima of \"Próxima temporada\" takes the ring"
-    },
-    {
-      "from": "tab:past",
-      "key": "ArrowRight",
-      "reason": "no control direita of \"Temporadas passadas\" takes the ring"
-    },
-    {
-      "from": "tab:past",
-      "key": "ArrowUp",
-      "reason": "no control cima of \"Temporadas passadas\" takes the ring"
     },
     {
       "from": "season:195539",

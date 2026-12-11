@@ -6,7 +6,7 @@
  * changes: the 10-foot spacing (64 px side margin), the poster treatment (2:3, 16 px media radius,
  * soft shadow, no visible border at rest), the focus ring (the mode's brand ring — 3 px
  * `--tv-brand-grad` band plus the pink/amber glow — and 1.06 scale, siblings at 72%) and the season
- * chips (48 px target, accent fill when active). Nothing paints a colour that is not a theme token
+ * chips (48 px target, brand fill when active). Nothing paints a colour that is not a theme token
  * or a white/black alpha; no new hex is introduced.
  *
  * The pieces this file already owned keep their names and their job: the window stack, the foot of
@@ -88,11 +88,16 @@
   font-size: 16px;
 }
 
-/* The chosen chip is the filled one: the accent is the theme's one highlight colour. */
+/*
+ * The chosen chip is the branded one (run anime-tracker-ui-v6, defeito 5): the accent green left the
+ * tab too — the active state wears `--tv-brand-grad` with the page's ink, the same treatment the
+ * series chip uses. Contrast measured on both stops: 6.2:1 (pink) and 9.2:1 (amber), above the
+ * 4.5:1 a 18 px bold label needs.
+ */
 [data-tv-season] .tv-season-tab[data-active='true'] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--bg);
+  border-color: transparent;
+  background: var(--tv-brand-grad);
+  color: var(--tv-night);
 }
 
 /* The remote's ring: the mode's brand band + glow, painted from the engine's state. */
@@ -124,7 +129,7 @@
 }
 
 [data-tv-season] .tv-season-tab[data-active='true'][data-focused='true'] {
-  color: var(--bg);
+  color: var(--tv-night);
 }
 
 /* --- wall: 64 px margins, one line of 2:3 posters --------------------------- */
@@ -215,7 +220,8 @@
   padding: 5px 12px;
   border-radius: 999px;
   background: rgb(11 20 34 / 86%);
-  color: var(--accent);
+  /* The brand's pink reads as the highlight on the navy scrim (run anime-tracker-ui-v6, defeito 5). */
+  color: var(--tv-brand-from);
   font-size: 13px;
   font-weight: 700;
 }
@@ -227,10 +233,11 @@
  * stop of its own when the ring steps into it (`data-focused`). The transparent 3 px border is the
  * ring's reserved box, so the pill does not move when it becomes the focused control.
  *
- * It rests on the theme`s own surface, not on the accent (run anime-tracker-ui-v3): a row paints
- * twelve of these at once, and twelve accent blocks turned the one highlight colour of the theme
- * into the wallpaper. The accent belongs to the verb the viewer is on — hover, or the ring's stop —
- * which is exactly when the pill lights.
+ * It rests on the theme`s own surface, not on a highlight colour (run anime-tracker-ui-v3): a row
+ * paints twelve of these at once, and twelve highlighted blocks turned the one highlight colour of
+ * the theme into the wallpaper. The verb lights only on the press the viewer is on — hover, or the
+ * ring's stop — and since run anime-tracker-ui-v6 (defeito 5) that light is the brand gradient, never
+ * the old accent green.
  *
  * The 78 % navy is a scrim over artwork, like the other literals in this file (`rgb(11 20 34 / …%)`
  * above): it is not a surface token, so it stays a literal on purpose.
@@ -266,14 +273,19 @@
   outline: none;
 }
 
+/*
+ * The verb lights with the brand (run anime-tracker-ui-v6, defeito 5): hover and the ring's stop
+ * used to fill the pill with the accent green; the fill is now the brand gradient with the page's
+ * ink, and the focused stop keeps the `--tv-brand-from` border + the 28/44 glow.
+ */
 [data-tv-season] .tv-season-add:hover {
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--tv-brand-grad);
+  color: var(--tv-night);
 }
 
 [data-tv-season] .tv-season-add[data-focused='true'] {
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--tv-brand-grad);
+  color: var(--tv-night);
   border-color: var(--tv-brand-from);
   box-shadow:
     0 0 28px rgb(255 77 141 / 45%),

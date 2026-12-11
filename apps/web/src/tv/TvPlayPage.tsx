@@ -75,9 +75,11 @@ export function TvPlayPage(): ReactElement {
 
   const leave = useCallback((): void => {
     // `replace`: the player route must not be a stop in the history the back key walks — Esc twice
-    // has to land on the shelf, not oscillate between the player and the series.
-    navigate(tvPlayReturnPath(seriesId), { replace: true });
-  }, [navigate, seriesId]);
+    // has to land on the shelf, not oscillate between the player and the series. The destination is
+    // the origin the play carried (run anime-tracker-ui-v6, defeito 10): `/tv` for a play born on
+    // the home, `/tv/series/:id` for one born on the series page.
+    navigate(state?.returnTo ?? tvPlayReturnPath(seriesId), { replace: true });
+  }, [navigate, seriesId, state?.returnTo]);
 
   /** The player's report, written through the route the player itself used to call. */
   const onReport = useCallback(
@@ -119,6 +121,9 @@ export function TvPlayPage(): ReactElement {
         title: next.title,
         seriesId,
         episodeId: next.episodeId,
+        // The origin survives the pill: leaving after «Próximo episódio» lands where the viewer
+        // started, not on a guessed screen (run anime-tracker-ui-v6, defeito 10).
+        returnTo: state.returnTo,
       }),
     });
   }, [navigate, next, seriesId, state]);
@@ -141,6 +146,8 @@ export function TvPlayPage(): ReactElement {
    * (`useTvRing`), and the ring restarts from its opening stop whenever the mount identity changes.
    */
   const ringKey = useTvRing(hostRef, tvRingSession(state, failure));
+  /** The route this press will land on when the viewer leaves (defeito 10). */
+  const returnTo = state?.returnTo ?? tvPlayReturnPath(seriesId);
   usePlayerKeys({ handleRef, beforeKey: ringKey });
 
   return (
@@ -150,6 +157,7 @@ export function TvPlayPage(): ReactElement {
       <TvPlayNotice
         message={failure}
         onLeave={leave}
+        backLabel={returnTo === '/tv' ? 'Voltar' : 'Voltar para a série'}
         {...(state === null || target.key === null ? {} : { onRetry: retry })}
       />
     </section>

@@ -5,6 +5,7 @@ import { followSubfocus, subfocusVerbs } from '../seriesNavigation';
 import type { TvFocus } from '../useTvFocus';
 import type { TvEpisodeRow } from './row';
 import type { SubfocusEntry, SubfocusKeyContext } from './subfocusTypes';
+import { isInRail } from '../focus/dom';
 import { unlessDialog } from '../focus/tvDialog';
 export type { SubfocusEntry };
 
@@ -345,7 +346,17 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
       onInfo,
       onPlay,
     };
-    const onKeyDown = unlessDialog((event: KeyboardEvent) => handleSubfocusKey(event, ctx));
+    const onKeyDown = unlessDialog((event: KeyboardEvent) => {
+      /*
+       * A press made while the browser's focus sits in the top bar is the navigation's, never the
+       * still's (run anime-tracker-ui-v6). Without this guard the `→` that was meant to walk the bar
+       * entered the row's corner behind it: the item did not move and the EP1's «Excluir» was armed
+       * with the ring still painted on the bar — a second focused state the viewer never asked for.
+       * `useRingKeys` has answered the same question with the same guard since T66 §1.
+       */
+      if (isInRail(event.target)) return;
+      handleSubfocusKey(event, ctx);
+    });
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [

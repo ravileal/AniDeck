@@ -512,3 +512,35 @@ restaurados ao azul-noite anterior. Baseline visual re-gravado (só `/tv/series/
 `pnpm quality --update --force` para os blocos duplicados de CSS do anel/glow, gate
 completo `GATE: PASS`. Commit único na branch, cherry-pick para `develop`, push e deploy
 no anime2 com verificação ao vivo.
+
+## S9 — Lote de defeitos do operador (run anime-tracker-ui-v6, em andamento)
+
+Base `origin/develop` @ `e121806`. Frentes disjuntas em lanes, integracao patch a patch na worktree
+`anime-tracker-ui-v6`; prints 1920x1080 antes de gate/baseline/commit; decisao final do operador.
+
+- [done] F1 barra/nav (defeitos 2-bar, 3, 9-visual): commit scaffold `86a9d30`; teste novo 7/7;
+  foco unico + entrada no item da rota + Enter lido do activeElement; `.tv-shell`/`.tv-detail`
+  transparentes; anel do LIMPAR. Prova: `prints/01-nav/measured-bar.json` (ancestrais rgba(0,0,0,0)
+  ate o body) e suite src/tv.
+- [done] F2 serie (1, 4, 2-serie): commit `ac88dc7`; anel da marca em episodio/chip/voltar/canto,
+  chip ativo com gradiente (6.2:1/9.2:1), EP1+CIMA entrega a barra, guarda `isInRail` em
+  `episode/useRowSubfocus.ts`. Prova: `prints/02-serie/measured-series.json` (accent no foco 0) e
+  testes antes/durante/depois.
+- [done] F3 temporada (5, 6, 2-temporada): commit `fe69f36`; `TV_SEASON_TAB_IDS` =
+  `past,current,next`, `tvSeason.css` sem `--accent`, aba ativa no gradiente. Prova:
+  `prints/03-temporada/measured-season.json` (0 teal) + teste de sequencia exata/negativas.
+- [done] F4 busca (8, 9, 11): commit `a49282a`; seta->DIREITA ao input, input->LIMPAR->input, Voltar
+  devolve a rota de origem, vazio com Lancamentos/Biblioteca navegaveis. Prova: prints/04-busca +
+  testes RED antes.
+- [done] F5 player+origem (7, 10, 2-player): commit `5959920`; `tvRing` le `.pl-pill`, CIMA do slider
+  ao pill e DESCE de volta, anel da marca no trilho/pill; `TvPlayState.returnTo` (home->/tv,
+  serie->/tv/series/:id). Prova: `prints/05-player/measured-player.json` + testes de origem.
+- [done] Integracao 01..05 (executor-integrator): 30 arquivos + 3 novos, 1493+/131-; `vitest
+  src/tv src/player` 79 arquivos/1150 testes; tsc 0. Sem commit.
+- [done] Prints canonicos integrados com arte real: `prints/canonical/` + measured.
+- [in progress] Aval do operador sobre os prints. Sem aval: nada de gate/baseline/commit/push/deploy.
+- [pending] Gate `GATE: PASS` (sem VISUAL), baseline: TV_NAV_UPDATE so em tv-nav graphs e enter
+  interactions; back/search/play pre-existentes continuam nomeadas.
+- [pending] Commit unico com caminhos explicitos + cherry-pick em develop + push + deploy anime2 +
+  verificacao ao vivo.
+- [pending] Remover worktrees temporarias das lanes e da integracao ao encerrar.

@@ -119,12 +119,36 @@
   height: 28px;
 }
 
+/*
+ * The round way out wears the brand ring of the screen (run anime-tracker-ui-v6, defeito 1): the
+ * same 3 px `--tv-brand-grad` band the focused episode uses, plus the pink/amber glow. The accent
+ * (teal) border it had was the green edge the operator still saw on this screen.
+ */
 .tv-series-back[data-focused='true'] {
-  border-color: var(--accent);
+  border-color: transparent;
   background: var(--tv-coal-84);
   transform: scale(1.06);
-  box-shadow: 0 8px 22px var(--tv-black-55);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%),
+    0 8px 22px var(--tv-black-55);
   outline: none;
+}
+
+.tv-series-back[data-focused='true']::before {
+  position: absolute;
+  inset: -3px;
+  z-index: 3;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
 }
 
 /* --- the left column: title, facts, paragraph, chips ------------------------ */
@@ -237,6 +261,7 @@
 }
 
 .tv-series-chip {
+  position: relative;
   flex: 0 0 auto;
   padding: 10px 22px;
   border: 3px solid transparent;
@@ -254,9 +279,15 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The situation the api answered for: filled, so the screen never claims a state it does not have. */
+/*
+ * The situation the api answered for: filled, so the screen never claims a state it does not have.
+ * Since the F2 review (run anime-tracker-ui-v6) the fill is the brand's, not the old accent green:
+ * the active chip wears `--tv-brand-grad` with the page's ink, the same active treatment the run
+ * gives a tab/item everywhere. Contrast measured on both stops: 5.9:1 on the pink end and 8.8:1 on
+ * the amber, both above the 4.5:1 the 21 px text needs.
+ */
 .tv-series-chip[data-active='true'] {
-  background: var(--accent);
+  background: var(--tv-brand-grad);
   color: var(--tv-night);
 }
 
@@ -266,12 +297,37 @@
  * viewer saw. No `:hover` and no `:focus` rule re-adds a frame here: the outline is killed once,
  * below, so nothing white can sit against the accent.
  */
+/*
+ * The ring of a chip is the brand's, not the accent's (run anime-tracker-ui-v6, defeito 1): the
+ * reserved 3 px box stays transparent and the `--tv-brand-grad` band + glow paint the focus, the
+ * same recipe the season's tabs and every focused card of the mode use. The white frame it used to
+ * carry was already gone; the teal border was the green edge left behind.
+ */
 .tv-series-chip[data-focused='true'] {
   z-index: 1;
-  border-color: var(--accent);
+  border-color: transparent;
   transform: scale(1.05);
-  box-shadow: 0 8px 22px var(--tv-black-55);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%),
+    0 8px 22px var(--tv-black-55);
   outline: none;
+}
+
+.tv-series-chip[data-focused='true']::before {
+  position: absolute;
+  inset: -3px;
+  z-index: 3;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
 }
 
 /*
@@ -484,12 +540,13 @@
 /*
  * The same brand ring for an episode row (run anime-tracker-ui-v5): the 3 px `--tv-brand-grad`
  * band covers the row's reserved border box, with the pink/amber glow the «Lançando recentemente»
- * stills wear. The border colour stays `--accent` underneath so the row keeps a semantic edge if
- * the gradient ever fails to paint; no outline (killed above), no white frame.
+ * stills wear. Run anime-tracker-ui-v6 (defeito 1) dropped the accent border underneath it: the
+ * teal edge was visible to the operator (and is what a computed `border-color` still answered), so
+ * the row keeps only the brand band; no outline (killed above), no white frame.
  */
 .tv-series-item[data-focused='true'] {
   z-index: 1;
-  border-color: var(--accent);
+  border-color: transparent;
   background: var(--tv-light-16);
   transform: scale(1.012);
   box-shadow:
@@ -709,17 +766,22 @@
   opacity: 0.72;
 }
 
-/* T85: the failure's `i`, in the same box as the other corners; its ring is the accent one. */
+/*
+ * T85: the failure's `i`, in the same box as the other corners; its ring is the brand's (run
+ * anime-tracker-ui-v6, defeito 1) — `--tv-brand-from` + the pink/amber glow, never the teal accent.
+ */
 .tv-series-info-glyph {
   width: 24px;
   height: 24px;
 }
 
 .tv-series-info-button[data-info-focused='true'] {
-  border-color: var(--accent);
+  border-color: var(--tv-brand-from);
   background: var(--tv-light-18);
   opacity: 1;
-  box-shadow: 0 0 0 3px var(--tv-light-14);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
   outline: none;
 }
 
@@ -741,11 +803,13 @@
 }
 
 .tv-series-monitor[data-monitor-focused='true'] {
-  border-color: var(--accent);
+  border-color: var(--tv-brand-from);
   background: var(--tv-light-18);
   opacity: 1;
   transform: scale(1.06);
-  box-shadow: 0 0 0 3px var(--tv-light-14);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
   outline: none;
 }
 
@@ -792,11 +856,13 @@
 
 /* Its own visible focus, painted from the screen's state like every other ring here. */
 .tv-series-download[data-download-focused='true'] {
-  border-color: var(--accent);
+  border-color: var(--tv-brand-from);
   background: var(--tv-light-18);
   opacity: 1;
   transform: scale(1.1);
-  box-shadow: 0 0 0 3px var(--tv-light-14);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
   outline: none;
 }
 
@@ -975,16 +1041,28 @@
   }
 }
 
-/* The ring entered the action: accent, never a white frame (same rule as every control here). */
+/* The ring entered the action: the brand's border and glow, never a white or accent frame. */
 .tv-series-cancel[data-cancel-focused='true']:not([data-download-progress]):not(
     [data-download-busy='true']
-  ):not([data-cancel-busy='true']):not([data-cancel-confirm='true']),
-.tv-series-delete[data-delete-focused='true'] {
-  border-color: var(--accent);
+  ):not([data-cancel-busy='true']):not([data-cancel-confirm='true']) {
+  border-color: var(--tv-brand-from);
   background: var(--tv-light-18);
   opacity: 1;
   transform: scale(1.06);
-  box-shadow: 0 0 0 3px var(--tv-light-14);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+  outline: none;
+}
+
+.tv-series-delete[data-delete-focused='true'] {
+  border-color: var(--tv-brand-from);
+  background: var(--tv-light-18);
+  opacity: 1;
+  transform: scale(1.06);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
   outline: none;
 }
 
@@ -1489,8 +1567,10 @@
 }
 
 .tv-dialog-action[data-focused='true'] {
-  border-color: var(--accent);
+  border-color: var(--tv-brand-from);
   background: var(--tv-light-18);
-  box-shadow: 0 0 0 3px var(--tv-light-14);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
   outline: none;
 }

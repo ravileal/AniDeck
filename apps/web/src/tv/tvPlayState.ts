@@ -26,7 +26,15 @@ export interface TvPlayState {
   seriesId: number | null;
   /** Episode whose progress the player reports; `null` when the row is not persisted. */
   episodeId: number | null;
+  /**
+   * The screen the viewer came from (run anime-tracker-ui-v6, defeito 10): `/tv` when the play was
+   * born on the home, `/tv/series/:id` when it was born on the series page. Esc/461 lands here.
+   */
+  returnTo: TvPlayReturn;
 }
+
+/** The two origins a play can have, as the routes they land on. */
+export type TvPlayReturn = '/tv' | `/tv/series/${number}`;
 
 export interface TvPlayInput {
   playback: PlaybackDTO;
@@ -34,6 +42,8 @@ export interface TvPlayInput {
   title?: PlayerLabel | string | null;
   seriesId: number | null;
   episodeId: number | null;
+  /** The origin of the play; omitted means "derive it from `seriesId`". */
+  returnTo?: TvPlayReturn | null;
 }
 
 /**
@@ -64,6 +74,7 @@ export function tvPlayState(input: TvPlayInput): TvPlayState {
     title: playerLabelOf(input.title, input.playback.title),
     seriesId: finiteId(input.seriesId),
     episodeId: finiteId(input.episodeId),
+    returnTo: readTvPlayReturn(input.returnTo, finiteId(input.seriesId)),
   };
 }
 
@@ -80,12 +91,32 @@ export function readTvPlayState(state: unknown): TvPlayState | null {
     title: playerLabelOf(raw.title, playback.title),
     seriesId: finiteId(raw.seriesId),
     episodeId: finiteId(raw.episodeId),
+    returnTo: readTvPlayReturn(raw.returnTo, finiteId(raw.seriesId)),
   };
 }
 
 /** Where the player route lands when it closes: the series it came from, else the shelf. */
-export function tvPlayReturnPath(seriesId: number | null): string {
+export function tvPlayReturnPath(seriesId: number | null): TvPlayReturn {
   return seriesId === null ? '/tv' : `/tv/series/${seriesId}`;
+}
+
+/**
+ * The origin the route may return to (run anime-tracker-ui-v6, defeito 10), validated.
+ *
+ * A router state is user-editable, so the field is read as data: only the shelf and the series the
+ * answer carried are destinations. Anything else — a foreign host, another series, a missing field
+ * from a reload — falls back to the answer's own series, else the shelf.
+ */
+export function readTvPlayReturn(value: unknown, seriesId: number | null): TvPlayReturn {
+  if (value === '/tv') return '/tv';
+  if (typeof value === 'string') {
+    const series = /^\/tv\/series\/(\d+)$/.exec(value);
+    if (series !== null) {
+      const id = finiteId(Number(series[1]));
+      if (id !== null && (seriesId === null || id === seriesId)) return `/tv/series/${id}`;
+    }
+  }
+  return tvPlayReturnPath(seriesId);
 }
 
 /** A positive integer id, or `null`: `Number(undefined)` must never become a route. */

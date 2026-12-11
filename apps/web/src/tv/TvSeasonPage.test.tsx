@@ -1,4 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -706,17 +708,21 @@ describe('<TvSeasonPage /> — the remote', () => {
 
     press('ArrowUp');
     expect(focusedId()).toBe('tab:current');
-    pressAll('ArrowRight', 'ArrowRight');
+    // The tab order is past → current → next (run anime-tracker-ui-v6, defeito 6): «próxima» is one
+    // step right of «atual», and «passadas» is the first one, one step left.
+    press('ArrowRight');
+    expect(focusedId()).toBe('tab:next');
+    pressAll('ArrowLeft', 'ArrowLeft');
     expect(focusedId()).toBe('tab:past');
 
     press('Enter');
     await waitFor(() => expect(document.querySelector('.tv-season-pasts')).not.toBeNull());
-    // ↓ from the tabs lands on the past chips at the depth the ring was on (the third tab), and
+    // ↓ from the tabs lands on the past chips at the depth the ring was on (the first tab), and
     // they walk sideways.
     press('ArrowDown');
-    expect(focusedId()).toBe('past:WINTER:2026');
+    expect(focusedId()).toBe('past:SUMMER:2026');
     press('ArrowRight');
-    expect(focusedId()).toBe('past:FALL:2025');
+    expect(focusedId()).toBe('past:SPRING:2026');
     // ↓ hands back to the wall where the viewer left it (the first poster), not at the chip depth.
     press('ArrowDown');
     expect(focusedId()).toBe('season:1000');
@@ -726,6 +732,38 @@ describe('<TvSeasonPage /> — the remote', () => {
     expect(focusedId()).toBe('season:1000');
     expect(document.querySelector('[data-card-id="pager:forward"]')).toBeNull();
     expect(seasonRequests.some((request) => request.season === 'SPRING')).toBe(false);
+  });
+
+  /**
+   * Defeito 6 (run anime-tracker-ui-v6): a linha de abas e o anel obedecem ao calendário — passada,
+   * atual, próxima. A abertura continua na atual (o índice 1); o que muda é para onde o `←`/`→` leva.
+   */
+  it('as abas pintam passada → atual → próxima e o anel anda nessa ordem, sem dar a volta', async () => {
+    stubApi({ pages: { '*': () => ({ entries: cour(3), hasNext: false }) } });
+    renderSeason({ gridColumns: 3 });
+
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    await waitForRing('season:1000');
+
+    const tabIds = Array.from(document.querySelectorAll('[data-card-id^="tab:"]')).map((node) =>
+      node.getAttribute('data-card-id'),
+    );
+    // Positiva: a sequência exata. Negativa: «atual» não é a primeira e «passada» não é a última.
+    expect(tabIds).toEqual(['tab:past', 'tab:current', 'tab:next']);
+    expect(tabIds[0]).not.toBe('tab:current');
+    expect(tabIds[tabIds.length - 1]).not.toBe('tab:past');
+
+    press('ArrowUp');
+    expect(focusedId()).toBe('tab:current');
+    press('ArrowLeft');
+    expect(focusedId()).toBe('tab:past');
+    expect(focusedId()).not.toBe('tab:next');
+    pressAll('ArrowRight', 'ArrowRight');
+    expect(focusedId()).toBe('tab:next');
+    // Fim da linha: não dá a volta para a passada.
+    press('ArrowRight');
+    expect(focusedId()).toBe('tab:next');
+    expect(focusedId()).not.toBe('tab:past');
   });
 
   it('steps into the add action from the end of a line and adds with OK', async () => {
@@ -828,13 +866,19 @@ describe('← on the wall opens the bar (T66 §1)', () => {
     press('ArrowLeft');
 
     const bar = document.querySelector('[data-tv-topnav]') as HTMLElement;
-    const library = screen.getByRole('button', { name: 'Biblioteca' });
-    expect(document.activeElement).toBe(library);
+    /*
+     * Run anime-tracker-ui-v6 (defeito 3, F1): entering the bar focuses the item of the **route** —
+     * «Lançamentos» on this screen — not always the first one. The ring on the screen still plays
+     * its part: `↓` hands it back to the line it left from.
+     */
+    const seasonItem = screen.getByRole('button', { name: 'Lançamentos' });
+    expect(document.activeElement).toBe(seasonItem);
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Biblioteca' }));
     expect(bar).not.toBeNull();
     // The wall keeps its stop while the bar has the ring: coming back lands on it.
     expect(focusedId()).toBe('season:1003');
 
-    fireEvent.keyDown(library, { key: 'ArrowDown' });
+    fireEvent.keyDown(seasonItem, { key: 'ArrowDown' });
 
     expect(document.activeElement).toBe(tiles()[3]);
     expect(focusedId()).toBe('season:1003');
@@ -874,25 +918,78 @@ describe('← on the wall opens the bar (T66 §1)', () => {
 
     // ANTES: a parede no primeiro poster; a barra pintada, sem o foco.
     const library = screen.getByRole('button', { name: 'Biblioteca' });
+    const seasonItem = screen.getByRole('button', { name: 'Lançamentos' });
     expect(document.activeElement).toBe(tiles()[0]);
 
     // DURANTE: ↑ sobe para as abas, a primeira parada da tela.
     press('ArrowUp');
     await waitFor(() => expect(focusedId()).toBe('tab:current'));
-    expect(document.activeElement).not.toBe(library);
+    expect(document.activeElement).not.toBe(seasonItem);
 
-    // DEPOIS: ↑ nas abas entrega o anel à barra, que abre no primeiro item.
+    // DEPOIS: ↑ nas abas entrega o anel à barra, que abre no item da rota (run ui-v6, F1).
     press('ArrowUp');
-    await waitFor(() => expect(document.activeElement).toBe(library));
+    await waitFor(() => expect(document.activeElement).toBe(seasonItem));
+    expect(document.activeElement).not.toBe(library);
     expect(focusedId()).toBe('tab:current');
 
     // E ↓ devolve à mesma parada da tela.
-    fireEvent.keyDown(library, { key: 'ArrowDown' });
+    fireEvent.keyDown(seasonItem, { key: 'ArrowDown' });
     await waitFor(() =>
       expect(document.activeElement).toBe(
         document.querySelector<HTMLElement>('[data-card-id="tab:current"]'),
       ),
     );
     expect(focusedId()).toBe('tab:current');
+  });
+});
+
+/**
+ * O verde do accent saiu de /tv/season (run anime-tracker-ui-v6, defeito 5): item, aba e botão de
+ * ação vestem a marca — gradiente de 3 px para foco, `--tv-brand-grad` com a tinta da página para o
+ * estado ativo. A folha é lida como escrita (jsdom não resolve `var()`), e a folha inteira não pode
+ * citar o token antigo.
+ */
+const SEASON_CSS = ['src/tv/tvSeason.css', 'apps/web/src/tv/tvSeason.css']
+  .map((relative) => resolve(process.cwd(), relative))
+  .find((candidate) => existsSync(candidate));
+
+const seasonCss = (): string => (SEASON_CSS === undefined ? '' : readFileSync(SEASON_CSS, 'utf8'));
+
+/** The `{ … }` of one top-level rule, the same reader the series suite uses. */
+const seasonRule = (selector: string): string => {
+  const source = seasonCss();
+  const start = source.indexOf(`${selector} {`);
+  if (start < 0) return '';
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  for (let at = open; at < source.length; at += 1) {
+    if (source[at] === '{') depth += 1;
+    else if (source[at] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, at + 1);
+    }
+  }
+  return '';
+};
+
+describe('o verde do accent saiu da temporada (run anime-tracker-ui-v6, defeito 5)', () => {
+  it('nenhuma regra da folha da temporada cita o accent', () => {
+    const source = seasonCss();
+    expect(source.length).toBeGreaterThan(0);
+    expect(source).not.toMatch(/var\(--accent\b/);
+    expect(source).not.toMatch(/#00c9a7/i);
+  });
+
+  it('a aba ativa e o «Adicionar» vestem o gradiente da marca, com a tinta da página', () => {
+    const tab = seasonRule("[data-tv-season] .tv-season-tab[data-active='true']");
+    expect(tab).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(tab).toMatch(/color:\s*var\(--tv-night\)/);
+    expect(tab).not.toMatch(/var\(--accent\b/);
+
+    const add = seasonRule("[data-tv-season] .tv-season-add[data-focused='true']");
+    expect(add).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(add).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
+    expect(add).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(add).toMatch(/rgb\(255 154 61 \/ 30%\)/);
   });
 });

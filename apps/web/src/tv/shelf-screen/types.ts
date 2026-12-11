@@ -72,6 +72,30 @@ export interface TvHomeCard {
   number?: number | null;
 }
 
+/** One way out of a search that found nothing: a labelled route the ring can reach. */
+export interface TvEmptyAction {
+  /** Stable id of the action, the ring's stop when the empty state is painted. */
+  id: string;
+  label: string;
+  /** The one line under the label: what choosing it does. */
+  description: string;
+  /** The route the action opens. */
+  to: string;
+}
+
+/**
+ * The empty answer of a standing query (run anime-tracker-ui-v6, defect 11).
+ *
+ * Zero results used to be a note under a heading and nothing else — a dead end for a remote. The
+ * state now carries its own two actions as **values**, so the wall renders them without inventing a
+ * route or reaching for the page's router.
+ */
+export interface TvEmptyState {
+  /** The sentence under the heading, after the status note. */
+  text: string;
+  actions: TvEmptyAction[];
+}
+
 /** One stacked group of the home, in the order the page renders. */
 export interface TvHomeSection {
   id: TvSectionId;
@@ -79,6 +103,11 @@ export interface TvHomeSection {
   cards: TvHomeCard[];
   /** A line under the heading, before the cards: the search's status, when it has one. */
   note?: string;
+  /**
+   * The ways out a query with no answer offers, in reading order. Present only on the search
+   * section with a standing query and zero results; the section then paints these instead of tiles.
+   */
+  empty?: TvEmptyState;
   /**
    * The section is waiting for its cards: the mode's one `TvLoading` block is painted under the
    * heading, with this label (operator's correction 10, run anime-tracker-ui-v5). A section paints

@@ -50,14 +50,39 @@ function browseNoteOf(search: SearchState): string | undefined {
   return undefined;
 }
 
+/** The two ways out of a query that found nothing (run anime-tracker-ui-v6, defect 11). */
+export const EMPTY_SEARCH_ACTIONS = [
+  {
+    id: 'empty:season',
+    label: 'Lançamentos',
+    description: 'Ver os animes que estão saindo nesta temporada',
+    to: '/tv/season',
+  },
+  {
+    id: 'empty:library',
+    label: 'Biblioteca',
+    description: 'Voltar para as estantes',
+    to: '/tv',
+  },
+] as const;
+
 /** The results as one section of the same wall, or `null` while no query stands. */
 export function searchSectionOf(search: SearchState): TvHomeSection | null {
   if (search.active) {
+    const empty =
+      search.results.length === 0 && !search.searching && !search.failed
+        ? {
+            // The status line still names the miss; the empty state answers it with the ways out.
+            text: 'Escolha por onde continuar:',
+            actions: EMPTY_SEARCH_ACTIONS.map((action) => ({ ...action })),
+          }
+        : undefined;
     return {
       id: 'search',
       title: `Resultados para “${search.query}”`,
       cards: search.results.map(resultCard),
       note: searchNoteOf(search),
+      empty,
     };
   }
   if (!search.browse) return null;

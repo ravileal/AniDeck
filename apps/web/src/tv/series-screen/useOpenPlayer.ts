@@ -38,12 +38,15 @@ export function useOpenPlayer(options: OpenPlayerOptions): (row: TvEpisodeRow) =
       stopPolling();
       setPending(null);
       tvFocusMemory.remember(tvSeriesFocus(seriesId), row.key);
+      const seriesRoute = Number.isSafeInteger(seriesId) && seriesId > 0 ? seriesId : null;
       navigate('/tv/play', {
         state: tvPlayState({
           playback: answer,
           title: playerLabel(row.season, row.number, series?.titleRomaji ?? null),
-          seriesId: Number.isSafeInteger(seriesId) && seriesId > 0 ? seriesId : null,
+          seriesId: seriesRoute,
           episodeId: row.episodeId,
+          // Born on the series page: Voltar returns to it, never to the home (defeito 10).
+          returnTo: seriesRoute === null ? '/tv' : `/tv/series/${seriesRoute}`,
           // No subtitle preference travels: the player derives the track from the file, and the
           // answer's own `playback.subtitle` is the verdict the screen already shows (T40 §7).
         }),

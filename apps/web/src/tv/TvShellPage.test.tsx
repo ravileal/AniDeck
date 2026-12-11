@@ -824,6 +824,46 @@ describe('the search lives in the bar and answers on the wall', () => {
     await waitFor(() => expect(cards()).toHaveLength(expected));
   };
 
+  /*
+   * Run anime-tracker-ui-v6, defect 11: a query with no answer used to be a note and a wall with no
+   * stop — the caret stayed in the field and the remote had nowhere to go. The empty state is now a
+   * row of two real actions, one key below the field, and OK opens the route of the focused one.
+   */
+  it('↓ leaves a query with no answer for the empty state’s row, and OK opens its route', async () => {
+    stubApi(7, []); // the search answers nothing
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'zzz' } });
+    await waitFor(() => expect(screen.getByText('Nenhum resultado para «zzz».')).toBeTruthy());
+
+    const actions = (): HTMLElement[] =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-tv-empty-action]'));
+
+    // ANTES: the caret is in the field, the wall has no card, the state offers two ways out.
+    expect(document.activeElement).toBe(field());
+    expect(cards()).toHaveLength(0);
+    expect(actions()).toHaveLength(2);
+
+    // DURANTE: ↓ is the way out of the caret, onto the first action.
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(actions()[0]);
+    expect(document.activeElement).not.toBe(field());
+
+    // → walks to «Biblioteca», ← comes back — a row, never a single trap.
+    fireEvent.keyDown(actions()[0] as HTMLElement, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(actions()[1]);
+    fireEvent.keyDown(actions()[1] as HTMLElement, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(actions()[0]);
+
+    // DEPOIS: OK under the focus opens that action's route, not the one it left.
+    fireEvent.keyDown(actions()[0] as HTMLElement, { key: 'Enter' });
+    await waitFor(() =>
+      expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1'),
+    );
+  });
+
   it('opens on `s`, paints the field inside the bar, and gives the query to the wall', async () => {
     stubApi(1, threeAnimes);
     renderShell();
@@ -888,6 +928,40 @@ describe('the search lives in the bar and answers on the wall', () => {
 
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Enter' });
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101?tv=1');
+  });
+
+  /*
+   * Run anime-tracker-ui-v6, defect 9: «Buscar» from any route is a trip to the wall that paints the
+   * answers. Voltar closes the search and gives the route the viewer was browsing back — never
+   * strands them on `/tv`.
+   */
+  it('Voltar closes a search opened from another route and gives that route back', async () => {
+    stubApi(7);
+    render(
+      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+        <TvShellPage>
+          <div data-testid="wall-stub">temporada</div>
+        </TvShellPage>
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    const at = (): string => screen.getByTestId('tv-location').textContent ?? '';
+
+    // ANTES: the viewer is browsing the season.
+    expect(at()).toBe('/tv/season?tv=1');
+
+    // DURANTE: `s` asks for the field; the answers live on the wall, so the route becomes `/tv`.
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() => expect(at()).toBe('/tv?tv=1'));
+    await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
+    expect(document.activeElement).toBe(field());
+
+    // DEPOIS: Voltar on the empty field closes the search and gives the season back.
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    await waitFor(() => expect(at()).toBe('/tv/season?tv=1'));
+    // NEGATIVO: the viewer was not left on the wall.
+    expect(at()).not.toBe('/tv?tv=1');
   });
 
   it('Escape limpa a busca e devolve o caret ao campo; o Escape seguinte volta à parede', async () => {

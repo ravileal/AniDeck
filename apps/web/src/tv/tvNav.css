@@ -263,6 +263,60 @@
   opacity: 1;
 }
 
+/* --- the clear button of the field (operator's v6 defect 9) ----------------- */
+
+/*
+ * «Limpar» is a control of the bar, so it wears the mode's ring: a 3px band of `--tv-brand-grad`
+ * drawn by the XOR mask plus the pink/amber glow — the same ring as the arrow beside it and the
+ * focused card on the wall. The base rule in `tv.css` filled it with the accent token; the TV's
+ * focus is never green, and the fill is the bar's own quiet white now.
+ *
+ * `:focus` is included on purpose: the remote focuses by script and Chromium paints that as
+ * `:focus-visible`, but a pointer/tab focus must not fall back to the browser's outline either.
+ */
+.tv-topnav-field .tv-rail-search-clear {
+  position: relative;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.tv-topnav-field .tv-rail-search-clear::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.tv-topnav-field .tv-rail-search-clear:focus,
+.tv-topnav-field .tv-rail-search-clear:focus-visible {
+  outline: none;
+  color: var(--text);
+  background: rgb(255 255 255 / 8%);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-topnav-field .tv-rail-search-clear:focus::before,
+.tv-topnav-field .tv-rail-search-clear:focus-visible::before {
+  opacity: 1;
+}
+
 /* --- the right column ------------------------------------------------------ */
 
 .tv-topnav-tail {
@@ -274,6 +328,11 @@
 /*
  * `/tv/series/:id` and `/tv/anilist/:id` own the whole viewport. The bar is a row of this column
  * instead of an overlay, so the pages keep their own insets and nothing is painted under the bar.
+ *
+ * No background of its own (operator's v6 defect 2): the shell used to floor the column with an
+ * opaque fill, which made the bar a strip of that colour over the page instead of the page itself.
+ * The route now paints nothing behind the bar — the document's own background is the one floor, and
+ * it reaches the first pixel of the viewport exactly like it does on the shelf.
  */
 .tv-detail {
   display: flex;
@@ -281,7 +340,7 @@
   width: 100%;
   height: 100vh;
   overflow: hidden;
-  background: var(--bg);
+  background: transparent;
 }
 
 .tv-detail-main {

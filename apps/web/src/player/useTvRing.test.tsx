@@ -41,6 +41,8 @@ interface Fixture {
   stage: HTMLDivElement;
   seek: HTMLButtonElement;
   row: HTMLButtonElement[];
+  /** The action pills painted above the bar (skip intro / next episode). */
+  pills: HTMLButtonElement[];
   play: HTMLButtonElement;
   fwd: HTMLButtonElement;
   moves: () => number;
@@ -50,7 +52,7 @@ interface Fixture {
 const hosts: HTMLElement[] = [];
 
 /** A host as the library paints it, with `.pl-stage` counting every wake. */
-const buildHost = (options: { paintedPlay?: boolean } = {}): Fixture => {
+const buildHost = (options: { paintedPlay?: boolean; pills?: boolean } = {}): Fixture => {
   const host = document.createElement('div');
   const stage = document.createElement('div');
   stage.className = 'pl-stage';
@@ -68,7 +70,22 @@ const buildHost = (options: { paintedPlay?: boolean } = {}): Fixture => {
   const seek = paint(document.createElement('button'), { x: 44, y: 919, width: 1832, height: 47 });
   seek.id = 'pl-seek';
 
-  host.append(stage, seek, controls);
+  const pills: HTMLButtonElement[] = [];
+  if (options.pills === true) {
+    for (const [index, id] of ['seek-skip-intro', 'seek-next-episode'].entries()) {
+      const pill = paint(document.createElement('button'), {
+        x: 44 + index * 220,
+        y: 862,
+        width: 200,
+        height: 44,
+      });
+      pill.id = id;
+      pill.className = 'pl-pill';
+      pills.push(pill);
+    }
+  }
+
+  host.append(stage, seek, controls, ...pills);
   document.body.append(host);
   hosts.push(host);
 
@@ -85,7 +102,17 @@ const buildHost = (options: { paintedPlay?: boolean } = {}): Fixture => {
   stage.addEventListener('pointermove', () => {
     count += 1;
   });
-  return { host, stage, seek, row: [back, play, fwd], play, fwd, moves: () => count, paintPlay };
+  return {
+    host,
+    stage,
+    seek,
+    row: [back, play, fwd],
+    pills,
+    play,
+    fwd,
+    moves: () => count,
+    paintPlay,
+  };
 };
 
 const mountRing = (
@@ -97,6 +124,58 @@ afterEach(() => {
   vi.useRealTimers();
   for (const host of hosts.splice(0)) host.remove();
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+});
+
+/**
+ * Defeito 7 (run anime-tracker-ui-v6): o host lê as pílulas pintadas do DOM e entrega `↑` do slider
+ * a elas; `↓` volta ao slider; OK segue para a lib (que clica no botão focado, uma vez).
+ */
+describe('useTvRing — the action pills above the bar', () => {
+  it('moves seek → «Pular abertura» on ↑, back to the seek on ↓, and passes OK to the library', () => {
+    const fixture = buildHost({ pills: true });
+    const { result, unmount } = mountRing(fixture);
+
+    act(() => {
+      fixture.seek.focus();
+    });
+
+    // ANTES: o anel no slider, nenhuma pílula focada.
+    expect(document.activeElement).toBe(fixture.seek);
+    expect(fixture.pills.length).toBe(2);
+
+    // DURANTE: ↑ consome a tecla e entrega o foco à ação preferida.
+    act(() => {
+      expect(result.current('ArrowUp')).toBe('consumed');
+    });
+    expect(document.activeElement).toBe(fixture.pills[0]);
+    expect(document.activeElement).not.toBe(fixture.pills[1]);
+
+    // DEPOIS: ↓ devolve ao slider; OK é da lib.
+    act(() => {
+      expect(result.current('ArrowDown')).toBe('consumed');
+    });
+    expect(document.activeElement).toBe(fixture.seek);
+    act(() => {
+      fixture.pills[0]?.focus();
+    });
+    expect(result.current('Enter')).toBe('pass');
+    expect(document.activeElement).toBe(fixture.pills[0]);
+    unmount();
+  });
+
+  it('without a painted pill, ↑ on the seek still clamps (no OSD hide, no focus lost)', () => {
+    const fixture = buildHost();
+    const { result, unmount } = mountRing(fixture);
+
+    act(() => {
+      fixture.seek.focus();
+    });
+    act(() => {
+      expect(result.current('ArrowUp')).toBe('consumed');
+    });
+    expect(document.activeElement).toBe(fixture.seek);
+    unmount();
+  });
 });
 
 describe('useTvRing — the OSD deadline', () => {

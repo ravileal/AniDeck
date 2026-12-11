@@ -34,6 +34,11 @@ export const TV_RING_IDS = {
   row: '.pl-controls button',
   /** The control the route opens on: the play/pause button. */
   opening: '#pl-play',
+  /** The action pills painted above the bar (`#pl-pills`): skip intro / next episode. */
+  pills: '.pl-pill',
+  /** The two pills, by id: the skip is preferred when both are painted (defeito 7). */
+  skipIntro: '#seek-skip-intro',
+  nextEpisode: '#seek-next-episode',
 } as const;
 
 /**
@@ -45,6 +50,8 @@ export interface TvRingStops {
   seek: HTMLElement | null;
   /** The visible transport buttons, in painting order. */
   row: HTMLElement[];
+  /** The visible action pills above the bar, in painting order (run anime-tracker-ui-v6). */
+  pills: HTMLElement[];
 }
 
 /**
@@ -68,6 +75,7 @@ export function readTvRing(host: ParentNode): TvRingStops {
   return {
     seek: painted(seek) ? seek : null,
     row: [...host.querySelectorAll<HTMLElement>(TV_RING_IDS.row)].filter(painted),
+    pills: [...host.querySelectorAll<HTMLElement>(TV_RING_IDS.pills)].filter(painted),
   };
 }
 
@@ -103,7 +111,27 @@ export function tvRingAction(
 ): TvRingAction {
   if (active === null) return { kind: 'pass' };
   if (active === stops.seek) return seekAction(stops, key);
+  if (stops.pills.includes(active as HTMLElement)) return pillAction(stops, key);
   return rowAction(stops, active, key);
+}
+
+/**
+ * The action the bar hands the ring to on `↑` (run anime-tracker-ui-v6, defeito 7): «Pular abertura»
+ * first, «Próximo episódio» when it is the only one painted. `null` — no pill painted — keeps the
+ * old clamp.
+ */
+function actionPill(pills: readonly HTMLElement[]): HTMLElement | null {
+  return (
+    pills.find((pill) => pill.matches(TV_RING_IDS.skipIntro)) ??
+    pills.find((pill) => pill.matches(TV_RING_IDS.nextEpisode)) ??
+    null
+  );
+}
+
+/** A pill is above the bar: `↓` returns to the slider; `↑` and OK stay the library's. */
+function pillAction(stops: TvRingStops, key: string): TvRingAction {
+  if (key !== 'ArrowDown') return { kind: 'pass' };
+  return stops.seek === null ? { kind: 'stay' } : { kind: 'focus', to: stops.seek };
 }
 
 /** The progress bar hands the ring to the row on `↓`, and clamps on `↑`. */
@@ -112,10 +140,17 @@ function seekAction(stops: TvRingStops, key: string): TvRingAction {
     const to = nearestTransport(stops.seek as HTMLElement, stops.row);
     return to === null ? { kind: 'stay' } : { kind: 'focus', to };
   }
-  // Nothing is painted above the bar. `stay` keeps the key from the library, whose `tvUp` would
-  // hide the OSD and blur the ring; leaving is Voltar (Escape/461 → the library's `onClose`), which
-  // no ring movement can take away.
-  if (key === 'ArrowUp') return { kind: 'stay' };
+  /*
+   * Run anime-tracker-ui-v6, defeito 7: `↑` on the bar hands the ring to the action pill painted
+   * above it («Pular abertura», else «Próximo episódio»). The host used to clamp here, and the clamp
+   * ate the one press that reached the verb. With no pill painted the clamp stays: `stay` keeps the
+   * library's `tvUp` from hiding the OSD, and leaving is Voltar (Escape/461), which no ring movement
+   * can take away.
+   */
+  if (key === 'ArrowUp') {
+    const pill = actionPill(stops.pills);
+    return pill === null ? { kind: 'stay' } : { kind: 'focus', to: pill };
+  }
   // `←`/`→` are the library's seek, not a ring move.
   return { kind: 'pass' };
 }

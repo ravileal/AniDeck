@@ -10,6 +10,8 @@ export interface TopNavRemoteOptions {
   openSearch: () => void;
   /** Hand the ring back to the wall. */
   onBack: () => void;
+  /** OK/Enter: activate the item that carries the ring, read from the focused element. */
+  onActivate: (id: string) => void;
 }
 
 /**
@@ -33,6 +35,7 @@ export function useTopNavRemote({
   focusItem,
   openSearch,
   onBack,
+  onActivate,
 }: TopNavRemoteOptions): (event: ReactKeyboardEvent<HTMLElement>) => void {
   /* `s`: the search from anywhere, the same key the rail answered. */
   useEffect(() => {
@@ -61,6 +64,24 @@ export function useTopNavRemote({
         onBack();
         return;
       }
+      /*
+       * OK is the bar's, and only the bar's (run anime-tracker-ui-v6, defect 3).
+       *
+       * The shelf installs its own `Enter` listener on `window` (the wall behind the bar), so a press
+       * made with the ring in the bar used to reach it and open the card the ring had left — «o item
+       * anterior» the operator saw activated. The item under the ring is read from the focused
+       * element, never from the index of the previous stop, and the press is swallowed before it
+       * bubbles out of the bar. The browser's own click (a pointer) still answers `onClick`.
+       */
+      if (event.key === 'Enter' && !typing) {
+        const item = itemRefs.current.find((button) => button === document.activeElement);
+        const id = item?.getAttribute('data-item-id') ?? null;
+        if (id === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onActivate(id);
+        return;
+      }
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       const index = itemRefs.current.indexOf(document.activeElement as HTMLButtonElement);
       if (index < 0) return;
@@ -68,6 +89,6 @@ export function useTopNavRemote({
       event.stopPropagation();
       focusItem(index + (event.key === 'ArrowRight' ? 1 : -1));
     },
-    [focusItem, itemRefs, onBack],
+    [focusItem, itemRefs, onActivate, onBack],
   );
 }

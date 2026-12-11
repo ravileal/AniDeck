@@ -573,7 +573,7 @@
       "id": "tab:current",
       "kind": "node",
       "label": "Temporada atual",
-      "approach": ["ArrowUp"],
+      "approach": ["ArrowUp", "ArrowRight"],
       "enter": null,
       "expected": "a aba tab:current já estava ativa: a parede não é re-lida",
       "facts": ["mark:tab:current"],
@@ -595,7 +595,7 @@
       "id": "tab:next",
       "kind": "node",
       "label": "Próxima temporada",
-      "approach": ["ArrowUp", "ArrowRight"],
+      "approach": ["ArrowUp", "ArrowRight", "ArrowRight"],
       "enter": null,
       "expected": "a parede re-lê o cour WINTER:2027 e a aba tab:next passa a ativa",
       "facts": [
@@ -621,7 +621,7 @@
       "id": "tab:past",
       "kind": "node",
       "label": "Temporadas passadas",
-      "approach": ["ArrowUp", "ArrowRight", "ArrowRight"],
+      "approach": ["ArrowUp"],
       "enter": null,
       "expected": "a parede re-lê o cour SUMMER:2026 e a aba tab:past passa a ativa",
       "facts": [

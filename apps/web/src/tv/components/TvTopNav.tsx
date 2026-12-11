@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { FocusEvent as ReactFocusEvent, ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTvStage } from '../tvStage';
-import { claimTvSearchRequest, discardTvSearchRequest, requestTvSearch } from '../tvSearchReturn';
+import {
+  claimSearchOrigin,
+  claimTvSearchRequest,
+  discardSearchOrigin,
+  discardTvSearchRequest,
+  rememberSearchOrigin,
+  requestTvSearch,
+} from '../tvSearchReturn';
 import { useTvSearch } from '../tvSearch';
 import { LaunchIcon, LibraryIcon, SearchIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
@@ -75,15 +82,20 @@ function TopNavItem({
  * ## The remote
  *
  * The presses live in `useTopNavRemote`: `←/→` walk the items, `↓` and `Escape` hand the ring back
- * to the wall, `s` opens the search field from anywhere. The way **in** is the wall's: the shelf and
- * the season screen call `stage.enterRail` on `↑`/`←` and this bar answers `railToken` by focusing
- * its first item — the same counters the rail used, so no screen had to learn a second protocol.
+ * to the wall, `s` opens the search field from anywhere, and `Enter` (the remote's OK) activates the
+ * item that carries the ring — read from the focused element and swallowed inside the bar, so the
+ * wall behind it never answers the same press. The way **in** is the wall's: the shelf and the season
+ * screen call `stage.enterRail` on `↑`/`←` and this bar answers `railToken` by focusing the item of
+ * the **current route** (Biblioteca on `/tv`, Lançamentos on `/tv/season`) — the same counters the
+ * rail used, so no screen had to learn a second protocol.
  *
  * ## The focus
  *
  * Focus is a filled block: the item takes the text token as its background and the page token as its
  * ink, with a soft halo and a small scale. «Where I am» is a different signal — an accent marker under
- * the word — so the current screen never reads as the focused item.
+ * the word — and the two never compete: while the ring is in the bar, the marker is painted only on
+ * the item that also carries the block. Moving the ring off an item takes its marker with it, so one
+ * press never leaves two items looking selected (run anime-tracker-ui-v6, operator's defect 3).
  */
 export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const navigate = useNavigate();
@@ -91,6 +103,13 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const stage = useTvStage();
   const { setBrowsing } = useTvSearch();
   const [fieldOpen, setFieldOpen] = useState(false);
+  /**
+   * The bar item that carries the ring, mirrored from the DOM focus (run anime-tracker-ui-v6,
+   * defect 3). «Where the ring is» and «where I am» are two signals; the moment they sit on two
+   * different items the previous stop stays painted as selected. While the bar has the ring, the
+   * marker of the current screen is only painted on the item that also carries the block of light.
+   */
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   /** The wall card the bar took the ring from, so `↓` can hand it back without a query. */
   const lastCard = useRef<HTMLElement | null>(null);
@@ -108,6 +127,33 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   }, [fieldOpen, setBrowsing]);
 
   const current: DestinationId = pathname === '/tv/season' ? 'season' : 'library';
+  /** The item the route of the screen marks; the way in lands here, never on the first item. */
+  const currentIndex = Math.max(
+    0,
+    DESTINATIONS.findIndex((destination) => destination.id === current),
+  );
+
+  /*
+   * The ring, mirrored. React's focus events bubble, so one pair of handlers on the bar follows
+   * every item. Leaving the bar (↓/Escape to the wall, the field taking the caret) clears the id,
+   * which is what gives the screen marker back to the item that owns the route.
+   */
+  const onBarFocus = useCallback((event: ReactFocusEvent<HTMLElement>): void => {
+    const target = event.target as HTMLElement | null;
+    const item = target?.closest<HTMLElement>('[data-item-id]') ?? null;
+    setFocusedId(item?.getAttribute('data-item-id') ?? null);
+  }, []);
+
+  const onBarBlur = useCallback((event: ReactFocusEvent<HTMLElement>): void => {
+    const next = event.relatedTarget as Node | null;
+    if (next !== null && event.currentTarget.contains(next)) return;
+    setFocusedId(null);
+  }, []);
+
+  /* The items unmount behind the field: no id may survive into the next render of the bar. */
+  useEffect(() => {
+    if (fieldOpen) setFocusedId(null);
+  }, [fieldOpen]);
 
   const focusItem = useCallback((index: number): void => {
     const count = itemRefs.current.length;
@@ -135,6 +181,8 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
      */
     if (pathname !== '/tv') {
       requestTvSearch();
+      // Voltar with this search open owes the viewer the route they were browsing (defect 9).
+      rememberSearchOrigin(`${pathname}${search}`);
       navigate({ pathname: '/tv', search });
       return;
     }
@@ -157,6 +205,11 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   useEffect(() => {
     if (pathname !== '/tv') {
       discardTvSearchRequest();
+      /*
+       * The trip ended away from the wall (a result opened a preview, a series card was picked):
+       * an origin nobody will claim must not hijack a later close.
+       */
+      discardSearchOrigin();
       setFieldOpen(false);
       return;
     }
@@ -172,16 +225,25 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
      * anime-tracker-ui-v4). Landing on the bar's first item left the viewer one stop above the
      * screen they were browsing. `returnToItems` stays false so the items' effect does not steal
      * the focus back; the bar's first item is only the fallback when no card is painted.
+     *
+     * A search opened from **another route** was a trip to the wall to find its answers (defect 9,
+     * run anime-tracker-ui-v6): closing it gives the route back instead of leaving the viewer on
+     * `/tv`, one screen away from where they pressed «Buscar».
      */
     returnToItems.current = false;
     setFieldOpen(false);
+    const origin = claimSearchOrigin();
+    if (origin !== null && origin !== `${pathname}${search}`) {
+      navigate(origin);
+      return;
+    }
     const card = document.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
     if (card !== null) {
       card.focus({ preventScroll: true });
       return;
     }
     focusItem(0);
-  }, [focusItem]);
+  }, [focusItem, navigate, pathname, search]);
 
   /**
    * The arrow of the expanded field: the menu comes back and takes the ring (operator's correction
@@ -201,8 +263,8 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     if (stage.railToken === answeredRail.current) return;
     answeredRail.current = stage.railToken;
     if (stage.railToken === 0 || fieldOpen) return;
-    focusItem(0);
-  }, [fieldOpen, focusItem, stage.railToken]);
+    focusItem(currentIndex);
+  }, [currentIndex, fieldOpen, focusItem, stage.railToken]);
 
   /*
    * The items are unmounted while the field is open, so the ring can only be handed back after the
@@ -234,12 +296,20 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     focusItem,
     openSearch,
     onBack: backToWall,
+    onActivate: activate,
   });
 
   const searchIndex = DESTINATIONS.length;
 
   return (
-    <nav className="tv-topnav" aria-label="Seções da TV" data-tv-topnav onKeyDown={onNavKeyDown}>
+    <nav
+      className="tv-topnav"
+      aria-label="Seções da TV"
+      data-tv-topnav
+      onKeyDown={onNavKeyDown}
+      onFocus={onBarFocus}
+      onBlur={onBarBlur}
+    >
       <span className="tv-topnav-brand" aria-hidden="true">
         <img className="tv-topnav-brand-img" src="/brand/anideck-wordmark.webp" alt="" />
       </span>
@@ -261,7 +331,9 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
               id={destination.id}
               label={destination.label}
               icon={destination.icon}
-              current={destination.id === current}
+              current={
+                destination.id === current && (focusedId === null || focusedId === destination.id)
+              }
               buttonRef={(element) => {
                 itemRefs.current[index] = element;
               }}

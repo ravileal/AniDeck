@@ -70,6 +70,10 @@ export function useShelfVerbs(options: ShelfVerbsOptions): ShelfVerbs {
             title: playerLabel(card.season ?? 0, card.number ?? 0, card.title),
             seriesId: card.seriesId,
             episodeId,
+            // The play was born on the home: Voltar returns here, not to the series page
+            // (run anime-tracker-ui-v6, defeito 10). The card is already remembered above, so the
+            // ring lands back on it.
+            returnTo: '/tv',
           }),
         });
         return true;

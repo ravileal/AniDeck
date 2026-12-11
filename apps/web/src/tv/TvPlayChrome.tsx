@@ -20,11 +20,17 @@ export function TvPlayNotice({
   message,
   onLeave,
   onRetry,
+  backLabel = 'Voltar para a série',
 }: {
   message: string | null;
   onLeave: () => void;
   /** Offered only when the failure is the player's: a route with no answer has nothing to retry. */
   onRetry?: () => void;
+  /**
+   * The way out's words, from the play's origin (run anime-tracker-ui-v6, defeito 10): «Voltar para a
+   * série» only when the series is behind it; a play born on the home says «Voltar».
+   */
+  backLabel?: string;
 }): ReactElement | null {
   if (message === null) return null;
   return (
@@ -36,7 +42,7 @@ export function TvPlayNotice({
         </button>
       )}
       <button type="button" className="tv-play-back" onClick={onLeave}>
-        Voltar para a série
+        {backLabel}
       </button>
     </div>
   );

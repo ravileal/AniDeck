@@ -234,7 +234,6 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #08111c ×1 (div)",
       "backgroundColor #ffffff ×15 (span)"
     ]
   },
@@ -426,7 +425,6 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #08111c ×1 (div)",
       "backgroundColor #ffffff ×15 (span)"
     ]
   },
@@ -843,9 +841,9 @@
         "h": 73
       },
       "back": {
-        "x": 588,
+        "x": 657,
         "y": 462,
-        "w": 265,
+        "w": 127,
         "h": 72
       }
     },
@@ -923,8 +921,8 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×2 (button)"
+      "backgroundColor #ffffff ×2 (button)",
+      "color #0b0d12 ×1 (button)"
     ]
   },
   "/tv/series/2@1440x900": {
@@ -1374,9 +1372,9 @@
         "h": 73
       },
       "back": {
-        "x": 508,
+        "x": 577,
         "y": 412,
-        "w": 265,
+        "w": 127,
         "h": 72
       }
     },
@@ -1454,8 +1452,8 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×2 (button)"
+      "backgroundColor #ffffff ×2 (button)",
+      "color #0b0d12 ×1 (button)"
     ]
   },
   "/tv/series/2@1280x800": {
@@ -2082,9 +2080,9 @@
         "h": 73
       },
       "back": {
-        "x": 828,
+        "x": 897,
         "y": 552,
-        "w": 265,
+        "w": 127,
         "h": 72
       }
     },
@@ -2162,8 +2160,8 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×2 (button)"
+      "backgroundColor #ffffff ×2 (button)",
+      "color #0b0d12 ×1 (button)"
     ]
   },
   "/tv/series/2@1920x1080": {
@@ -2305,7 +2303,6 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #08111c ×1 (div)",
       "backgroundColor #ffffff ×15 (span)"
     ]
   },
@@ -2852,9 +2849,9 @@
         "h": 73
       },
       "back": {
-        "x": 1788,
+        "x": 1857,
         "y": 1092,
-        "w": 265,
+        "w": 127,
         "h": 72
       }
     },
@@ -2932,8 +2929,8 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×2 (button)"
+      "backgroundColor #ffffff ×2 (button)",
+      "color #0b0d12 ×1 (button)"
     ]
   },
   "/tv/series/2@3840x2160": {
@@ -3075,7 +3072,6 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #08111c ×1 (div)",
       "backgroundColor #ffffff ×15 (span)"
     ]
   }

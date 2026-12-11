@@ -1,0 +1,217 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { ReactElement } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TvTopNav } from './components/TvTopNav';
+import { TvSearchProvider } from './tvSearch';
+import { TvStageProvider } from './tvStageProvider';
+import { useTvStage } from './tvStage';
+
+/**
+ * The top bar as the operator's remote drives it (run anime-tracker-ui-v6, defects 3 and 9-visual).
+ *
+ * Two facts are pinned here, both measured as **states**, not as pixels:
+ *
+ * - the bar paints **one** item at a time. «Where the ring is» (the filled block) and «where I am»
+ *   (the accent marker under the word) must never sit on two different items: while the ring walks
+ *   the bar, the marker of the previous stop goes away with the focus;
+ * - OK/clique activates the item **under the ring**, never the one the ring left. A press made inside
+ *   the bar is the bar's: it may not leak to the wall behind it (the shelf's own `Enter` listener is
+ *   how the previous stop kept opening its card).
+ *
+ * Each case measures ANTES / DURANTE / DEPOIS with a positive and a negative assertion: what must be
+ * selected and what must not.
+ */
+
+const navCss = (): string => {
+  const path = ['src/tv/tvNav.css', 'apps/web/src/tv/tvNav.css']
+    .map((candidate) => resolve(process.cwd(), candidate))
+    .find((candidate) => existsSync(candidate));
+  return path === undefined ? '' : readFileSync(path, 'utf8');
+};
+
+/** The declarations of a rule whose selector list contains `needle`, comments stripped. */
+const blockOf = (source: string, needle: string): string => {
+  const index = source.indexOf(needle);
+  if (index < 0) return '';
+  const open = source.indexOf('{', index);
+  const close = source.indexOf('}', open);
+  if (open < 0 || close < 0) return '';
+  return source.slice(open + 1, close).replace(/\/\*[\s\S]*?\*\//g, '');
+};
+
+/** The wall the bar hands the ring over from, plus the card it hands it back to. */
+function Wall(): ReactElement {
+  const stage = useTvStage();
+  return (
+    <div>
+      <button type="button" data-testid="wall-handover" onClick={() => stage.enterRail(0)}>
+        parede
+      </button>
+      <div data-tv-card data-card-id="wall:1" data-focused="true" tabIndex={-1} />
+    </div>
+  );
+}
+
+function LocationProbe(): ReactElement {
+  const location = useLocation();
+  return <span data-testid="loc">{location.pathname}</span>;
+}
+
+const renderBar = (route: string, onPick: (id: string) => void = () => undefined): void => {
+  render(
+    <MemoryRouter initialEntries={[route]}>
+      <TvStageProvider>
+        <TvSearchProvider>
+          <TvTopNav onPick={onPick} />
+          <Wall />
+          <LocationProbe />
+        </TvSearchProvider>
+      </TvStageProvider>
+    </MemoryRouter>,
+  );
+};
+
+const item = (id: string): HTMLElement =>
+  document.querySelector(`[data-tv-topnav-item][data-item-id="${id}"]`) as HTMLElement;
+
+/** How many bar items the DOM paints as the current screen; the ring is read from the focus. */
+const paintedCurrent = (): number =>
+  document.querySelectorAll('[data-tv-topnav-item][data-current="true"]').length;
+
+const location = (): string => screen.getByTestId('loc').textContent ?? '';
+
+/** The wall hands the ring over and the bar lands on the destination of the route. */
+const enterBar = (): void => {
+  fireEvent.click(screen.getByTestId('wall-handover'));
+};
+
+afterEach(cleanup);
+
+describe('the bar owns one painted item at a time (defect 3)', () => {
+  it('entering from the wall lands on the destination of the route, not on the first item', () => {
+    renderBar('/tv/season');
+    enterBar();
+
+    // POSITIVO: the ring lands on «Lançamentos», the screen the viewer is already on.
+    expect(document.activeElement).toBe(item('season'));
+    // NEGATIVO: it does not fall back to the first item of the bar.
+    expect(document.activeElement).not.toBe(item('library'));
+  });
+
+  it('entering from the wall on /tv lands on «Biblioteca»', () => {
+    renderBar('/tv');
+    enterBar();
+
+    expect(document.activeElement).toBe(item('library'));
+    expect(document.activeElement).not.toBe(item('season'));
+  });
+
+  it('moves the block of light and drops the marker of the item it left', () => {
+    renderBar('/tv');
+    enterBar();
+
+    // ANTES: one item is both the ring and the screen — one paint, no ambiguity.
+    expect(document.activeElement).toBe(item('library'));
+    expect(item('library').getAttribute('data-current')).toBe('true');
+    expect(paintedCurrent()).toBe(1);
+
+    // DURANTE: the ring moves to «Lançamentos»; the old stop must lose its marker with the focus.
+    fireEvent.keyDown(item('library'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(item('season'));
+    expect(item('library').getAttribute('data-current')).toBe('false');
+    expect(item('season').getAttribute('data-current')).toBe('false');
+    // NEGATIVO: no second item is painted as selected while the ring is elsewhere.
+    expect(paintedCurrent()).toBe(0);
+
+    // DEPOIS: coming back restores the marker on the one item that carries the ring.
+    fireEvent.keyDown(item('season'), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(item('library'));
+    expect(item('library').getAttribute('data-current')).toBe('true');
+    expect(paintedCurrent()).toBe(1);
+
+    // A second cycle: the residual paint of the first one is gone, not hidden by state.
+    fireEvent.keyDown(item('library'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(item('season'));
+    expect(paintedCurrent()).toBe(0);
+    fireEvent.keyDown(item('season'), { key: 'ArrowLeft' });
+    expect(paintedCurrent()).toBe(1);
+  });
+
+  it('gives the marker back when the ring leaves the bar for the wall', () => {
+    renderBar('/tv');
+    enterBar();
+
+    fireEvent.keyDown(item('library'), { key: 'ArrowRight' });
+    expect(paintedCurrent()).toBe(0);
+
+    // DEPOIS: ↓ hands the ring back to the wall; the bar is no longer focused, so the screen marker
+    // returns — otherwise «where I am» would die with the focus.
+    fireEvent.keyDown(item('season'), { key: 'ArrowDown' });
+    expect(document.activeElement).not.toBe(item('season'));
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('wall:1');
+    expect(item('library').getAttribute('data-current')).toBe('true');
+    expect(paintedCurrent()).toBe(1);
+  });
+});
+
+describe('OK activates the item under the ring (defect 3)', () => {
+  it('opens the destination of the focused item and never the one it left', () => {
+    const onPick = vi.fn();
+    renderBar('/tv', onPick);
+    enterBar();
+
+    fireEvent.keyDown(item('library'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(item('season'));
+
+    /*
+     * The wall behind the bar listens for its own `Enter` on `window` (the shelf's key listener):
+     * a press the bar answers must never reach it, or OK on «Lançamentos» opens the card the ring
+     * was on before — the exact defect the operator reported.
+     */
+    const leaked = vi.fn();
+    window.addEventListener('keydown', leaked);
+    fireEvent.keyDown(item('season'), { key: 'Enter' });
+    window.removeEventListener('keydown', leaked);
+
+    expect(leaked).not.toHaveBeenCalled();
+    // POSITIVO: the destination of the item under the ring.
+    expect(location()).toBe('/tv/season');
+    // NEGATIVO: the item the ring left was not activated.
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('activates «Biblioteca» after walking back to it from «Lançamentos»', () => {
+    const onPick = vi.fn();
+    renderBar('/tv/season', onPick);
+    enterBar();
+
+    fireEvent.keyDown(item('season'), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(item('library'));
+
+    fireEvent.keyDown(item('library'), { key: 'Enter' });
+
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith('library');
+  });
+});
+
+describe('the clear button wears the brand ring (defect 9-visual)', () => {
+  it('draws the 3px brand band and the glow from CSS, without the accent fill', () => {
+    const ring = blockOf(navCss(), '.tv-rail-search-clear::before');
+    const focus = blockOf(navCss(), '.tv-rail-search-clear:focus,');
+
+    expect(ring).not.toBe('');
+    expect(ring).toContain('var(--tv-brand-grad)');
+    expect(ring).toContain('mask-composite: exclude');
+    expect(ring).toContain('padding: 3px');
+
+    expect(focus).not.toBe('');
+    expect(focus).toContain('255 77 141');
+    expect(focus).toContain('255 154 61');
+    // The TV mode's focus is the brand ring: the green token never ranks as the focus colour.
+    expect(ring + focus).not.toContain('var(--accent)');
+  });
+});
