@@ -47,6 +47,10 @@
   background-repeat: no-repeat;
   opacity: 0;
   transition: opacity 0.35s ease;
+  /* Blurred backdrop (operator): the scale oversizes the image so the blur never shows
+     a transparent edge at the screen borders. */
+  filter: blur(8px);
+  transform: scale(1.08);
 }
 
 .tv-shelf .tv-focus-backdrop[data-visible='true'] {

@@ -1167,6 +1167,21 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     expect(backdrop.style.backgroundImage).toContain('b2.jpg');
   });
 
+  it('starts the ring on the presented banner entry, not on the remembered stop', async () => {
+    stubApi(threeSections());
+    // A previous visit left the ring deep in the library wall…
+    tvFocusMemory.remember(TV_SHELF_FOCUS, 'library:series:11');
+    renderHome();
+    await settled(['Continue assistindo', 'Lançando recentemente', 'Biblioteca']);
+
+    // …but the initial stop follows the banner on screen (continue:series:4) until the
+    // viewer's next selection, and the backdrop paints that same entry.
+    await waitFor(() => expect(cardId()).toBe('continue:series:4'));
+    const backdrop = screen.getByTestId('tv-focus-backdrop');
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('b4.jpg');
+  });
+
   it('acende a fileira do foco e apaga as irmãs dela — antes, durante e depois', async () => {
     stubApi(plainLibrary(8));
     renderHome();

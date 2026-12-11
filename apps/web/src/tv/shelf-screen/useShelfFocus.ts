@@ -28,6 +28,12 @@ export interface ShelfFocusOptions {
    * not painted.
    */
   ringOwner: TvRingOwner;
+  /**
+   * The stop of the banner entry currently presented («Continue assistindo»). Until the viewer
+   * steers, the initial ring follows the banner on screen — not the remembered stop from the
+   * last visit — and stays there until the next selection (operator).
+   */
+  bannerStop?: string | null;
 }
 
 export interface ShelfFocus {
@@ -39,7 +45,12 @@ export interface ShelfFocus {
   focusCard: (id: string) => void;
 }
 
-export function useShelfFocus({ flat, searchOpen, ringOwner }: ShelfFocusOptions): ShelfFocus {
+export function useShelfFocus({
+  flat,
+  searchOpen,
+  ringOwner,
+  bannerStop,
+}: ShelfFocusOptions): ShelfFocus {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const steered = useRef(false);
   const shelfStop = useRef<string | null>(null);
@@ -55,10 +66,14 @@ export function useShelfFocus({ flat, searchOpen, ringOwner }: ShelfFocusOptions
    * the viewer steers, the ring follows this stop; after the first press the screen belongs to the
    * viewer and a progress read must never pull the ring back.
    */
-  const defaultStop = useMemo<string | null>(
-    () => defaultStopOf(flat, tvFocusMemory.recall(TV_SHELF_FOCUS)),
-    [flat],
-  );
+  const defaultStop = useMemo<string | null>(() => {
+    // The presented banner entry wins the initial stop while the viewer has not steered: the
+    // ring starts where the screen already is, whatever the last visit remembered.
+    if (bannerStop !== null && bannerStop !== undefined && stopOf(flat, bannerStop) !== null) {
+      return bannerStop;
+    }
+    return defaultStopOf(flat, tvFocusMemory.recall(TV_SHELF_FOCUS));
+  }, [flat, bannerStop]);
 
   useEffect(() => {
     /*

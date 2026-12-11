@@ -206,12 +206,17 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   // ---- the ring -----------------------------------------------------------
 
   const flat = useMemo(() => flatStops(view), [view]);
+  // The banner entry on screen (the band section keeps only the visible card): the initial
+  // ring follows it until the viewer's next selection (operator).
+  const bannerStop =
+    band.ringSections.find((section) => section.kind === 'band')?.cards[0]?.id ?? null;
   const { focusedId, steered, focusCard } = useShelfFocus({
     flat,
     // The field owns the wall (answers or the cour) from the moment it opens, not only once a term
     // stands: nothing on the wall may paint as selected while the caret is in the bar (v7 defects 4/7).
     searchOpen: tvSearch.active || tvSearch.browse,
     ringOwner: stage.ringOwner,
+    bannerStop,
   });
   const { registerGrid, columnsForSection } = useShelfGrids(view, gridColumns);
   const { cardElements, registerCard } = useShelfCards();
