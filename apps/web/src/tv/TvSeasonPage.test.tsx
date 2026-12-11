@@ -803,6 +803,43 @@ describe('<TvSeasonPage /> — the remote', () => {
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/1001?tv=1');
   });
 
+  it('paints the focused poster art as the page background and follows the ring', async () => {
+    stubApi({
+      pages: {
+        'FALL:2026': () => ({
+          entries: [
+            anime({
+              anilistId: 1001,
+              titleRomaji: 'Anime 0',
+              bannerImage: 'https://img.invalid/season-b1.jpg',
+              coverImage: 'https://img.invalid/season-c1.jpg',
+            }),
+            anime({
+              anilistId: 1002,
+              titleRomaji: 'Anime 1',
+              bannerImage: 'https://img.invalid/season-b2.jpg',
+              coverImage: 'https://img.invalid/season-c2.jpg',
+            }),
+          ],
+          hasNext: false,
+        }),
+      },
+    });
+    renderSeason({ gridColumns: 2 });
+
+    await waitFor(() => expect(focusedId()).toBe('season:1001'));
+    const backdrop = screen.getByTestId('tv-season-focus-backdrop');
+    // DURANTE: o fundo é a arte do poster focado.
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('season-b1.jpg');
+
+    // DEPOIS: o anel anda e o fundo acompanha o novo poster.
+    press('ArrowRight');
+    await waitFor(() => expect(focusedId()).toBe('season:1002'));
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('season-b2.jpg');
+  });
+
   it('with the bar owning the ring, the wall and the tabs paint no control at all', async () => {
     stubApi({ pages: { 'FALL:2026': () => ({ entries: cour(3), hasNext: false }) } });
     renderSeasonWithBar({ gridColumns: 3 });

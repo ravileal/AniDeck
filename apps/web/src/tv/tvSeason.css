@@ -20,6 +20,39 @@
   padding-top: 32px;
 }
 
+/* Focus backdrop: the focused poster's art fills the screen behind the wall, blurred and
+   dimmed by a scrim (the shelf treatment); only while the wall owns the ring. */
+[data-tv-season] .tv-focus-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  filter: blur(8px);
+  transform: scale(1.08);
+}
+
+[data-tv-season] .tv-focus-backdrop[data-visible='true'] {
+  opacity: 1;
+}
+
+[data-tv-season] .tv-focus-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(8 17 28 / 45%), rgb(8 17 28 / 82%));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-tv-season] .tv-focus-backdrop {
+    transition: none;
+  }
+}
+
 [data-tv-season] .tv-season-head {
   align-items: center;
   gap: 32px;

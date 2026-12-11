@@ -68,8 +68,10 @@
    * S2, pedido 1: the art is the *subject* of this screen, not a texture behind it. It used to be
    * `blur(18px) brightness(.45)`, which erased the banner entirely; 10px and .62 keep the image
    * readable while the scrim (below) still buys the left column its contrast.
+   * Operator round: entering an anime page must visibly change the background to that anime —
+   * 8px and .85 (the shelf backdrop's own treatment) while the scrim below keeps its stops.
    */
-  filter: blur(10px) brightness(0.62);
+  filter: blur(8px) brightness(0.85);
 }
 
 /*

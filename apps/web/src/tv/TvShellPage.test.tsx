@@ -653,7 +653,7 @@ describe('the first frame of /tv (T51 §4)', () => {
 // --- the bar ---------------------------------------------------------------
 
 describe('the top bar replaces the rail', () => {
-  it('paints the mark, the three destinations and nothing of the rail', async () => {
+  it('paints the responsive brand, the three destinations and nothing of the rail', async () => {
     stubApi();
     renderShell();
 
@@ -667,8 +667,16 @@ describe('the top bar replaces the rail', () => {
       (element) => element.textContent,
     );
     expect(labels).toEqual(['Biblioteca', 'Lançamentos', 'Buscar']);
-    expect(bar().querySelector('.tv-topnav-brand-img')?.getAttribute('src')).toContain(
+    // Responsive brand: both assets paint; CSS swaps wordmark ↔ D mark at the phone width.
+    expect(bar().querySelector('.tv-topnav-brand-wordmark')?.getAttribute('src')).toContain(
+      'anideck-wordmark.webp',
+    );
+    expect(bar().querySelector('.tv-topnav-brand-mark')?.getAttribute('src')).toContain(
       'anideck-mark.webp',
+    );
+    expect(declarations(navCss(), '.tv-topnav-brand-mark').display).toBe('none');
+    expect(navCss()).toMatch(
+      /@media \(max-width: 640px\)[\s\S]*?\.tv-topnav-brand-wordmark\s*\{[^}]*display:\s*none/,
     );
 
     // The bar is the shell's first row; the wall is below it, not beside it.

@@ -3334,12 +3334,12 @@ describe('<TvSeriesPage /> — a arte cobre a barra (run anime-tracker-ui-v7, de
 // ---------------------------------------------------------------------------
 
 describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
-  it('clareia a arte do fundo em relação ao F5 (blur 10, brightness .62)', () => {
+  it('clareia a arte do fundo em relação ao F5 (blur 8, brightness .85)', () => {
     const rule = cssRule('.tv-series-backdrop-image');
     // The declaration, not the prose: the comment above it quotes the old filter.
     const filter = /filter:\s*([^;]+);/.exec(rule)?.[1]?.trim() ?? '';
-    expect(filter).toMatch(/blur\(10px\)/);
-    expect(filter).toMatch(/brightness\(0?\.62\)/);
+    expect(filter).toMatch(/blur\(8px\)/);
+    expect(filter).toMatch(/brightness\(0?\.85\)/);
     // The old, screen-erasing filter is gone from what the browser is told to paint.
     expect(filter).not.toMatch(/blur\(18px\)/);
     expect(filter).not.toMatch(/brightness\(0?\.45\)/);

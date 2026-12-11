@@ -51,8 +51,23 @@ export function SeasonView(props: SeasonViewProps): ReactElement {
    */
   const painted = useTvStage().ringOwner === 'grid';
 
+  // The focused poster's art becomes the page background (the season twin of the shelf focus
+  // backdrop): only while the wall owns the ring — the top bar holding it clears the art.
+  const focusedAnime =
+    painted && ring.focused !== null && ring.focused.row === gridRow
+      ? (visible[ring.focused.index] ?? null)
+      : null;
+  const backdropArt = focusedAnime?.bannerImage ?? focusedAnime?.coverImage ?? null;
+
   return (
     <section className="tv-home tv-season" aria-label="Lançamentos" data-tv-season ref={sectionRef}>
+      <div
+        className="tv-focus-backdrop"
+        data-testid="tv-season-focus-backdrop"
+        data-visible={backdropArt !== null}
+        aria-hidden="true"
+        style={{ backgroundImage: backdropArt !== null ? `url("${backdropArt}")` : undefined }}
+      />
       <SeasonHeader
         tab={props.tab}
         pasts={props.pasts}

@@ -361,7 +361,18 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
       onBlur={onBarBlur}
     >
       <span className="tv-topnav-brand" aria-hidden="true">
-        <img className="tv-topnav-brand-img" src="/brand/anideck-mark.webp" alt="" />
+        {/* Responsive brand (operator): the full wordmark paints above phone widths; near
+            mobile only the D mark fits beside the centred destinations. */}
+        <img
+          className="tv-topnav-brand-img tv-topnav-brand-wordmark"
+          src="/brand/anideck-wordmark.webp"
+          alt=""
+        />
+        <img
+          className="tv-topnav-brand-img tv-topnav-brand-mark"
+          src="/brand/anideck-mark.webp"
+          alt=""
+        />
       </span>
 
       {fieldOpen ? (

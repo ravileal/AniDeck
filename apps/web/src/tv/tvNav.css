@@ -49,6 +49,12 @@
   height: 40px;
 }
 
+/* Above phone widths the full wordmark paints; the D mark only takes over under the
+   phone breakpoint below, where the centred group would overflow into the brand column. */
+.tv-topnav-brand-mark {
+  display: none;
+}
+
 /* --- the group ------------------------------------------------------------- */
 
 .tv-topnav-items {
@@ -380,6 +386,14 @@
 
   .tv-topnav-brand-img {
     height: 32px;
+  }
+
+  .tv-topnav-brand-wordmark {
+    display: none;
+  }
+
+  .tv-topnav-brand-mark {
+    display: block;
   }
 
   .tv-topnav-items {
