@@ -369,3 +369,36 @@
     font-size: 19px;
   }
 }
+
+/* A phone is not a narrow television: icon-only destinations, or the centred group
+   overflows into the brand column and the wordmark paints over the first item. */
+@media (max-width: 640px) {
+  .tv-topnav {
+    padding: 0 16px;
+    gap: 8px;
+  }
+
+  .tv-topnav-brand-img {
+    height: 32px;
+  }
+
+  .tv-topnav-items {
+    gap: 4px;
+  }
+
+  .tv-topnav-item {
+    height: 44px;
+    padding: 0 10px;
+    gap: 0;
+  }
+
+  .tv-topnav-label {
+    display: none;
+  }
+
+  .tv-topnav-icon,
+  .tv-topnav-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+}

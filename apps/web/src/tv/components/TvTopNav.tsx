@@ -44,7 +44,6 @@ interface TopNavItemProps {
   buttonRef: (element: HTMLButtonElement | null) => void;
   onActivate: (id: string) => void;
 }
-
 /** One bar item: a glyph, a word, and the hooks the focus and the current screen key on. */
 function TopNavItem({
   id,
@@ -58,6 +57,7 @@ function TopNavItem({
     <button
       type="button"
       className="tv-topnav-item"
+      aria-label={label}
       data-tv-topnav-item
       data-item-id={id}
       data-current={current === undefined ? undefined : current ? 'true' : 'false'}
@@ -361,7 +361,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
       onBlur={onBarBlur}
     >
       <span className="tv-topnav-brand" aria-hidden="true">
-        <img className="tv-topnav-brand-img" src="/brand/anideck-wordmark.webp" alt="" />
+        <img className="tv-topnav-brand-img" src="/brand/anideck-mark.webp" alt="" />
       </span>
 
       {fieldOpen ? (
