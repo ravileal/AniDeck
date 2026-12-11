@@ -107,6 +107,16 @@
   display: none;
 }
 
+/*
+ * «Lançando recentemente» sits closer to its heading than the row's 60px ring room: the frame —
+ * not the row — takes the negative margin, so the focused card keeps its full glow room inside
+ * the row's padding while the heading-to-card gap matches the library wall's (measured 68px →
+ * ~22px at 390px and 1920px).
+ */
+.tv-shelf .tv-home-episodes .tv-row-frame {
+  margin-top: -46px;
+}
+
 .tv-shelf .tv-poster-row .tv-tile-slot {
   flex: 0 0 auto;
   width: var(--tv-shelf-poster-w);
@@ -194,6 +204,30 @@
 .tv-row-frame {
   position: relative;
   min-width: 0;
+}
+
+/*
+ * The watch-and-wait overlay: an episode press that queued the download paints the wait (or the
+ * failure sentence) here until the player opens. Fixed to the shelf scroller's box, below the
+ * bar — the bar stays reachable while the episode prepares.
+ */
+.tv-shelf .tv-shelf-play-pending {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(8 17 28 / 72%);
+}
+
+.tv-shelf .tv-shelf-play-pending-message {
+  margin: 0;
+  padding: 0 var(--tv-shelf-margin);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1.4;
+  text-align: center;
 }
 
 .tv-row-arrow,

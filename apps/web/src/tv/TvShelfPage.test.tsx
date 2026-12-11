@@ -30,7 +30,7 @@ import {
   watchedPercent,
 } from './TvShelfPage';
 import type { RecentHit } from './TvShelfPage';
-import type { TvEpisode, TvSeriesSummary } from './tvSeriesApi';
+import type { TvEpisode, TvSeriesSummary, TvWatchAnswer } from './tvSeriesApi';
 import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
 
 /**
@@ -160,16 +160,69 @@ interface ApiStub {
   search?: readonly AnimeMetadataDTO[];
   add?: () => Response | Promise<Response>;
   config?: ConfigResponseDTO;
-  /** `GET /api/v1/episodes/:id/playback`, keyed by episode id; absent means the route is unexpected. */
-  playback?: Readonly<Record<number, PlaybackDTO | number | null>>;
+  /**
+   * `GET /api/v1/episodes/:id/playback`, keyed by episode id; absent means the route is unexpected.
+   * An array answers in sequence (the last entry repeats): the watch-and-wait reads playback again
+   * and again until the episode mounts.
+   */
+  playback?: Readonly<Record<number, PlaybackDTO | readonly PlaybackDTO[] | number | null>>;
+  /** `POST /api/v1/series/:id/episodes/:season/:number/watch`; a number answers that HTTP status. */
+  watch?: (call: { seriesId: number; season: number; number: number }) => TvWatchAnswer | number;
 }
 
 /**
  * One `fetch` for the whole page: every URL the home is allowed to call is listed here, and an
  * unlisted one fails loudly — a request the screen makes by accident must not be silent.
  */
+/** One playback id's stubbed answer; an absent id is the unexpected route, as the mock says it. */
+const playbackFromStub = (input: {
+  stub: ApiStub;
+  id: number;
+  readsSeen: Map<number, number>;
+  url: string;
+  method: string;
+}): Promise<Response> => {
+  const { stub, id, readsSeen, url, method } = input;
+  const answer = stub.playback?.[id];
+  if (answer === undefined)
+    return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
+  // `null` is a read that never answers: the double-press test keeps the first one in flight.
+  if (answer === null) return new Promise<Response>(() => {});
+  if (typeof answer === 'number') {
+    return Promise.resolve(jsonResponse({ error: 'player_disabled' }, answer));
+  }
+  if (Array.isArray(answer)) {
+    const reads = readsSeen.get(id) ?? 0;
+    readsSeen.set(id, reads + 1);
+    return Promise.resolve(jsonResponse(answer[Math.min(reads, answer.length - 1)]));
+  }
+  return Promise.resolve(jsonResponse(answer));
+};
+
+/** One watch call's stubbed answer; a number answers that HTTP status with the api's error shape. */
+const watchFromStub = (input: {
+  stub: ApiStub;
+  seriesId: number;
+  season: number;
+  number: number;
+  url: string;
+  method: string;
+}): Promise<Response> => {
+  const { stub, seriesId, season, number, url, method } = input;
+  const answer = stub.watch?.({ seriesId, season, number });
+  if (answer === undefined)
+    return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
+  if (typeof answer === 'number') {
+    return Promise.resolve(
+      jsonResponse({ error: 'no_release', message: 'sem lançamento aprovado' }, answer),
+    );
+  }
+  return Promise.resolve(jsonResponse(answer));
+};
+
 const stubApi = (stub: ApiStub): { calls: RequestRecord[] } => {
   const calls: RequestRecord[] = [];
+  const playbackReadsSeen = new Map<number, number>();
   const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -194,15 +247,24 @@ const stubApi = (stub: ApiStub): { calls: RequestRecord[] } => {
     }
     const playbackRoute = /^\/api\/v1\/episodes\/(\d+)\/playback$/.exec(url);
     if (playbackRoute !== null) {
-      const answer = stub.playback?.[Number(playbackRoute[1])];
-      if (answer === undefined)
-        return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
-      // `null` is a read that never answers: the double-press test keeps the first one in flight.
-      if (answer === null) return new Promise<Response>(() => {});
-      if (typeof answer === 'number') {
-        return Promise.resolve(jsonResponse({ error: 'player_disabled' }, answer));
-      }
-      return Promise.resolve(jsonResponse(answer));
+      return playbackFromStub({
+        stub,
+        id: Number(playbackRoute[1]),
+        readsSeen: playbackReadsSeen,
+        url,
+        method,
+      });
+    }
+    const watchRoute = /^\/api\/v1\/series\/(\d+)\/episodes\/(\d+)\/(\d+)\/watch$/.exec(url);
+    if (watchRoute !== null && method === 'POST') {
+      return watchFromStub({
+        stub,
+        seriesId: Number(watchRoute[1]),
+        season: Number(watchRoute[2]),
+        number: Number(watchRoute[3]),
+        url,
+        method,
+      });
     }
     return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
   });
@@ -867,17 +929,15 @@ describe('<TvShelfPage /> — the vertical home', () => {
     expect(cardId()).toBe('continue:series:4');
   });
 
-  it('opens the series with OK and remembers the card for the way back', async () => {
-    stubApi(seed());
+  it('opens the player with OK on the band episode and remembers the card for the way back', async () => {
+    stubApi({ ...seed(), playback: { 41: playback({ hash: 'deadbeef', file_index: 0 }) } });
     renderHome();
     await settled(['Continue assistindo', 'Lançando recentemente', 'Biblioteca']);
     await waitFor(() => expect(focusedCard()).not.toBeNull());
 
     key('Enter');
 
-    await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/series/4?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'));
     expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('continue:series:4');
   });
 
@@ -1097,6 +1157,10 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     const blockPadding = /padding: (\d+)px var\(--tv-shelf-margin\)/.exec(row);
     expect(blockPadding).not.toBeNull();
     expect(Number(blockPadding?.[1])).toBeGreaterThanOrEqual(44);
+    // «Lançando recentemente» pulls its frame up by the ring room the wall does not need, so
+    // heading→card reads like the library wall's (~22px measured, was 68px) while the focused
+    // card keeps the full glow room inside the row's own padding above.
+    expect(ruleIn(shelf, '.tv-shelf .tv-home-episodes .tv-row-frame')).toMatch(/margin-top: -46px/);
 
     // The band: art covering the banner, the scrim over it, the HUD on top.
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-card')).toMatch(
@@ -1443,24 +1507,82 @@ describe('<TvShelfPage /> — OK num episódio', () => {
     expect(screen.getByTestId('play-return').textContent).toBe('/tv');
   });
 
-  it('cai para a série quando o episódio não é tocável — sem modal e sem erro na tela', async () => {
-    stubApi({ ...twoRecent(), playback: { 40: playable({ mode: 'none', hash: null }) } });
+  it('enfileira pelo watch e toca na hora quando o episódio ainda não está tocável', async () => {
+    const { calls } = stubApi({
+      ...twoRecent(),
+      playback: { 40: playable({ mode: 'none', hash: null }) },
+      watch: () => ({
+        status: 202,
+        queueItemId: 'q1',
+        state: 'downloading',
+        playback: playable(),
+        timedOut: false,
+      }),
+    });
     renderHome();
     await settled(['Lançando recentemente', 'Biblioteca']);
     await waitFor(() => expect(cardId()).toBe('recent:series:4'));
 
     key('Enter');
 
-    await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/series/4?tv=1'),
-    );
-    // Negative: the player route was never reached.
-    expect(screen.queryByTestId('play-state')?.textContent).toBe('');
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'));
+    // The press queued the episode through the same watch the series screen uses...
+    expect(
+      calls.filter(
+        (call) => call.url === '/api/v1/series/4/episodes/1/2/watch' && call.method === 'POST',
+      ),
+    ).toHaveLength(1);
+    // ...and opened the player on the watch's own answer, never the series page.
+    expect(screen.getByTestId('play-state').textContent).toBe('4:40:deadbeef');
+    expect(screen.getByTestId('location').textContent).not.toMatch(/^\/tv\/series/);
     expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('recent:series:4');
   });
 
-  it('cai para a série quando a leitura responde 503 player_disabled', async () => {
-    stubApi({ ...twoRecent(), playback: { 40: 503 } });
+  it('mostra «Preparando o player…» e toca quando o episódio monta durante a espera', async () => {
+    stubApi({
+      ...twoRecent(),
+      playback: {
+        40: [
+          playable({ mode: 'none', hash: null }),
+          playable({ mode: 'none', hash: null }),
+          playable(),
+        ],
+      },
+      watch: () => ({
+        status: 202,
+        queueItemId: 'q1',
+        state: 'preparing',
+        playback: null,
+        timedOut: false,
+      }),
+    });
+    renderHome();
+    await settled(['Lançando recentemente', 'Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('recent:series:4'));
+
+    key('Enter');
+
+    // DURANTE: the wait overlay is on screen and nothing has navigated — neither play nor series.
+    await waitFor(() =>
+      expect(screen.getByTestId('tv-shelf-play-pending').textContent).toContain(
+        'Preparando o player…',
+      ),
+    );
+    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
+
+    // DEPOIS: playback mounted during the wait and the player opened on it.
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'), {
+      timeout: 20_000,
+    });
+    expect(screen.getByTestId('play-state').textContent).toBe('4:40:deadbeef');
+  });
+
+  it('mostra o erro do watch sem abrir a série nem o player', async () => {
+    stubApi({
+      ...twoRecent(),
+      playback: { 40: playable({ mode: 'none', hash: null }) },
+      watch: () => 409,
+    });
     renderHome();
     await settled(['Lançando recentemente', 'Biblioteca']);
     await waitFor(() => expect(cardId()).toBe('recent:series:4'));
@@ -1468,8 +1590,10 @@ describe('<TvShelfPage /> — OK num episódio', () => {
     key('Enter');
 
     await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/series/4?tv=1'),
+      expect(screen.getByTestId('tv-shelf-play-pending').textContent?.trim()).not.toBe(''),
     );
+    expect(screen.getByTestId('tv-shelf-play-pending').getAttribute('role')).toBe('alert');
+    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
     expect(screen.queryByTestId('play-state')?.textContent).toBe('');
   });
 

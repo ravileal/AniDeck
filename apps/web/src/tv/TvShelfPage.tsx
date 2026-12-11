@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import './shelf-screen/shelf.css';
 import { fetchSeries } from '../api/series';
 import { useApi } from '../state/useApi';
+import { ShelfPlayPending } from './shelf-screen/ShelfPlayPending';
 import { ShelfStatus } from './shelf-screen/ShelfStatus';
 import { ShelfWall } from './shelf-screen/ShelfWall';
 import { asTvSeries } from './shelf-screen/wire';
@@ -239,7 +240,13 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   // ---- the verbs ----------------------------------------------------------
 
-  const { activateAt, back } = useShelfVerbs({ view, tvSearch, search, navigate, steered });
+  const { activateAt, back, pendingPlay } = useShelfVerbs({
+    view,
+    tvSearch,
+    search,
+    navigate,
+    steered,
+  });
 
   const { handOver } = useRailReturn({
     stage,
@@ -320,6 +327,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
           columnsFor={columnsForSection}
           band={{ entries: band.entries, index: band.index, onCycle: cycleBand }}
         />
+        <ShelfPlayPending pending={pendingPlay} />
       </section>
     </>
   );
