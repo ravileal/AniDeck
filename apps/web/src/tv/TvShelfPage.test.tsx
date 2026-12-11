@@ -1135,6 +1135,38 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     expect(ruleIn(shelfCss(), '.tv-shelf')).toMatch(/gap: 18px/);
   });
 
+  it('paints the focused card art as the page background and follows the ring', async () => {
+    stubApi({
+      series: [
+        series({
+          id: 1,
+          titleRomaji: 'Anime 01',
+          coverImage: 'https://img.invalid/c1.jpg',
+          bannerImage: 'https://img.invalid/b1.jpg',
+        }),
+        series({
+          id: 2,
+          titleRomaji: 'Anime 02',
+          coverImage: 'https://img.invalid/c2.jpg',
+          bannerImage: 'https://img.invalid/b2.jpg',
+        }),
+      ],
+    });
+    renderHome();
+    await settled(['Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+
+    const backdrop = screen.getByTestId('tv-focus-backdrop');
+    // DURANTE: o fundo é a arte larga do card focado.
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('b1.jpg');
+
+    // DEPOIS: o anel anda e o fundo acompanha o novo card.
+    press('ArrowRight', 'library:series:2');
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('b2.jpg');
+  });
+
   it('acende a fileira do foco e apaga as irmãs dela — antes, durante e depois', async () => {
     stubApi(plainLibrary(8));
     renderHome();

@@ -275,8 +275,23 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
    */
   const paintedId = stage.ringOwner === 'grid' ? focusedId : null;
 
+  // The focused card's art becomes the page background (the TV twin of the desktop library
+  // hover backdrop): the wide/banner art when there is one, the poster otherwise.
+  const paintedCard =
+    paintedId === null
+      ? null
+      : (view.flatMap((section) => section.cards).find((card) => card.id === paintedId) ?? null);
+  const backdropArt = paintedCard?.wide ?? paintedCard?.cover ?? null;
+
   return (
     <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
+      <div
+        className="tv-focus-backdrop"
+        data-testid="tv-focus-backdrop"
+        data-visible={backdropArt !== null}
+        aria-hidden="true"
+        style={{ backgroundImage: backdropArt !== null ? `url("${backdropArt}")` : undefined }}
+      />
       {/* The library's status lines belong to the library: a query — or the cour the field opens on
           — owns the wall (T66 §2; operator's v5 correction 8). */}
       <ShelfStatus

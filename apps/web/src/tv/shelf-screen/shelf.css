@@ -35,6 +35,37 @@
   gap: 8px;
 }
 
+/* Focus backdrop: the focused card's art fills the screen behind the wall, dimmed by a scrim
+   so titles stay readable. Fixed behind the shelf content (z -1 over the shell floor). */
+.tv-shelf .tv-focus-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.tv-shelf .tv-focus-backdrop[data-visible='true'] {
+  opacity: 1;
+}
+
+.tv-shelf .tv-focus-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(8 17 28 / 45%), rgb(8 17 28 / 82%));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-shelf .tv-focus-backdrop {
+    transition: none;
+  }
+}
+
 .tv-shelf .tv-home-heading {
   padding: 0 var(--tv-shelf-margin);
 }

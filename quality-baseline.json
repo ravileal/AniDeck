@@ -6713,13 +6713,13 @@
       "statements": 35
     },
     "apps/web/src/tv/TvShelfPage.tsx": {
-      "lines": 299,
-      "functionLines": 135,
-      "complexity": 7,
-      "cognitive": 3,
+      "lines": 314,
+      "functionLines": 150,
+      "complexity": 14,
+      "cognitive": 5,
       "depth": 2,
       "params": 1,
-      "statements": 29
+      "statements": 31
     },
     "apps/web/src/tv/TvShellPage.test.tsx": {
       "complexity": 5,
@@ -9631,10 +9631,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.261,
+    "percentage": 0.26,
     "clones": 18,
-    "lines": 88940,
-    "tokens": 491527,
+    "lines": 89085,
+    "tokens": 492784,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -9676,14 +9676,14 @@
         "tokens": 81,
         "lines": 14,
         "instances": 2,
-        "where": "apps/web/src/tv/shelf-screen/shelf.css:258-271 <-> apps/web/src/tv/tv.css:265-279"
+        "where": "apps/web/src/tv/shelf-screen/shelf.css:289-302 <-> apps/web/src/tv/tv.css:265-279"
       },
       {
         "key": "7b59eefc1f6aefde",
         "tokens": 75,
         "lines": 12,
         "instances": 6,
-        "where": "apps/web/src/tv/shelf-screen/shelf.css:260-269 <-> apps/web/src/tv/tvSeason.css:121-130"
+        "where": "apps/web/src/tv/shelf-screen/shelf.css:291-300 <-> apps/web/src/tv/tvSeason.css:121-130"
       },
       {
         "key": "852e403aa10806d9",
