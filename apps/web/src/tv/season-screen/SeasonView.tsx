@@ -60,68 +60,78 @@ export function SeasonView(props: SeasonViewProps): ReactElement {
   const backdropArt = focusedAnime?.bannerImage ?? focusedAnime?.coverImage ?? null;
 
   return (
-    <section className="tv-home tv-season" aria-label="Lançamentos" data-tv-season ref={sectionRef}>
+    <>
+      {/* Sibling of the scroller, not a child — same rule as the shelf: `.tv-home`'s edge-fade
+          mask would clip a fixed child to the scroller's box and leave the top bar over plain
+          document background. */}
       <div
-        className="tv-focus-backdrop"
+        className="tv-focus-backdrop tv-season-backdrop"
         data-testid="tv-season-focus-backdrop"
         data-visible={backdropArt !== null}
         aria-hidden="true"
         style={{ backgroundImage: backdropArt !== null ? `url("${backdropArt}")` : undefined }}
       />
-      <SeasonHeader
-        tab={props.tab}
-        pasts={props.pasts}
-        selected={props.selected}
-        ring={ring}
-        painted={painted}
-        onFocus={props.onFocus}
-        onSelectTab={props.onSelectTab}
-        onSelectWindow={props.onSelectWindow}
-      />
-
-      {active.error !== null && hasEntries ? (
-        <p className="tv-home-status" role="alert">
-          Não foi possível carregar mais lançamentos: {active.error}
-        </p>
-      ) : null}
-
-      {hasEntries ? null : props.loading ? (
-        <TvLoading label="Carregando a temporada…" />
-      ) : (
-        <p className="tv-home-status" role="status">
-          {props.emptyLabel}
-        </p>
-      )}
-
-      {hasEntries ? (
-        <SeasonGrid
-          visible={visible}
+      <section
+        className="tv-home tv-season"
+        aria-label="Lançamentos"
+        data-tv-season
+        ref={sectionRef}
+      >
+        <SeasonHeader
+          tab={props.tab}
+          pasts={props.pasts}
+          selected={props.selected}
           ring={ring}
-          gridRow={gridRow}
-          gridRef={gridRef}
           painted={painted}
-          isOwned={props.isOwned}
           onFocus={props.onFocus}
-          onOpen={props.onOpen}
+          onSelectTab={props.onSelectTab}
+          onSelectWindow={props.onSelectWindow}
         />
-      ) : null}
 
-      {hasEntries ? (
-        <SeasonFoot
-          loading={active.loading}
-          hasNext={active.hasNext}
-          error={active.error}
-          count={visible.length}
-          onRetry={props.onRetry}
+        {active.error !== null && hasEntries ? (
+          <p className="tv-home-status" role="alert">
+            Não foi possível carregar mais lançamentos: {active.error}
+          </p>
+        ) : null}
+
+        {hasEntries ? null : props.loading ? (
+          <TvLoading label="Carregando a temporada…" />
+        ) : (
+          <p className="tv-home-status" role="status">
+            {props.emptyLabel}
+          </p>
+        )}
+
+        {hasEntries ? (
+          <SeasonGrid
+            visible={visible}
+            ring={ring}
+            gridRow={gridRow}
+            gridRef={gridRef}
+            painted={painted}
+            isOwned={props.isOwned}
+            onFocus={props.onFocus}
+            onOpen={props.onOpen}
+          />
+        ) : null}
+
+        {hasEntries ? (
+          <SeasonFoot
+            loading={active.loading}
+            hasNext={active.hasNext}
+            error={active.error}
+            count={visible.length}
+            onRetry={props.onRetry}
+          />
+        ) : null}
+
+        <div
+          ref={sentinelRef}
+          className="tv-season-sentinel"
+          aria-hidden="true"
+          data-tv-season-sentinel
         />
-      ) : null}
-
-      <div
-        ref={sentinelRef}
-        className="tv-season-sentinel"
-        aria-hidden="true"
-        data-tv-season-sentinel
-      />
-    </section>
+      </section>
+    </>
   );
 }

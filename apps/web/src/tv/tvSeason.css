@@ -21,8 +21,10 @@
 }
 
 /* Focus backdrop: the focused poster's art fills the screen behind the wall, blurred and
-   dimmed by a scrim (the shelf treatment); only while the wall owns the ring. */
-[data-tv-season] .tv-focus-backdrop {
+   dimmed by a scrim (the shelf treatment); only while the wall owns the ring. Scoped to its own
+   class, not `[data-tv-season]`: the backdrop is the scroller's sibling (see `SeasonView.tsx`),
+   outside the scroller's edge-fade mask. */
+.tv-season-backdrop {
   position: fixed;
   inset: 0;
   z-index: -1;
@@ -36,11 +38,11 @@
   transform: scale(1.08);
 }
 
-[data-tv-season] .tv-focus-backdrop[data-visible='true'] {
+.tv-season-backdrop[data-visible='true'] {
   opacity: 1;
 }
 
-[data-tv-season] .tv-focus-backdrop::after {
+.tv-season-backdrop::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -48,7 +50,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-tv-season] .tv-focus-backdrop {
+  .tv-season-backdrop {
     transition: none;
   }
 }

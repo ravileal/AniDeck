@@ -606,3 +606,11 @@ Plano: (1) spec visual em Chromium medindo `mask-image` computado com o CSS real
 - [done] S46.1: spec `tests/visual/scroll-fade.spec.ts` — prova: RED com o CSS de `a68e8d3^` (3 falhas, `mask-image: none` nas três asserções positivas em 1280x800); GREEN com o fade atual: 12/12 nos quatro viewports do contrato visual
 - [done] S46.2: fade 20px (`.tv-home`), 24px (`.tv-series-list`), 28px (`.tv-series` ≤900px) — prova: `pnpm -s quality` → `QUALITY: PASS`, duplicação de volta ao baseline (0.26%, +0.00pp)
 - [done] S46.3: gate + amend/push + deploy anime2 — prova: `GATE: PASS` (9/10, visual skipped por opt-in; spec novo rodado à parte 12/12); deploy no anime2 com health 200; screenshots em 390px (`/tmp/opencode/series-fade.png`: linha entrando dissolvida na base; `/tmp/opencode/library-fade.png`: cortes de topo/base suavizados)
+
+## S47 — Header transparente: backdrop fora do scroller mascarado (em andamento)
+
+Correção do S46: a máscara em `.tv-home` recortava o `.tv-focus-backdrop` (filho do scroller, `position: fixed`) à caixa do scroller — a arte sumia de trás da topbar transparente e o header lia como faixa escura (rejeitado pelo operador). Como na tela de série (backdrop irmão da lista mascarada): backdrop vira irmão do scroller nas telas de biblioteca e lançamentos, com classe própria por tela.
+
+- [done] S47.1: regressão estrutural — prova: RED nos dois testes de backdrop (2 failed/84 passed, `scroller.contains(backdrop)` true com o código antigo); GREEN após a correção (86/86 nos dois arquivos)
+- [done] S47.2: mover o backdrop para irmão do scroller + seletores `.tv-shelf-backdrop`/`.tv-season-backdrop` — prova: `pnpm -s quality` PASS após recording justificado no baseline (`--update --force`: só `TvShelfPage.tsx` 319→326/155→162 e `SeasonView.tsx` 127→137/83→93, custo do fragmento + wraps do Prettier, complexidade inalterada; clones novos: nenhum)
+- [done] S47.3: gate + commit/push + deploy anime2 — prova: `GATE: PASS`; contrato visual dirigido 8/8 (`tv`/`tv-season`, sem re-record de baseline); deploy no anime2 com health 200; screenshots 390px (`/tmp/opencode/header-library-rest.png` e `header-season.png`: arte atrás do header transparente, `navBg` rgba(0,0,0,0), backdrop fora do scroller e cobrindo o viewport desde -34px; `header-library-scrolled.png`: conteúdo dissolvendo na arte, sem faixa escura)

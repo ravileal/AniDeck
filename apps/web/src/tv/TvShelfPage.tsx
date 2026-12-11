@@ -289,31 +289,38 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   const backdropArt = paintedCard?.wide ?? paintedCard?.cover ?? null;
 
   return (
-    <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
+    <>
+      {/* The backdrop is the scroller's sibling, not its child: `.tv-home` wears the edge-fade
+          mask, and a fixed child inside a masked scroller is clipped to the scroller's box and
+          faded at its edges — the art would vanish from behind the transparent top bar and the
+          header would read as a dark strip. As a sibling it stays full-bleed behind the bar
+          (the series screen's arrangement) and the scroller's fade dissolves rows into it. */}
       <div
-        className="tv-focus-backdrop"
+        className="tv-focus-backdrop tv-shelf-backdrop"
         data-testid="tv-focus-backdrop"
         data-visible={backdropArt !== null}
         aria-hidden="true"
         style={{ backgroundImage: backdropArt !== null ? `url("${backdropArt}")` : undefined }}
       />
-      {/* The library's status lines belong to the library: a query — or the cour the field opens on
+      <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
+        {/* The library's status lines belong to the library: a query — or the cour the field opens on
           — owns the wall (T66 §2; operator's v5 correction 8). */}
-      <ShelfStatus
-        error={library.error}
-        loading={loading}
-        empty={empty}
-        hidden={tvSearch.active || tvSearch.browse}
-      />
-      <ShelfWall
-        view={view}
-        paintedId={paintedId}
-        registerGrid={registerGrid}
-        registerCard={registerCard}
-        onActivate={activateAt}
-        columnsFor={columnsForSection}
-        band={{ entries: band.entries, index: band.index, onCycle: cycleBand }}
-      />
-    </section>
+        <ShelfStatus
+          error={library.error}
+          loading={loading}
+          empty={empty}
+          hidden={tvSearch.active || tvSearch.browse}
+        />
+        <ShelfWall
+          view={view}
+          paintedId={paintedId}
+          registerGrid={registerGrid}
+          registerCard={registerCard}
+          onActivate={activateAt}
+          columnsFor={columnsForSection}
+          band={{ entries: band.entries, index: band.index, onCycle: cycleBand }}
+        />
+      </section>
+    </>
   );
 }

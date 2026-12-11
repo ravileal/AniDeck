@@ -829,6 +829,11 @@ describe('<TvSeasonPage /> — the remote', () => {
 
     await waitFor(() => expect(focusedId()).toBe('season:1001'));
     const backdrop = screen.getByTestId('tv-season-focus-backdrop');
+    // Same rule as the shelf: the scroller wears the edge-fade mask, so the fixed backdrop is
+    // its sibling — inside the scroller it would be clipped/faded and the bar would read dark.
+    const scroller = document.querySelector('[data-tv-season]')!;
+    expect(scroller.contains(backdrop)).toBe(false);
+    expect(backdrop.parentElement).toBe(scroller.parentElement);
     // DURANTE: o fundo é a arte do poster focado.
     expect(backdrop.getAttribute('data-visible')).toBe('true');
     expect(backdrop.style.backgroundImage).toContain('season-b1.jpg');

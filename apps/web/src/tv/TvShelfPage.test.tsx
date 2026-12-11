@@ -1157,6 +1157,13 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     await waitFor(() => expect(cardId()).toBe('library:series:1'));
 
     const backdrop = screen.getByTestId('tv-focus-backdrop');
+    // The scroller wears the edge-fade mask: a backdrop inside it is clipped to the scroller's
+    // box and faded at its edges, so the transparent bar ends up over plain document background
+    // — a dark header. The backdrop is the scroller's sibling, fixed full-bleed behind the bar
+    // (the series screen's arrangement), and the fade dissolves content into its art.
+    const scroller = document.querySelector('section.tv-shelf')!;
+    expect(scroller.contains(backdrop)).toBe(false);
+    expect(backdrop.parentElement).toBe(scroller.parentElement);
     // DURANTE: o fundo é a arte larga do card focado.
     expect(backdrop.getAttribute('data-visible')).toBe('true');
     expect(backdrop.style.backgroundImage).toContain('b1.jpg');

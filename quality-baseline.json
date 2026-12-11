@@ -6713,8 +6713,8 @@
       "statements": 35
     },
     "apps/web/src/tv/TvShelfPage.tsx": {
-      "lines": 319,
-      "functionLines": 155,
+      "lines": 326,
+      "functionLines": 162,
       "complexity": 17,
       "cognitive": 5,
       "depth": 2,
@@ -7804,8 +7804,8 @@
       "statements": 3
     },
     "apps/web/src/tv/season-screen/SeasonView.tsx": {
-      "lines": 127,
-      "functionLines": 83,
+      "lines": 137,
+      "functionLines": 93,
       "complexity": 16,
       "cognitive": 10,
       "depth": 0,
@@ -9633,8 +9633,8 @@
     "keyVersion": 2,
     "percentage": 0.26,
     "clones": 18,
-    "lines": 89224,
-    "tokens": 494446,
+    "lines": 89295,
+    "tokens": 495632,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -9655,42 +9655,42 @@
         "tokens": 71,
         "lines": 11,
         "instances": 2,
-        "where": "apps/web/src/tv/tvSeries.css:859-869 <-> apps/web/src/tv/tvSeries.css:938-948"
+        "where": "apps/web/src/tv/tvSeries.css:875-885 <-> apps/web/src/tv/tvSeries.css:954-964"
       },
       {
         "key": "47e1e9e8725ac5b2",
         "tokens": 82,
         "lines": 10,
         "instances": 2,
-        "where": "apps/web/src/tv/tvSeries.css:1093-1102 <-> apps/web/src/tv/tvSeries.css:833-842"
+        "where": "apps/web/src/tv/tvSeries.css:1109-1118 <-> apps/web/src/tv/tvSeries.css:849-858"
       },
       {
         "key": "49aa707445139f0b",
         "tokens": 70,
         "lines": 9,
         "instances": 2,
-        "where": "apps/web/src/tv/tvSeries.css:1003-1011 <-> apps/web/src/tv/tvSeries.css:859-867"
+        "where": "apps/web/src/tv/tvSeries.css:1019-1027 <-> apps/web/src/tv/tvSeries.css:875-883"
       },
       {
         "key": "4b2b281d81f8ed4f",
         "tokens": 81,
         "lines": 14,
         "instances": 2,
-        "where": "apps/web/src/tv/shelf-screen/shelf.css:293-306 <-> apps/web/src/tv/tv.css:265-279"
+        "where": "apps/web/src/tv/shelf-screen/shelf.css:296-309 <-> apps/web/src/tv/tv.css:281-295"
       },
       {
         "key": "7b59eefc1f6aefde",
         "tokens": 75,
         "lines": 12,
         "instances": 6,
-        "where": "apps/web/src/tv/shelf-screen/shelf.css:295-304 <-> apps/web/src/tv/tvSeason.css:154-163"
+        "where": "apps/web/src/tv/shelf-screen/shelf.css:298-307 <-> apps/web/src/tv/tvSeason.css:156-165"
       },
       {
         "key": "852e403aa10806d9",
         "tokens": 82,
         "lines": 12,
         "instances": 2,
-        "where": "apps/web/src/tv/tvSeries.css:1082-1093 <-> apps/web/src/tv/tvSeries.css:833-844"
+        "where": "apps/web/src/tv/tvSeries.css:1098-1109 <-> apps/web/src/tv/tvSeries.css:849-860"
       },
       {
         "key": "a4c665bce02b5ee1",
@@ -9711,14 +9711,14 @@
         "tokens": 89,
         "lines": 16,
         "instances": 2,
-        "where": "apps/web/src/tv/tv.css:264-279 <-> apps/web/src/tv/tvSeries.css:329-344"
+        "where": "apps/web/src/tv/tv.css:280-295 <-> apps/web/src/tv/tvSeries.css:329-344"
       },
       {
         "key": "d46f52c33bb471b6",
         "tokens": 174,
         "lines": 13,
         "instances": 2,
-        "where": "apps/web/src/tv/tvSeason.css:151-163 <-> apps/web/src/tv/tvSeries.css:148-160"
+        "where": "apps/web/src/tv/tvSeason.css:153-165 <-> apps/web/src/tv/tvSeries.css:148-160"
       },
       {
         "key": "e01b828b6642c64c",
@@ -9732,7 +9732,7 @@
         "tokens": 71,
         "lines": 12,
         "instances": 2,
-        "where": "apps/web/src/tv/tv.css:268-279 <-> apps/web/src/tv/tvSeries.css:581-592"
+        "where": "apps/web/src/tv/tv.css:284-295 <-> apps/web/src/tv/tvSeries.css:597-608"
       }
     ]
   }
