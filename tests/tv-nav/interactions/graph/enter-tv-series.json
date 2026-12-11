@@ -230,7 +230,7 @@
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": [],
+        "requests": ["POST /api/v1/series/2/episodes/4/6/watch"],
         "marks": ["situation:downloading"],
         "focus": "4:6",
         "armed": [],
@@ -238,8 +238,8 @@
         "dialog": null,
         "scroll": null
       },
-      "verdict": "violation",
-      "missing": ["request:POST /api/v1/series/2/episodes/4/6/watch"]
+      "verdict": "ok",
+      "missing": []
     },
     {
       "id": "4:7",
@@ -252,7 +252,7 @@
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": [],
+        "requests": ["POST /api/v1/series/2/episodes/4/7/watch"],
         "marks": ["situation:downloading"],
         "focus": "4:7",
         "armed": [],
@@ -260,8 +260,8 @@
         "dialog": null,
         "scroll": null
       },
-      "verdict": "violation",
-      "missing": ["request:POST /api/v1/series/2/episodes/4/7/watch"]
+      "verdict": "ok",
+      "missing": []
     },
     {
       "id": "4:8",
@@ -274,7 +274,7 @@
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": [],
+        "requests": ["POST /api/v1/series/2/episodes/4/8/watch"],
         "marks": ["situation:downloading"],
         "focus": "4:8",
         "armed": [],
@@ -282,8 +282,8 @@
         "dialog": null,
         "scroll": null
       },
-      "verdict": "violation",
-      "missing": ["request:POST /api/v1/series/2/episodes/4/8/watch"]
+      "verdict": "ok",
+      "missing": []
     },
     {
       "id": "4:9",
@@ -450,7 +450,7 @@
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": [],
+        "requests": ["POST /api/v1/series/2/episodes/4/9/watch"],
         "marks": ["situation:downloading"],
         "focus": "4:9",
         "armed": [],
@@ -458,8 +458,8 @@
         "dialog": null,
         "scroll": null
       },
-      "verdict": "violation",
-      "missing": ["request:POST /api/v1/series/2/episodes/4/9/watch"]
+      "verdict": "ok",
+      "missing": []
     },
     {
       "id": "corner:info:4:6",
@@ -616,26 +616,5 @@
       "missing": []
     }
   ],
-  "knownViolations": [
-    {
-      "id": "4:6",
-      "kind": "effect",
-      "reason": "\"S04E06, Episódio 6, Tentar de novo S04E06, O download deste episódio falhou.\" prometeu request:POST /api/v1/series/2/episodes/4/6/watch e não aconteceu — tenta de novo o download do episódio 4:6"
-    },
-    {
-      "id": "4:7",
-      "kind": "effect",
-      "reason": "\"S04E07, Episódio 7, Tentar de novo S04E07, O download deste episódio falhou.\" prometeu request:POST /api/v1/series/2/episodes/4/7/watch e não aconteceu — tenta de novo o download do episódio 4:7"
-    },
-    {
-      "id": "4:8",
-      "kind": "effect",
-      "reason": "\"S04E08, Episódio 8, Tentar de novo S04E08, O download deste episódio falhou.\" prometeu request:POST /api/v1/series/2/episodes/4/8/watch e não aconteceu — tenta de novo o download do episódio 4:8"
-    },
-    {
-      "id": "corner:download:4:9",
-      "kind": "effect",
-      "reason": "\"Baixar de \"S04E09, Episódio 9, não iniciado, sem arquivo, pronto para baixar\"\" prometeu request:POST /api/v1/series/2/episodes/4/9/watch e não aconteceu — pede o download do episódio 4:9"
-    }
-  ]
+  "knownViolations": []
 }

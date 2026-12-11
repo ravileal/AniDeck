@@ -19,11 +19,11 @@
           "action": "s (abre a rail e o campo)",
           "route": "/tv",
           "focus": "field",
-          "painted": ["library:series:15"],
+          "painted": ["search:195539"],
           "expectRoute": "/tv",
           "expectFocus": "field",
           "verdict": "ok",
-          "note": "campo=\"\" · parede=Lançando recentemente"
+          "note": "campo=\"\" · parede=Em exibição nesta temporada"
         },
         {
           "action": "digita \"tokyo\"",

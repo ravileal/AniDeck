@@ -19,7 +19,7 @@
           "action": "s (campo de busca)",
           "route": "/tv",
           "focus": "field",
-          "painted": ["recent:series:2"],
+          "painted": ["search:195539"],
           "expectRoute": "/tv",
           "expectFocus": "field",
           "verdict": "ok",
