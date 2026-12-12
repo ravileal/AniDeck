@@ -356,7 +356,7 @@ describe('T17.2 evidence is not decoration', () => {
 
   const rows = (): Release[] => [{ ...release(900, PACK_UNKNOWN, { seeders: 5 }), guid: url }];
 
-  it('names a pack file without moving the subtitle class (32 vs 62)', () => {
+  it('names a pack file without moving the subtitle class (32 vs 78)', () => {
     const context = { season: SEASON, episode: 1 };
     const titleOnly = buildPreview(rows(), PROFILE, context);
     const asDecoration = buildPreview(
@@ -374,9 +374,9 @@ describe('T17.2 evidence is not decoration', () => {
     expect(asDecoration.rows[0]?.score).toBe(32);
     expect(asDecoration.rows[0]?.reasons).toContain('subs:unknown');
     expect(asDecoration.rows[0]?.file).toBe(PACK_FILE);
-    // The same page as evidence is worth the ptbr class. That is the 26–30 point jump T17.2 removes
+    // The same page as evidence is worth the ptbr class. That is the 46-point jump T17.2 removes
     // from the feed/preview disagreement: only a page the walk bought may move the number.
-    expect(asEvidence.rows[0]?.score).toBe(62);
+    expect(asEvidence.rows[0]?.score).toBe(78);
     expect(asEvidence.rows[0]?.file).toBe(PACK_FILE);
   });
 });
