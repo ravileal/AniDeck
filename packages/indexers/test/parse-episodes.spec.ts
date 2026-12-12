@@ -19,6 +19,19 @@ describe('detectEpisodes — pattern cascade', () => {
     ['[G] Show - 07v2', [7], 2],
     ['[G] Show 2024 - 09', [9], null],
     ['[G] Movie Title', [], null],
+    // SC-D1 (coverage report): the number after a film marker names the film, not TV episode 1.
+    [
+      "[Judas] Cowboy Bebop - Movie 01 (Knockin' on Heaven's Door) [BD 1080p][HEVC x265 10bit][Multi-Audio][Multi-Subs]",
+      [],
+      null,
+    ],
+    [
+      '[Feibanyama] Demon Slayer Kimetsu no Yaiba Infinity Castle [BILIBILI WebRip 2160p HEVC AAC Multi-Audio Multi-Subs] (Kimetsu no Yaiba: Mugenjou-hen Movie 1 - Akaza Sairai)',
+      [],
+      null,
+    ],
+    // A trailing film word with no number of its own must not eat the TV range before it.
+    ['[G] Show - 01 ~ 26 + Movie [BD 1080p]', Array.from({ length: 26 }, (_, i) => i + 1), null],
   ])('%s → %j', (title, episodes, version) => {
     expect(detectEpisodes(title)).toEqual({ episodes, version });
   });

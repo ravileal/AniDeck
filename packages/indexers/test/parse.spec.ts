@@ -263,6 +263,23 @@ describe('parseRelease — season and episodes', () => {
     expect(parseRelease('[Asenshi] Show - 12 [0A3969DE].mkv').episodes).toEqual([12]);
   });
 
+  it('does not read a film number as episode 1 (SC-D1 measured titles)', () => {
+    const bebop = parseRelease(
+      "[Judas] Cowboy Bebop - Movie 01 (Knockin' on Heaven's Door) [BD 1080p][HEVC x265 10bit][Multi-Audio][Multi-Subs]",
+    );
+    expect(bebop.episodes).toEqual([]);
+    expect(bebop.isSeasonPack).toBe(false);
+
+    const infinityCastle = parseRelease(
+      '[Feibanyama] Demon Slayer Kimetsu no Yaiba Infinity Castle [BILIBILI WebRip 2160p HEVC AAC Multi-Audio Multi-Subs] (Kimetsu no Yaiba: Mugenjou-hen Movie 1 - Akaza Sairai)',
+    );
+    expect(infinityCastle.episodes).toEqual([]);
+    expect(infinityCastle.isSeasonPack).toBe(false);
+
+    // The TV episode right next to those films still parses as episode 1.
+    expect(parseRelease('[Group] Show - 01 [1080p]').episodes).toEqual([1]);
+  });
+
   it('returns no episodes for a title without a number', () => {
     const parsed = parseRelease('[Group] Show [1080p]');
     expect(parsed.episodes).toEqual([]);

@@ -9294,8 +9294,8 @@
       "statements": 14
     },
     "packages/indexers/src/parse/episodes.ts": {
-      "lines": 142,
-      "functionLines": 29,
+      "lines": 149,
+      "functionLines": 36,
       "complexity": 5,
       "cognitive": 3,
       "depth": 2,
