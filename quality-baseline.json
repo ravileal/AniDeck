@@ -9303,7 +9303,7 @@
       "statements": 6
     },
     "packages/indexers/src/parse/release-markers.ts": {
-      "lines": 104,
+      "lines": 112,
       "functionLines": 12,
       "complexity": 7,
       "cognitive": 4,
