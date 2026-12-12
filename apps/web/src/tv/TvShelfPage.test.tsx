@@ -1166,6 +1166,14 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-card')).toMatch(
       /height: var\(--tv-shelf-band-h\)/,
     );
+    // The band's black shadow is the light one in both states (operator): the heavy shared
+    // tokens stay off this card; the brand glows of the focus ring are not shadow.
+    expect(ruleIn(shelf, '.tv-shelf .tv-continue-card')).toMatch(
+      /box-shadow: 0 2px 12px rgb\(0 0 0 \/ 35%\)/,
+    );
+    expect(ruleIn(shelf, ".tv-shelf .tv-continue-card[data-focused='true']")).not.toMatch(
+      /--ui-shadow/,
+    );
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-art img')).toMatch(/object-fit: cover/);
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-scrim')).toMatch(/linear-gradient/);
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-hud')).toMatch(/position: absolute/);

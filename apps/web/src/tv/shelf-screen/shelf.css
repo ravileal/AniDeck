@@ -303,7 +303,8 @@
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  box-shadow: var(--ui-shadow);
+  /* The band's shadow is the light one (operator): a soft drop, not the shared heavy token. */
+  box-shadow: 0 2px 12px rgb(0 0 0 / 35%);
   transform-origin: center center;
   transition: transform 160ms ease;
   -webkit-tap-highlight-color: transparent;
@@ -320,7 +321,7 @@
   box-shadow:
     0 0 28px rgb(255 77 141 / 45%),
     0 0 44px rgb(255 154 61 / 30%),
-    var(--ui-shadow-lg);
+    0 6px 20px rgb(0 0 0 / 35%);
 }
 
 /* The band itself: 3px of the brand gradient on the card's inner edge, XOR-masked into a frame. */
