@@ -125,7 +125,7 @@ services:
       # only needed for `command` subscribers (disposable executor container).
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
-      - anime_sandbox
+      - anideck_sandbox
     healthcheck:
       test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:8095/health']
       interval: 10s
@@ -167,7 +167,7 @@ services:
       # the done hook is versioned here and mounted read-only into /config
       - ./transmission/on-torrent-done.sh:/config/on-torrent-done.sh:ro
     networks:
-      - anime_sandbox
+      - anideck_sandbox
     healthcheck:
       # transmission answers 409 to an unknown session id, which transmission-remote
       # handles; exit code 0 means the RPC is up and serving.
@@ -199,7 +199,7 @@ services:
       - ./data/jellyfin:/config
       - ${SANDBOX_MEDIA_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
     networks:
-      - anime_sandbox
+      - anideck_sandbox
     healthcheck:
       # /health is public (no API key) and answers 200 once the server finished starting.
       test: ['CMD-SHELL', 'curl -fsS --max-time 4 http://127.0.0.1:8096/health >/dev/null 2>&1']
@@ -229,7 +229,7 @@ services:
       - ${SANDBOX_MEDIA_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
       - ./data/plex-transcode:/transcode
     networks:
-      - anime_sandbox
+      - anideck_sandbox
     healthcheck:
       # /identity is public and answers 200 once the server finished booting.
       test: ['CMD-SHELL', 'curl -fsS --max-time 4 http://127.0.0.1:32400/identity >/dev/null 2>&1']
@@ -264,7 +264,7 @@ services:
       # the same library mount the api imports into: the translator rewrites the file in place
       - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
     networks:
-      - anime_sandbox
+      - anideck_sandbox
     healthcheck:
       test:
         [
@@ -338,7 +338,7 @@ services:
       translator:
         condition: service_healthy
     networks:
-      - anime_sandbox
+      - anideck_sandbox
     healthcheck:
       # this image is python:3.12-slim with no curl; /api/health is the one route outside the token
       test:
@@ -434,7 +434,7 @@ services:
       - ${SANDBOX_DOWNLOADS:-/mnt/hdd/anime-tracker-sandbox/downloads}:/downloads
       - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
     networks:
-      - anime_sandbox
+      - anideck_sandbox
     healthcheck:
       # node:26-slim has no curl; fetch is built in. /health is 200 even with a down hub, so this
       # asserts "the api answers", not "everything is healthy" — that is what /health reports.
@@ -451,7 +451,7 @@ services:
       start_period: 20s
 
 networks:
-  anime_sandbox:
+  anideck_sandbox:
     name: ${SANDBOX_NETWORK:-anideck-sandbox-net}
     driver: bridge
 

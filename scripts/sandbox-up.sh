@@ -18,6 +18,9 @@ COMPOSE=(docker compose -f "$COMPOSE_FILE")
 log() { printf '[sandbox-up] %s\n' "$*"; }
 die() { printf '[sandbox-up] ERROR: %s\n' "$*" >&2; exit 1; }
 
+# shellcheck source=scripts/sandbox-env.sh
+. "$SCRIPT_DIR/sandbox-env.sh"
+
 [ -f "$COMPOSE_FILE" ] || die "missing $COMPOSE_FILE"
 
 # --- .env -------------------------------------------------------------------------
@@ -51,6 +54,13 @@ if grep -q '^HUB_EXECUTOR_SCRIPTS=' "$ENV_FILE"; then
 else
 	printf '\n# host directory with the executor commands (mounted read-only at /scripts)\nHUB_EXECUTOR_SCRIPTS=%s\n' \
 		"$HUB_SCRIPTS_DIR" >>"$ENV_FILE"
+fi
+# The project rename changed the compose project and network names. An `.env` written
+# before it still pins the old network, which no longer exists, and every `command`
+# delivery (transmission-add) would fail with "network not found"; dropping the key
+# hands the decision back to the compose default.
+if sandbox_drop_env_key "$ENV_FILE" HUB_EXECUTOR_NETWORK; then
+	log "dropped HUB_EXECUTOR_NETWORK from $ENV_FILE (compose default applies)"
 fi
 TRANSMISSION_BIND=$(env_get TRANSMISSION_BIND 127.0.0.1)
 TRANSMISSION_RPC_PORT=$(env_get TRANSMISSION_RPC_PORT 8491)

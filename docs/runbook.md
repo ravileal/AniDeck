@@ -62,6 +62,35 @@ directories, builds the translator image when the tag is missing, runs `docker c
 waits up to 90 s for the hub, provisions Jellyfin (`scripts/sandbox-jellyfin.sh`), waits for the
 jellyfin/translator health and prints the port map.
 
+### 2.0 After the rename (anime-tracker → AniDeck)
+
+The compose project, network, containers, volumes, API image and SQLite file were renamed, and the
+sandbox `.env` is not versioned — an existing one still pins the old names. Before pulling the
+merged code, clean the old stack and the old file:
+
+```bash
+docker compose -p anime-sandbox down        # old project label; the new tree cannot see it otherwise
+rm infra/sandbox/.env                       # sandbox-up.sh recreates it from .env.example
+bash scripts/sandbox-up.sh
+```
+
+`sandbox-up.sh` also drops a stale `HUB_EXECUTOR_NETWORK` line from an existing `.env`, because the
+old value (`anime-sandbox-net`) names a network that no longer exists and every `command` delivery
+(`transmission-add`) would fail with "network not found". The key is gone from `.env.example`; the
+compose default (`${SANDBOX_NETWORK:-anideck-sandbox-net}`) is the only source now.
+
+State written under the old names is orphaned, not migrated:
+
+- API database: `infra/sandbox/data/api/anime-tracker.db` is no longer opened (the api uses
+  `anideck.db`). Reset it (`rm -rf infra/sandbox/data`, §8) or move the file to `anideck.db` if the
+  sandbox rows still matter.
+- Transmission label: the download label default changed from `anime-tracker` to `anideck`; torrents
+  added under the old label are invisible to the importer until they are re-added (or relabelled by
+  hand). The sandbox fixture is disposable, so a reset is the normal path.
+- Dev stack volume: the root `docker-compose.yml` volume is now `anideck-dev-api-data`; the old
+  `anime-tracker-dev-api-data` is orphaned. After `docker compose down` remove it with
+  `docker volume rm anime-tracker-dev-api-data` if its dev database is not needed.
+
 Expected tail of the first run:
 
 ```
@@ -607,7 +636,7 @@ agree. Frontend-only iteration uses the Vite dev server instead:
 | `E2E: FAIL queue` | hub did not deliver `download.queued` with exit 0 | `curl -s 'http://127.0.0.1:8495/deliveries?limite=5'` and `docker logs anideck-sandbox-hub` — a failed attempt carries the command output |
 | `E2E: FAIL completion` | torrent did not reach 100% or the hook did not POST | `docker exec anideck-sandbox-transmission transmission-remote 127.0.0.1:9091 -l`, then grep the log |
 | `E2E: FAIL import` | the api rejected the completion | `curl -s 'http://127.0.0.1:8481/api/v1/queue?state=failed'`; `lastError` carries the importer code (`target_exists`, `no_video_files`, `download_dir_missing`, …) |
-| `deliveries` stuck for `transmission-add` | wrong executor image or network name | rebuild the executor and keep `HUB_EXECUTOR_NETWORK=anideck-sandbox-net` in `.env` |
+| `deliveries` stuck for `transmission-add` | wrong executor image or network name | rebuild the executor; the network comes from the compose default (`SANDBOX_NETWORK`, `anideck-sandbox-net`) and `sandbox-up.sh` removes any stale `HUB_EXECUTOR_NETWORK` line from `.env` |
 | Webhook 401 | `HUB_SUBSCRIBER_SECRET` differs from the `secret` in `events.json` | set both to the same value; the sandbox uses `sandbox-secret` |
 | Queue stuck `queued` with `hub_unavailable` | hub was down during grab | cancel (`queued → cancelled`) then grab the release again; the hub deduplicates the key, and a cancelled row cannot be retried |
 | `download_dir_missing` | torrent data not on disk yet | fix the path, then re-send `download.completed` (retry republishes a queued event, not the completion) |
