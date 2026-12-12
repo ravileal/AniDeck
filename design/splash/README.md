@@ -89,7 +89,7 @@ copied verbatim (snapshot of `96921fe`), no build and no framework. Serve the re
 open it from the TV browser:
 
 ```bash
-cd ~/projects/anime-tracker
+cd "$(git rev-parse --show-toplevel)"   # run from the repository root, whatever the checkout path
 python3 -m http.server 8080 --bind 0.0.0.0
 hostname -I | awk '{print $1}'   # the address to type on the TV: http://<that-ip>:8080
 ```

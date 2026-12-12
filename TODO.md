@@ -11,6 +11,35 @@ Plano externalizado antes de tocar em código. Branch `rename/anideck`, worktree
 - [done] RN5: verificação — `node scripts/gate.sh` → `GATE: PASS` (8/10, visual e player-contract opt-in); `git diff --check` limpo; contagens 1086 → 583 no relatório.
 - [done] RN6: commits convencionais por área + relatório `rename-anideck-report.md` — prova: 4 commits na branch (`aca5db9`, `69ccf95`, `7d37b4d`, `6117feb`) + relatório.
 
+## RN-F1 — fix round 1 do review (fase 1)
+
+Escopo: só os achados do reviewer. Sem push/merge/deploy; nenhum stack real executado.
+
+- [done] F1.1 (Important 1): `scripts/sandbox-up.sh` remove `HUB_EXECUTOR_NETWORK` de `.env` existente (compose default volta a valer); `.env.example` perde a chave — prova: teste `scripts/sandbox-env.test.mjs` vermelho 3/5 e verde 5/5 + `bash -n`.
+- [done] F1.2 (Important 1): runbook ganha passo "after the rename" (down do projeto antigo, regenerar `.env`, DB órfão `anime-tracker.db`, label antigo do Transmission) + nota do volume dev órfão — prova: `docs/runbook.md` §2.0 e item Ctrl-3 abaixo.
+- [done] F1.3 (Important 2): título `AniDeck` nos artefatos FigCraft — `document.json` patcheado (0 `anime-tracker`) e PNG regerado com `figcraft-cli render`; rebuild completo pelo `build-figcraft.sh` bloqueado por drift de tokens pré-existente (72 x pin 68), registrado em `DESIGN.md` e no `Ctrl-9` — prova: `unzip -p … document.json | rg -c anime-tracker` = 0, PNG 3328×3424.
+- [done] F1.4 (Minor 3): comentário do canal em `scripts/e2e-episode-download-progress.mjs` volta a `anime-tracker` (igual ao código) — prova: `rg` do comentário e `node --check`.
+- [done] F1.5 (Minor 4): restaurar run labels históricos (132 ocorrências) de volta ao nome dos runs passados, só em comentários, títulos e paths de evidência — prova: `rg 'anideck-ui-v'` = 0 e `anime-tracker-ui-v` presente em 144 linhas.
+- [done] F1.6 (Minor 5): checklist fases 2/3 com owner=controller; path do playwright resolvido pelo checkout (`@playwright/test`) e `design/splash/README.md` sem path absoluto — prova: `require('@playwright/test')` resolve, `rg 'projects/anime-tracker' scripts` = 0 no e2e, README usa `git rev-parse --show-toplevel`.
+- [done] F1.7 (Minor 6): chave interna da rede no compose `anime_sandbox` → `anideck_sandbox` (8 refs) — prova: `rg 'anime_sandbox' infra/` = 0.
+- [done] F1.8 (Minor 7): recontar ocorrências no repo e corrigir `rename-anideck-report.md` — prova: `git grep` no commit do review (627 total; apps 4, packages 1, scripts 12, infra 15, tests 0, docs 209) e árvore atual 742 sem o relatório, com +132 dos labels históricos explicados.
+- [done] F1.9 (Minor 8): `pnpm visual` no worktree e registrar placar real — prova: 2 execuções `159 passed, 4 skipped, 1 failed` com spec diferente em cada uma; ambas passam isoladas (3/3 e 4/4) — flake de paralelismo, registrado no relatório.
+- [done] F1.10: gate completo `node scripts/gate.sh` + commits do round — prova: `GATE: PASS` (8/10, opt-ins skipped) e 5 commits na branch.
+
+## RN-F2/F3 — fases seguintes do rename (owner=controller)
+
+Fora do escopo desta branch. O que ficou aberto, com o dono e a prova de conclusão:
+
+- [ ] Ctrl-1: renomear o deploy no media-stack (`docker-compose.anime.yml`: service/container `anime-tracker`, `ANIME_IMAGE`, `ANIME_DIR`, `DB_PATH`, volume) e o pipeline/source do hub que referencia o nome antigo — prova: stack sobe com os nomes novos e `deliveries` verdes.
+- [ ] Ctrl-2: renomear o pacote GHCR e `.github/workflows/image.yml` (`ghcr.io/ravileal/anime-tracker-api`) junto com o repositório/remote GitHub — prova: push publica `anideck-api` e o deploy puxa a imagem nova.
+- [ ] Ctrl-3: migrar o estado de produção (DB `anime-tracker.db` → `anideck.db`, volume/mount e label do Transmission) com backup e janela — prova: contagem de rows antes/depois e fila vazia após o boot.
+- [ ] Ctrl-4: atualizar `.event-hub.json` (namespace/tópicos `anime-tracker.*`) e o cadastro equivalente no hub — prova: hub roteia os tópicos novos em sandbox antes de prod.
+- [ ] Ctrl-5: renomear o diretório `~/projects/anime-tracker` e a worktree quando o deploy já apontar para o nome novo — prova: `git status` limpo e scripts sem path absoluto.
+- [ ] Ctrl-6 (P3): decidir sobre o id webOS `com.ravileal.animetracker` (identidade externa instalada na TV) — prova: pacote reinstalado e `ares-launch` funcionando.
+- [x] Ctrl-7 (P3): rebuild dos artefatos do design system com o nome AniDeck — feito no fix round 1 (`F1.3`).
+- [ ] Ctrl-9: consolidar o drift de tokens do design system (JSON 72 x pin 68 do `build-figcraft.sh`, `check-tokens` acusando `--tv-brand-blue`, `check-figcraft` sem os 4 tokens de marca) e rodar o rebuild completo do FigCraft — prova: `build-figcraft.sh`, `check-tokens.mjs` e `check-figcraft.mjs` verdes.
+- [ ] Ctrl-8 (P3): recapturar fixtures com `User-Agent: anideck/0.1` na próxima coleta; as notas antigas ficam como histórico — prova: README da fixture atualizado na coleta.
+
 - [done] S1: action contract types (events/result/context/ports/intent shape) + unit tests
 - [done] S2: 9 intent factories composed from injected system deps + tests
 - [done] S3: facade registry + generator runner/dispatch + tests
