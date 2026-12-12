@@ -13,7 +13,7 @@
  * que a fila mostra a linha ativa. O episódio é escolhido entre os candidatos da spec:
  * série 4 S01E01 (id 38) e série 2 S03E04 (id 17), exigindo hasFile=false, já ao ar e
  * release `verdict=accepted` que cubra o episódio. Nada é apagado e nenhum torrent é
- * cancelado. O gatilho é anunciado no canal `anideck` pelo próprio script; se o
+ * cancelado. O gatilho é anunciado no canal `anime-tracker` pelo próprio script; se o
  * anúncio falhar, é registrado e a medição continua. Evidências em /tmp/opencode/e2e4-*.
  */
 import { spawnSync } from 'node:child_process';
@@ -21,10 +21,11 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const playwrightPath =
-  process.env.E2E_PLAYWRIGHT_PATH ??
-  '/home/ravi/projects/anime-tracker/node_modules/.pnpm/playwright@1.65.2/node_modules/playwright';
-const { chromium } = require(playwrightPath);
+// Resolved from this checkout: `@playwright/test` re-exports `chromium`, so the script runs
+// inside a worktree without the absolute path of another checkout. E2E_PLAYWRIGHT_PATH still
+// wins for a one-off run against a different install.
+const playwrightModule = process.env.E2E_PLAYWRIGHT_PATH ?? '@playwright/test';
+const { chromium } = require(playwrightModule);
 
 const API = process.env.E2E_API_URL ?? 'http://anime2.ravipc-cachy.local';
 const CONTAINER = process.env.E2E_CONTAINER ?? 'anime2-anime-tracker';
