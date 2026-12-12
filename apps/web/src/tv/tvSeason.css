@@ -130,9 +130,15 @@
  * 4.5:1 a 18 px bold label needs.
  */
 [data-tv-season] .tv-season-tab[data-active='true'] {
-  border-color: transparent;
+  /* No border on the filled pill (operator): the 3px reserved border becomes padding. */
+  border: none;
+  padding: 0 27px;
   background: var(--tv-brand-grad);
   color: var(--tv-night);
+}
+
+[data-tv-season] .tv-season-pasts .tv-season-tab[data-active='true'] {
+  padding: 0 21px;
 }
 
 /* The remote's ring: the mode's brand band + glow, painted from the engine's state. */
@@ -166,6 +172,11 @@
 
 [data-tv-season] .tv-season-tab[data-active='true'][data-focused='true'] {
   color: var(--tv-night);
+}
+
+/* No border box on the active pill: its focus ring starts at the padding edge. */
+[data-tv-season] .tv-season-tab[data-active='true'][data-focused='true']::before {
+  inset: 0;
 }
 
 /* --- wall: 64 px margins, one line of 2:3 posters --------------------------- */

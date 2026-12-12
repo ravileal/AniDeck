@@ -687,3 +687,11 @@ Diagnóstico: as datas do banco conferem com o AniList (instantes fiéis); o err
 - [done] R18.3: `npm test` completo (nx run-many -t test), registrar contagem
 - [done] R18.4: build `anime-tracker-api:trace-1d86edd3e9` + validar traceparent no dist + digest
 - [done] R18.5: reportar HEAD, testes e digest
+
+## S51 — Pills em gradiente sem borda (em andamento)
+
+Pedido: botões com background colorido (pills ativas em gradiente — chip da série e tab de temporada) sem borda. Hoje elas carregam a borda transparente de 3px reservada ao anel de foco; remover só do estado ativo, compensando no padding para o tamanho externo não mudar, e o anel de foco volta a ficar flush (`inset: 0`).
+
+- [done] S51.1: spec visual da borda — prova: RED com o CSS antigo (2 failed em 1280x800: ativas com 3px); GREEN após a correção (8/8 nos quatro viewports, incl. controle negativo: inativa mantém 3px)
+- [done] S51.2: CSS — prova: `border: none` + padding compensado (+3px) nos ativos de `tvSeries.css`/`tvSeason.css` (pasts: 21px) e anel de foco flush (`inset: 0`) nos combinados ativo+focado
+- [done] S51.3: gate + commit/push + deploy — prova: `GATE: PASS` (8/10, restante skipped por opt-in/player); contratos visuais `tv-series`/`tv-season` 8/8 sem re-record (tamanho externo preservado); qualidade: baseline via `--force` só registra o par pré-existente da receita do anel de foco (continue-card × chip ::before) re-chaveado pela inserção vizinha, com o resto descendo; ao vivo no anime2: chip ativo `0px none`, inativos mantêm 3px reservados, print `/tmp/opencode/pill-no-border.png`

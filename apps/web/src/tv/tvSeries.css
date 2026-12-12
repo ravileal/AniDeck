@@ -297,6 +297,10 @@
  * the amber, both above the 4.5:1 the 21 px text needs.
  */
 .tv-series-chip[data-active='true'] {
+  /* No border on the filled pill (operator): the 3px reserved border becomes padding, so the
+     outer size is unchanged. */
+  border: none;
+  padding: 13px 25px;
   background: var(--tv-brand-grad);
   color: var(--tv-night);
 }
@@ -338,6 +342,11 @@
   mask-composite: exclude;
   content: '';
   pointer-events: none;
+}
+
+/* The active pill has no border box to sit the ring on, so its ring starts at the padding edge. */
+.tv-series-chip[data-active='true'][data-focused='true']::before {
+  inset: 0;
 }
 
 /*
