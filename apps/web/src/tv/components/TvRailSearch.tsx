@@ -118,6 +118,14 @@ export function TvRailSearch({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    /* S54 item 2: Backspace on an empty field is the way back to the menu (the arrow's door);
+     * with a term standing it is typing and never leaves. */
+    if (event.key === 'Backspace' && search.term === '' && onBack !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      onBack();
+      return;
+    }
     if (event.key === 'ArrowLeft' && onBack !== undefined) {
       // At the start of the text `←` has nothing to move: it is the way to the arrow, not a no-op.
       const input = event.currentTarget;

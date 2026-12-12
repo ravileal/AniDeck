@@ -40,6 +40,10 @@ export interface TvStage {
   leaveRail: () => void;
   /** The search field, on `↓`: the main area's ring takes the browser focus the field held. */
   takeRing: () => void;
+  /** Ask the bar to close its search field (S54 item 3): the wall owns that exit gesture. */
+  closeField: () => void;
+  /** Bumped when the wall asks the bar to close the field. */
+  closeFieldToken: number;
   /** Bumped when the rail must take the ring. */
   railToken: number;
   /** Bumped when the main area must take the ring back. */
@@ -58,6 +62,8 @@ export const NO_STAGE: TvStage = Object.freeze({
   enterRail: () => {},
   leaveRail: () => {},
   takeRing: () => {},
+  closeField: () => {},
+  closeFieldToken: 0,
   railToken: 0,
   gridToken: 0,
   gridIntent: 'rail' as TvGridIntent,
