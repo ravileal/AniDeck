@@ -29,6 +29,7 @@ import type {
 } from '../db/ports.js';
 import type { DatabaseContext } from '../db/index.js';
 import { SCORING_PROFILE_KEY } from '../db/repositories/settings.repository.js';
+import { orderScoreOf } from '../series/series.selection.js';
 import type {
   Episode,
   NewRelease,
@@ -1522,7 +1523,7 @@ describe('GET /api/v1/series/:id/releases — the refresh and the preview walk t
     await getReleases(app, '?episode=1').expect(200);
 
     // The walk read the leader (multi, 65) and bought nothing else: its page showed no PT-BR, its
-    // price halved to 52, and the second multi row (57, one seeder) is now the leader with its
+    // price halved to 52, and the second multi row (57, one seeder) now out-scores it with its
     // title-only parse. Both rows are seeded: a 0-seeder row is never served at all (T23.1).
     // The walk read the leader's page, then bought the row that overtook it — whose page this
     // fixture does not serve, which is no evidence and leaves the title's own price.
@@ -1536,19 +1537,22 @@ describe('GET /api/v1/series/:id/releases — the refresh and the preview walk t
     expect(multiRow.score).toBeLessThan(secondRow.score);
 
     // The same stored rows + the same readable page through the preview give the same order and
-    // numbers.
+    // numbers. The order is the health-adjusted one (PA-E1): the halved multi row keeps 10 seeders
+    // against the second row's 1, so within the 32-point bonus it still leads the ordering even
+    // though its stored score (52) is below the second row's (57) — the scores above do not move.
     const profile = scoringProfile({ scoreProfile: null }, searchAliases(seriesRow()));
     const pages = new Map([[MULTI_URL, { url: MULTI_URL, text: NO_PTBR, files: [] }]]);
     const preview = buildPreview(stored, profile, { season: 1, episode: 1 }, pages);
     const top = [...stored]
       .filter((row) => row.verdict === 'accepted')
       .sort(
-        (left, right) => right.score - left.score || bySeedersDesc(left.seeders, right.seeders),
+        (left, right) =>
+          orderScoreOf(right) - orderScoreOf(left) || bySeedersDesc(left.seeders, right.seeders),
       )[0]!;
 
     expect(preview.rows[0]?.id).toBe(top.id);
     expect(preview.rows[0]?.score).toBe(top.score);
-    expect(preview.rows.slice(0, 2).map((row) => row.id)).toEqual([secondRow.id, multiRow.id]);
+    expect(preview.rows.slice(0, 2).map((row) => row.id)).toEqual([multiRow.id, secondRow.id]);
   });
 });
 
