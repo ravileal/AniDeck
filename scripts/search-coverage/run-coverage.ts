@@ -191,24 +191,51 @@ function parseCli(argv: readonly string[]): Cli {
   };
   const toInt = (flag: string, value: string): number => {
     const parsed = Number.parseInt(value, 10);
-    if (!Number.isInteger(parsed)) throw new Error(`${flag} expects an integer, got ${JSON.stringify(value)}`);
+    if (!Number.isInteger(parsed))
+      throw new Error(`${flag} expects an integer, got ${JSON.stringify(value)}`);
     return parsed;
   };
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') throw new Error('HELP');
-    else if (arg === '--query') { queries.push(needValue(arg, i)); i += 1; }
-    else if (arg === '--aliases') { aliases = needValue(arg, i).split(',').map((s) => s.trim()).filter(Boolean); i += 1; }
-    else if (arg === '--sample') { samplePath = needValue(arg, i); i += 1; }
-    else if (arg === '--out') { outPath = needValue(arg, i); i += 1; }
-    else if (arg === '--indexers') { indexers = needValue(arg, i).split(',').map((s) => s.trim()).filter(Boolean); i += 1; }
-    else if (arg === '--season') { season = toInt(arg, needValue(arg, i)); i += 1; }
-    else if (arg === '--episode') { episode = toInt(arg, needValue(arg, i)); i += 1; }
-    else if (arg === '--absolute') { absolute = toInt(arg, needValue(arg, i)); i += 1; }
-    else if (arg === '--episodes-total') { episodesTotal = toInt(arg, needValue(arg, i)); i += 1; }
-    else if (arg === '--browse-pages') { browsePages = toInt(arg, needValue(arg, i)); i += 1; }
-    else if (arg === '--no-browse') browsePages = 0;
+    else if (arg === '--query') {
+      queries.push(needValue(arg, i));
+      i += 1;
+    } else if (arg === '--aliases') {
+      aliases = needValue(arg, i)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      i += 1;
+    } else if (arg === '--sample') {
+      samplePath = needValue(arg, i);
+      i += 1;
+    } else if (arg === '--out') {
+      outPath = needValue(arg, i);
+      i += 1;
+    } else if (arg === '--indexers') {
+      indexers = needValue(arg, i)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      i += 1;
+    } else if (arg === '--season') {
+      season = toInt(arg, needValue(arg, i));
+      i += 1;
+    } else if (arg === '--episode') {
+      episode = toInt(arg, needValue(arg, i));
+      i += 1;
+    } else if (arg === '--absolute') {
+      absolute = toInt(arg, needValue(arg, i));
+      i += 1;
+    } else if (arg === '--episodes-total') {
+      episodesTotal = toInt(arg, needValue(arg, i));
+      i += 1;
+    } else if (arg === '--browse-pages') {
+      browsePages = toInt(arg, needValue(arg, i));
+      i += 1;
+    } else if (arg === '--no-browse') browsePages = 0;
     else if (arg?.startsWith('--')) throw new Error(`unknown flag ${arg}`);
     else throw new Error(`unexpected argument ${JSON.stringify(arg)}`);
   }
@@ -216,19 +243,39 @@ function parseCli(argv: readonly string[]): Cli {
   if (samplePath === null && queries.length === 0) {
     throw new Error('give --query <title> (smoke) or --sample <path> (manifest)');
   }
-  if (samplePath !== null && queries.length > 0) throw new Error('--sample and --query are mutually exclusive');
-  return { queries, aliases, samplePath, outPath, indexers, season, episode, absolute, episodesTotal, browsePages };
+  if (samplePath !== null && queries.length > 0)
+    throw new Error('--sample and --query are mutually exclusive');
+  return {
+    queries,
+    aliases,
+    samplePath,
+    outPath,
+    indexers,
+    season,
+    episode,
+    absolute,
+    episodesTotal,
+    browsePages,
+  };
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 
-const asString = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value.trim() : null);
+const asString = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 
 const asStringList = (value: unknown): string[] => {
   if (Array.isArray(value)) return value.flatMap((item) => asStringList(item));
-  if (typeof value === 'string') return value.split('|').map((s) => s.trim()).filter(Boolean);
-  if (typeof value === 'object' && value !== null) return Object.values(value as Record<string, unknown>).flatMap(asStringList);
+  if (typeof value === 'string')
+    return value
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  if (typeof value === 'object' && value !== null)
+    return Object.values(value as Record<string, unknown>).flatMap(asStringList);
   return [];
 };
 
@@ -244,7 +291,8 @@ function readSample(path: string): SampleEntry[] {
       (asRecord(parsed).sample as unknown[]) ??
       (asRecord(parsed).items as unknown[]) ??
       []);
-  if (!Array.isArray(list) || list.length === 0) throw new Error(`no entries found in sample ${path}`);
+  if (!Array.isArray(list) || list.length === 0)
+    throw new Error(`no entries found in sample ${path}`);
 
   return list.map((entry) => {
     const record = asRecord(entry);
@@ -252,7 +300,12 @@ function readSample(path: string): SampleEntry[] {
     const queries = asStringList(record.queries ?? record.searchQueries);
     const titleObject = asRecord(record.title);
     const title =
-      asString(record.title) ?? asString(titleObject.romaji) ?? asString(record.name) ?? aliases[0] ?? queries[0] ?? 'unknown';
+      asString(record.title) ??
+      asString(titleObject.romaji) ??
+      asString(record.name) ??
+      aliases[0] ??
+      queries[0] ??
+      'unknown';
     const searchTitles = queries.length > 0 ? queries : aliases.length > 0 ? aliases : [title];
     const context = asRecord(record.context);
     const season = asInt(record.season) ?? asInt(context.season);
@@ -276,7 +329,12 @@ function readSample(path: string): SampleEntry[] {
       }
     }
     if (tests.length === 0) {
-      tests.push({ season, episode: asInt(record.episode) ?? asInt(context.episode), absolute: asInt(record.absolute), episodesTotal });
+      tests.push({
+        season,
+        episode: asInt(record.episode) ?? asInt(context.episode),
+        absolute: asInt(record.absolute),
+        episodesTotal,
+      });
     }
     const variants: QueryVariant[] = [];
     if (Array.isArray(record.queryVariants)) {
@@ -293,7 +351,16 @@ function readSample(path: string): SampleEntry[] {
       }
     }
     const profiles = asStringList(record.profiles ?? record.profile);
-    return { id: asString(record.id) ?? title, title, profiles, aliases, queries: searchTitles, cases: tests, variants, raw: entry };
+    return {
+      id: asString(record.id) ?? title,
+      title,
+      profiles,
+      aliases,
+      queries: searchTitles,
+      cases: tests,
+      variants,
+      raw: entry,
+    };
   });
 }
 
@@ -315,11 +382,24 @@ function mergePool(collected: readonly RawRelease[]): RawRelease[] {
 function failureOf(indexer: string, query: string, error: unknown): SearchFailure {
   if (error instanceof IndexerUnavailableError) {
     return {
-      indexer, query, error: error.message,
-      indexerId: error.indexer, url: error.url, status: error.status, retryable: error.retryable,
+      indexer,
+      query,
+      error: error.message,
+      indexerId: error.indexer,
+      url: error.url,
+      status: error.status,
+      retryable: error.retryable,
     };
   }
-  return { indexer, query, error: error instanceof Error ? error.message : String(error), indexerId: null, url: null, status: null, retryable: null };
+  return {
+    indexer,
+    query,
+    error: error instanceof Error ? error.message : String(error),
+    indexerId: null,
+    url: null,
+    status: null,
+    retryable: null,
+  };
 }
 
 interface Collected {
@@ -382,7 +462,8 @@ async function collectPool(
   const provenance = new Map<number, readonly string[]>();
   pool.forEach((raw, index) => {
     const found = new Set<string>();
-    for (const key of releaseKeysOf(raw)) for (const query of byKey.get(key) ?? []) found.add(query);
+    for (const key of releaseKeysOf(raw))
+      for (const query of byKey.get(key) ?? []) found.add(query);
     provenance.set(index + 1, [...found]);
   });
   return {
@@ -394,7 +475,12 @@ async function collectPool(
   };
 }
 
-function scorePool(collected: Collected, profile: SeriesScoreProfile, caseOf: EpisodeCase, runStart: string): PoolItem[] {
+function scorePool(
+  collected: Collected,
+  profile: SeriesScoreProfile,
+  caseOf: EpisodeCase,
+  runStart: string,
+): PoolItem[] {
   const context: ReleaseContext = {
     ...(caseOf.season === undefined ? {} : { season: caseOf.season }),
     ...(caseOf.episode === undefined ? {} : { episode: caseOf.episode }),
@@ -434,7 +520,8 @@ function scorePool(collected: Collected, profile: SeriesScoreProfile, caseOf: Ep
       verdict: scored.verdict,
       rejectedReason: scored.rejectedReason,
       reasons: scored.reasons,
-      coversEpisode: caseOf.episode === undefined ? null : parsedProvidesEpisode(parsed, caseOf.episode),
+      coversEpisode:
+        caseOf.episode === undefined ? null : parsedProvidesEpisode(parsed, caseOf.episode),
       dead: isDeadRelease(raw),
       foundByQueries: collected.provenance.get(index + 1) ?? [],
       selectable: { ...selectable, id: index + 1 },
@@ -483,15 +570,22 @@ async function collectCached(
  * same pool resolves to the real current episode (10, with WF PT-BR present). With no aliases
  * `namesSeries` is no gate, matching the scorer's own behaviour in smoke mode.
  */
-function resolveEpisodePolicy(collected: Collected, policy: string | undefined, aliases: readonly string[]): { episode?: number; maxNamed: number | null; namingMax: number } {
-  if (policy === undefined || !policy.includes('maior episodio numerado')) return { maxNamed: null, namingMax: 0, episode: undefined };
+function resolveEpisodePolicy(
+  collected: Collected,
+  policy: string | undefined,
+  aliases: readonly string[],
+): { episode?: number; maxNamed: number | null; namingMax: number } {
+  if (policy === undefined || !policy.includes('maior episodio numerado'))
+    return { maxNamed: null, namingMax: 0, episode: undefined };
   let maxNamed: number | null = null;
   let namingMax = 0;
   collected.pool.forEach((raw, index) => {
     if (!namesSeries(raw.title, aliases)) return;
     for (const episode of (collected.parsed[index] as ParsedRelease).episodes) {
-      if (maxNamed === null || episode > maxNamed) { maxNamed = episode; namingMax = 1; }
-      else if (episode === maxNamed) namingMax += 1;
+      if (maxNamed === null || episode > maxNamed) {
+        maxNamed = episode;
+        namingMax = 1;
+      } else if (episode === maxNamed) namingMax += 1;
     }
   });
   return { episode: maxNamed === null ? undefined : maxNamed, maxNamed, namingMax };
@@ -509,10 +603,19 @@ async function runCase(
   diagnosticTitles: readonly string[],
   includeDiagnostic: boolean,
 ): Promise<Record<string, unknown>> {
-  const productionTitles = variant === null ? entry.queries.slice(0, MAX_TITLES_PER_INDEXER) : [variant.title];
+  const productionTitles =
+    variant === null ? entry.queries.slice(0, MAX_TITLES_PER_INDEXER) : [variant.title];
   const searchCategories = variant === null ? [...profile.categories] : [...variant.categories];
   const searchSeason = variant?.season ?? caseOf.season;
-  const collected = await collectCached(cache, adapters, productionTitles, profile, searchSeason, searchCategories, variant === null ? browsePages : 0);
+  const collected = await collectCached(
+    cache,
+    adapters,
+    productionTitles,
+    profile,
+    searchSeason,
+    searchCategories,
+    variant === null ? browsePages : 0,
+  );
   const { failures, answered } = collected;
   const resolved = resolveEpisodePolicy(collected, caseOf.episodePolicy, profile.aliases ?? []);
   const effective: EpisodeCase = {
@@ -523,31 +626,39 @@ async function runCase(
   const items = scorePool(collected, profile, effective, runStart);
   const selectables = items.map((item) => item.selectable);
   const mode = effective.episode === undefined ? 'ranked' : 'episode';
-  const ranked = mode === 'episode'
-    ? rankReleasesForEpisode(selectables, effective.episode as number)
-    : selectables.filter((s) => s.verdict === 'accepted' && !isDeadRelease(s)).sort(compareReleases);
-  const choiceRow = mode === 'episode'
-    ? selectBestReleaseForEpisode(selectables, effective.episode as number)
-    : (ranked[0] ?? null);
+  const ranked =
+    mode === 'episode'
+      ? rankReleasesForEpisode(selectables, effective.episode as number)
+      : selectables
+          .filter((s) => s.verdict === 'accepted' && !isDeadRelease(s))
+          .sort(compareReleases);
+  const choiceRow =
+    mode === 'episode'
+      ? selectBestReleaseForEpisode(selectables, effective.episode as number)
+      : (ranked[0] ?? null);
   const byId = new Map(items.map((item) => [item.poolId, item]));
   const choice = choiceRow === null ? null : (byId.get(choiceRow.id) ?? null);
-  const choiceRank = choiceRow === null ? null : ranked.findIndex((row) => row.id === choiceRow.id) + 1;
-  const choicePercentile = choiceRank === null
-    ? null
-    : ranked.length <= 1
-      ? 100
-      : Math.round((1 - (choiceRank - 1) / (ranked.length - 1)) * 1000) / 10;
+  const choiceRank =
+    choiceRow === null ? null : ranked.findIndex((row) => row.id === choiceRow.id) + 1;
+  const choicePercentile =
+    choiceRank === null
+      ? null
+      : ranked.length <= 1
+        ? 100
+        : Math.round((1 - (choiceRank - 1) / (ranked.length - 1)) * 1000) / 10;
   const alive = items.filter((item) => !item.dead && item.seeders !== null);
   const bestBySeeders = [...alive].sort(bySeedersAlive)[0] ?? null;
   // Rival = another release the grab could actually take (inside the ranked pool), not any live
   // row: a rejected foreign-season title with many seeders is evidence, but never an alternative.
   const rankedItems = ranked.flatMap((row) => byId.get(row.id) ?? []);
-  const rivals = choice === null ? rankedItems : rankedItems.filter((item) => item.poolId !== choice.poolId);
+  const rivals =
+    choice === null ? rankedItems : rankedItems.filter((item) => item.poolId !== choice.poolId);
   const bestRivalBySeeders = [...rivals].sort(bySeedersAlive)[0] ?? null;
   const bestRivalByScore = [...rivals].sort((a, b) => b.score - a.score)[0] ?? null;
   const bestByScore = [...items].sort((a, b) => b.score - a.score)[0] ?? null;
   const perIndexerCounts: Record<string, number> = {};
-  for (const item of items) perIndexerCounts[item.indexer] = (perIndexerCounts[item.indexer] ?? 0) + 1;
+  for (const item of items)
+    perIndexerCounts[item.indexer] = (perIndexerCounts[item.indexer] ?? 0) + 1;
   const perQuery = productionTitles.map((query) => ({
     query,
     poolItemsFound: items.filter((item) => item.foundByQueries.includes(query)).length,
@@ -560,7 +671,15 @@ async function runCase(
   if (includeDiagnostic && variant === null && diagnosticTitles.length > 0) {
     diagnosticPools = [];
     for (const title of diagnosticTitles) {
-      const diag = await collectCached(cache, adapters, [title], profile, searchSeason, searchCategories, 0);
+      const diag = await collectCached(
+        cache,
+        adapters,
+        [title],
+        profile,
+        searchSeason,
+        searchCategories,
+        0,
+      );
       const diagItems = scorePool(diag, profile, effective, runStart);
       diagnosticPools.push({
         query: title,
@@ -577,7 +696,10 @@ async function runCase(
     title: entry.title,
     profiles: entry.profiles,
     label: caseOf.label ?? null,
-    variant: variant === null ? null : { label: variant.label, title: variant.title, categories: [...variant.categories] },
+    variant:
+      variant === null
+        ? null
+        : { label: variant.label, title: variant.title, categories: [...variant.categories] },
     season: effective.season ?? null,
     episode: effective.episode ?? null,
     episodePolicy: caseOf.episodePolicy ?? null,
@@ -613,7 +735,9 @@ async function main(): Promise<void> {
     cli = parseCli(process.argv.slice(2));
   } catch (error) {
     if (error instanceof Error && error.message === 'HELP') {
-      process.stdout.write('usage: node scripts/search-coverage/run-coverage.ts --query <title> [--season N] [--episode N] [--aliases a,b] [--indexers nyaa,tokyotosho] [--no-browse|--browse-pages N] [--out path]\n       node scripts/search-coverage/run-coverage.ts --sample <path> [--out path]\npre-step: ./node_modules/.bin/tsc -p packages/indexers/tsconfig.json\n');
+      process.stdout.write(
+        'usage: node scripts/search-coverage/run-coverage.ts --query <title> [--season N] [--episode N] [--aliases a,b] [--indexers nyaa,tokyotosho] [--no-browse|--browse-pages N] [--out path]\n       node scripts/search-coverage/run-coverage.ts --sample <path> [--out path]\npre-step: ./node_modules/.bin/tsc -p packages/indexers/tsconfig.json\n',
+      );
       return;
     }
     throw error;
@@ -623,24 +747,35 @@ async function main(): Promise<void> {
   const sha = baseSha();
   const adapters = getIndexers(cli.indexers.length > 0 ? cli.indexers : undefined);
 
-  const entries: SampleEntry[] = cli.samplePath !== null
-    ? readSample(cli.samplePath)
-    : [{
-        id: 'smoke',
-        title: cli.queries[0] ?? 'unknown',
-        profiles: [],
-        aliases: cli.aliases ?? [],
-        queries: cli.queries,
-        cases: [{ season: cli.season, episode: cli.episode, absolute: cli.absolute, episodesTotal: cli.episodesTotal }],
-        variants: [],
-        raw: null,
-      }];
+  const entries: SampleEntry[] =
+    cli.samplePath !== null
+      ? readSample(cli.samplePath)
+      : [
+          {
+            id: 'smoke',
+            title: cli.queries[0] ?? 'unknown',
+            profiles: [],
+            aliases: cli.aliases ?? [],
+            queries: cli.queries,
+            cases: [
+              {
+                season: cli.season,
+                episode: cli.episode,
+                absolute: cli.absolute,
+                episodesTotal: cli.episodesTotal,
+              },
+            ],
+            variants: [],
+            raw: null,
+          },
+        ];
 
   const results: Record<string, unknown>[] = [];
   const cache: PoolCache = new Map();
   let anyAnswered = false;
   const noteAnswered = (result: Record<string, unknown>): void => {
-    if (typeof result.answeredSearches === 'number' && result.answeredSearches > 0) anyAnswered = true;
+    if (typeof result.answeredSearches === 'number' && result.answeredSearches > 0)
+      anyAnswered = true;
   };
   for (const entry of entries) {
     const profile = mergeScoreProfile(undefined, {
@@ -650,14 +785,36 @@ async function main(): Promise<void> {
     const diagnosticTitles = entry.queries.slice(MAX_TITLES_PER_INDEXER);
     let firstCase = true;
     for (const caseOf of entry.cases) {
-      const result = await runCase(adapters, entry, caseOf, profile, cache, cli.browsePages, runStart, null, diagnosticTitles, firstCase);
+      const result = await runCase(
+        adapters,
+        entry,
+        caseOf,
+        profile,
+        cache,
+        cli.browsePages,
+        runStart,
+        null,
+        diagnosticTitles,
+        firstCase,
+      );
       noteAnswered(result);
       results.push(result);
       firstCase = false;
     }
     for (const variant of entry.variants) {
       for (const caseOf of entry.cases) {
-        const result = await runCase(adapters, entry, caseOf, profile, cache, cli.browsePages, runStart, variant, [], false);
+        const result = await runCase(
+          adapters,
+          entry,
+          caseOf,
+          profile,
+          cache,
+          cli.browsePages,
+          runStart,
+          variant,
+          [],
+          false,
+        );
         noteAnswered(result);
         results.push(result);
       }
@@ -669,11 +826,15 @@ async function main(): Promise<void> {
   const report = {
     generatedAt: runStart,
     baseSha: sha,
-    baseNote: 'etapa B run at contracted base 571761b; origin/develop advanced to fb754d6 during the run with an empty packages/indexers diff (manager measurement, re-verified with git diff before the run)',
+    baseNote:
+      'etapa B run at contracted base 571761b; origin/develop advanced to fb754d6 during the run with an empty packages/indexers diff (manager measurement, re-verified with git diff before the run)',
     samplePath: cli.samplePath,
     mode: cli.samplePath === null ? 'smoke' : 'sample',
     indexers: adapters.map((adapter) => adapter.id),
-    profile: { aliasesBakedPerEntry: 'see results[].title gate via entry aliases in sample mode; smoke default []' },
+    profile: {
+      aliasesBakedPerEntry:
+        'see results[].title gate via entry aliases in sample mode; smoke default []',
+    },
     reproduction: {
       build: './node_modules/.bin/tsc -p packages/indexers/tsconfig.json',
       run: `node scripts/search-coverage/run-coverage.ts ${runArgs}`.trim(),
