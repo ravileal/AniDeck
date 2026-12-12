@@ -31,6 +31,11 @@ import { JUDGEMENT_TALLY, TorrentWatchdogService } from './torrent-watchdog.serv
  * T39 — a `stopped` torrent is judged by its percentage: incomplete accuses (the transfer is dead
  * and the client will never download it), complete is health. The old rule read `stopped` as good
  * and zeroed the strikes forever, which is how a row stayed `published` for eight days.
+ *
+ * S56 — peer-aware swaps: a stalled download (rate 0, idle past the threshold) accrues strikes
+ * even when the probe word is `healthy`; when the swap service keeps the current torrent (no
+ * candidate), strikes restart so the row is simply probed again next cycle — never failed. The
+ * chain cap remains the only health failure, and only on a bad verdict.
  */
 
 const NOW = new Date('2026-11-06T10:10:00.000Z');
@@ -130,7 +135,7 @@ interface Harness {
 
 const build = (
   rows: QueueItem[],
-  options: { config?: AppConfig; healths?: unknown } = {},
+  options: { config?: AppConfig; healths?: unknown; swapKept?: boolean } = {},
 ): Harness => {
   const stateRows = rows;
   const list = vi.fn(async (filter: { state?: string } = {}) =>
@@ -181,7 +186,7 @@ const build = (
       byHash: new Map(hashes.map((hash) => [hash, answer])),
     };
   });
-  const swap = vi.fn(async () => ({ id: 'swap-1' }));
+  const swap = vi.fn(async () => (options.swapKept ? null : { id: 'swap-1' }));
   const swaps = { swap } as unknown as TorrentSwapService;
 
   const wake = vi.fn(async () => undefined);
@@ -406,6 +411,65 @@ describe('TorrentWatchdogService.runOnce', () => {
       lastError: NO_HEALTHY_PEERS,
     });
     expect(tick).toMatchObject({ probed: 1, swaps: 1 });
+  });
+
+  it('keeps probing without failing when the swap keeps the current torrent (S56)', async () => {
+    const harness = build([row({ strikes: 1, chainId: 'root' })], {
+      healths: health(),
+      swapKept: true,
+    });
+
+    const tick = await harness.service.runOnce(NOW);
+
+    const [itemAtSwap] = harness.swap.mock.calls[0] as [QueueItem, TorrentHealth];
+    expect(itemAtSwap.strikes).toBe(2);
+    expect(harness.transition).not.toHaveBeenCalled();
+    expect(harness.rows[0]).toMatchObject({ state: 'published', strikes: 0 });
+    expect(harness.updateHealth).toHaveBeenLastCalledWith(
+      'queue-1',
+      expect.objectContaining({ verdict: 'no_peers', strikes: 0 }),
+    );
+    expect(tick).toMatchObject({ probed: 1, swaps: 0 });
+  });
+
+  it('accuses a stalled download the probe still calls healthy, and swaps at the threshold (S56)', async () => {
+    const stalled = health({
+      verdict: 'healthy',
+      peersConnected: 3,
+      rateDownload: 0,
+      idleSeconds: 600,
+      percent: 10,
+    });
+
+    const accruing = build([row({ strikes: 0 })], { healths: stalled });
+    await accruing.service.runOnce(NOW);
+    expect(accruing.updateHealth).toHaveBeenCalledWith(
+      'queue-1',
+      expect.objectContaining({ verdict: 'healthy', strikes: 1 }),
+    );
+    expect(accruing.swap).not.toHaveBeenCalled();
+
+    const swapping = build([row({ strikes: 1, chainId: 'root' })], { healths: stalled });
+    await swapping.service.runOnce(NOW);
+    expect(swapping.swap).toHaveBeenCalledTimes(1);
+  });
+
+  it('never fails a healthy verdict, even with the swap cap reached (S56 teto)', async () => {
+    const harness = build([row({ strikes: 1 })], {
+      healths: health({
+        verdict: 'healthy',
+        peersConnected: 4,
+        rateDownload: 1_000,
+        idleSeconds: 0,
+      }),
+    });
+    harness.countSwaps.mockResolvedValue(2);
+
+    await harness.service.runOnce(NOW);
+
+    expect(harness.swap).not.toHaveBeenCalled();
+    expect(harness.transition).not.toHaveBeenCalled();
+    expect(harness.rows[0]).toMatchObject({ state: 'published', strikes: 0 });
   });
 
   it('leaves the strikes untouched when the probe answers nothing', async () => {

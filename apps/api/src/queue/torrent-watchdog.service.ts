@@ -10,7 +10,7 @@ import type { TorrentHealth } from './dto/torrent-health.dto.js';
 import { isFinished } from './queue.completion-recovery.js';
 import { QueueEventService } from './queue.events.js';
 import { reconcileMissingTorrents } from './queue.reconcile.js';
-import { dueRows, describe, isPaused } from './torrent-watchdog.rows.js';
+import { dueRows, describe, isPaused, isStalledDownload } from './torrent-watchdog.rows.js';
 import { NO_HEALTHY_PEERS, TorrentSwapService } from './torrent-swap.service.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import { TORRENT_HEALTH_PORT } from './torrent-health.port.js';
@@ -217,7 +217,9 @@ export class TorrentWatchdogService implements OnModuleInit {
 
   /** One verdict and its bookkeeping: persist, reset/accrue strikes, swap or fail at the threshold. */
   private async judge(row: QueueItem, health: TorrentHealth, now: Date): Promise<Judgement> {
-    const bad = isBadHealth(health);
+    // S56: a download the probe calls healthy but has not seen move (rate 0, idle past the
+    // stall threshold) accrues strikes like a bad verdict.
+    const bad = isBadHealth(health) || isStalledDownload(health);
     const strikes = nextStrikes(bad, row);
     const updated = await this.queue.updateHealth(row.id, {
       verdict: health.verdict,
@@ -240,6 +242,9 @@ export class TorrentWatchdogService implements OnModuleInit {
 
     if (!bad || strikes < this.config.torrentWatchdogStrikes) return 'probed';
 
+    // S56 teto: this cap is the ONLY health failure — a chain that already performed the maximum
+    // number of real swaps and is still bad at the threshold has nowhere healthy left to go.
+    // A kept torrent records no swap, so it never consumes the cap and never reaches this branch.
     const chainId = current.chainId ?? current.id;
     const performed = await this.queue.countSwapsInChain(chainId);
     if (performed >= this.config.torrentWatchdogMaxSwaps) {
@@ -250,7 +255,19 @@ export class TorrentWatchdogService implements OnModuleInit {
       return 'fail';
     }
 
-    await this.swaps.swap(current, health);
+    const swapped = await this.swaps.swap(current, health);
+    if (swapped === null) {
+      // No usable/healthier candidate: keep this torrent and keep probing it next cycle. The
+      // strike cycle restarts so the candidate search re-runs only after another full threshold
+      // of bad verdicts instead of on every tick.
+      await this.queue.updateHealth(current.id, {
+        verdict: health.verdict,
+        checkedAt: now.toISOString(),
+        details: { ...health },
+        strikes: 0,
+      });
+      return 'probed';
+    }
     return 'swap';
   }
 }
