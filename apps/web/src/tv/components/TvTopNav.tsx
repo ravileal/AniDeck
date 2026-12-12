@@ -95,7 +95,7 @@ function TopNavItem({
  * ink, with a soft halo and a small scale. «Where I am» is a different signal — an accent marker under
  * the word — and the two never compete: while the ring is in the bar, the marker is painted only on
  * the item that also carries the block. Moving the ring off an item takes its marker with it, so one
- * press never leaves two items looking selected (run anime-tracker-ui-v6, operator's defect 3).
+ * press never leaves two items looking selected (run anideck-ui-v6, operator's defect 3).
  */
 export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const navigate = useNavigate();
@@ -105,7 +105,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const { setBrowsing } = useTvSearch();
   const [fieldOpen, setFieldOpen] = useState(false);
   /**
-   * The bar item that carries the ring, mirrored from the DOM focus (run anime-tracker-ui-v6,
+   * The bar item that carries the ring, mirrored from the DOM focus (run anideck-ui-v6,
    * defect 3). «Where the ring is» and «where I am» are two signals; the moment they sit on two
    * different items the previous stop stays painted as selected. While the bar has the ring, the
    * marker of the current screen is only painted on the item that also carries the block of light.
@@ -125,7 +125,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   /*
    * The wall paints the cour while the field is open and empty (operator's correction 8, run
-   * anime-tracker-ui-v5), and the wall lives in another subtree: the one flag is published here.
+   * anideck-ui-v5), and the wall lives in another subtree: the one flag is published here.
    */
   useEffect(() => {
     setBrowsing(fieldOpen);
@@ -194,7 +194,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
       openedFrom.current = fromItem;
       /*
        * The answers are painted by the shelf's wall, and only `/tv` renders it (run
-       * anime-tracker-ui-v3). On the season, the series and the preview the field would open with
+       * anideck-ui-v3). On the season, the series and the preview the field would open with
        * nowhere to show its answers, so the press goes home first and the bar that mounts there
        * answers the request.
        */
@@ -213,7 +213,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   /**
    * The request a bar on another route left behind: the field opens, once, when the wall that
-   * paints the answers is the route (run anime-tracker-ui-v3, regression measured by exec-1).
+   * paints the answers is the route (run anideck-ui-v3, regression measured by exec-1).
    *
    * This used to run on mount only. `/tv` and `/tv/season` render the **same** shell and the same
    * bar, so a press on «Buscar» in the season changed the route without remounting anything — the
@@ -246,11 +246,11 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     /*
      * The field was closed from inside it (Escape on an empty term): the search is over, so the
      * ring goes back to **the wall**, on the card the shelf still paints as focused (run
-     * anime-tracker-ui-v4). Landing on the bar's first item left the viewer one stop above the
+     * anideck-ui-v4). Landing on the bar's first item left the viewer one stop above the
      * screen they were browsing.
      *
      * A search opened from **another route** was a trip to the wall to find its answers (defect 9,
-     * run anime-tracker-ui-v6): closing it gives the route back instead of leaving the viewer on
+     * run anideck-ui-v6): closing it gives the route back instead of leaving the viewer on
      * `/tv`, one screen away from where they pressed «Buscar».
      */
     setFieldOpen(false);
@@ -306,7 +306,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   /*
    * Escape's landing: the field is gone, so the wall paints its card again in this same commit —
-   * and the ring goes back to it, exactly where the viewer left it (run anime-tracker-ui-v4).
+   * and the ring goes back to it, exactly where the viewer left it (run anideck-ui-v4).
    *
    * When the wall has not repainted a card yet (the term was cleared and the cour is still empty),
    * nothing here takes the ring: the shelf's own default stop lands it as soon as a card exists. A

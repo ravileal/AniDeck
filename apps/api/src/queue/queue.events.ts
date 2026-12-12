@@ -6,7 +6,7 @@
  * behind the queue's refresh button. None of them is a state-machine read.
  */
 import { BadGatewayException, Logger } from '@nestjs/common';
-import { IMPORT_ELIGIBLE_STATES, normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { IMPORT_ELIGIBLE_STATES, normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { QueueItem } from '../db/types.js';
 import { IMPORT_ERRORS, toFailure } from '../importer/importer.errors.js';
 import { findEpisodeDownload } from '../series/series.episodes.js';

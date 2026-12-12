@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { parseRelease } from '@ravileal/anime-tracker-indexers';
+import { parseRelease } from '@ravileal/anideck-indexers';
 import { buildTargetPath, normalizeExtension } from './naming.js';
 import { rejectNonVideos, samplePathsOf } from './map.samples.js';
 import type {

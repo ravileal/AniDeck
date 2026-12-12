@@ -190,13 +190,13 @@ describe('pickVideoIndex', () => {
 });
 
 describe('library files and refs', () => {
-  const root = mkdtempSync(join(tmpdir(), 'anime-tracker-thumb-'));
+  const root = mkdtempSync(join(tmpdir(), 'anideck-thumb-'));
 
   it('accepts a regular file inside the library and refuses everything else', () => {
     mkdirSync(join(root, 'Show'), { recursive: true });
     const inside = join(root, 'Show', 'EP01.mkv');
     writeFileSync(inside, 'x');
-    const outside = join(tmpdir(), 'anime-tracker-outside.mkv');
+    const outside = join(tmpdir(), 'anideck-outside.mkv');
     writeFileSync(outside, 'x');
 
     try {

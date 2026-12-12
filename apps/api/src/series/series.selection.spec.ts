@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseRelease, scoreRelease } from '@ravileal/anime-tracker-indexers';
-import type { ParsedRelease, RawRelease } from '@ravileal/anime-tracker-indexers';
+import { parseRelease, scoreRelease } from '@ravileal/anideck-indexers';
+import type { ParsedRelease, RawRelease } from '@ravileal/anideck-indexers';
 import type { ReleaseDto } from '../releases/releases.dto.js';
 import {
   compareReleases,

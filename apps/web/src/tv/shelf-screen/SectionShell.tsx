@@ -11,7 +11,7 @@ import type { TvHomeSection } from './types';
  * posters in a vertical grid in {@link ShelfSection}, episode stills in a one-line carousel in
  * {@link EpisodeRow}.
  *
- * Since run anime-tracker-ui-v6 the shell also paints the **empty answer** of a standing query: the
+ * Since run anideck-ui-v6 the shell also paints the **empty answer** of a standing query: the
  * two ways out (`Lançamentos`, `Biblioteca`) as real buttons, reachable by the remote. They are not
  * ring stops of the wall — a query with no answer leaves the wall with no cards — so the row owns
  * its own small grammar: `←/→` walk it, `↑` gives the caret back to the field, OK/Enter opens the

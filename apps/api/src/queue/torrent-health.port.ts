@@ -12,7 +12,7 @@ import type { TorrentHealthBatch } from './dto/torrent-health.dto.js';
  */
 
 /** DI token; inject with `@Inject(TORRENT_HEALTH_PORT)`. */
-export const TORRENT_HEALTH_PORT = 'ANIME_TRACKER_TORRENT_HEALTH_PORT';
+export const TORRENT_HEALTH_PORT = 'ANIDECK_TORRENT_HEALTH_PORT';
 
 export interface TorrentHealthPort {
   /** One probe for the whole pass; `infoHashes` are already normalised and duplicate-free. */

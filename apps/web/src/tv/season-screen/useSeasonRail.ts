@@ -36,7 +36,7 @@ export function useSeasonRail(input: {
   /** The line `←` handed to the rail; the rail's `→` lands back on it (T66 §1). */
   const handedOver = useRef(0);
   /**
-   * Which row handed the ring over (run anime-tracker-ui-v3): the wall (`←`) or the tabs (`↑`).
+   * Which row handed the ring over (run anideck-ui-v3): the wall (`←`) or the tabs (`↑`).
    *
    * The two land differently on the way back: `←` from the wall puts the ring on that line's first
    * poster (T66 §1), while `↑` from the tabs never moved the ring at all — the bar's `↓` focuses the

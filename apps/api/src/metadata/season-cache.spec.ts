@@ -164,7 +164,7 @@ describe('SeasonCacheStore', () => {
       cache: process.env['SEASON_CACHE_PATH'],
     };
     delete process.env['SEASON_CACHE_PATH'];
-    process.env['DB_PATH'] = '/data/anime-tracker.db';
+    process.env['DB_PATH'] = '/data/anideck.db';
     try {
       expect(new SeasonCacheStore().file).toBe('/data/season-cache.json');
       process.env['SEASON_CACHE_PATH'] = '/tmp/explicit.json';

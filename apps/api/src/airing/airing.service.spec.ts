@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { DeliveryVerifier } from '@ravileal/anime-tracker-event-hub';
+import { DeliveryVerifier } from '@ravileal/anideck-event-hub';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';

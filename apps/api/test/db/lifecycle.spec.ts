@@ -32,7 +32,7 @@ import { createTempDatabase } from './helpers.js';
 
 const dirs: string[] = [];
 const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'anime-tracker-lifecycle-'));
+  const dir = mkdtempSync(join(tmpdir(), 'anideck-lifecycle-'));
   dirs.push(dir);
   return dir;
 };

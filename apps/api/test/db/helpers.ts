@@ -15,7 +15,7 @@ import type { DatabaseContext } from '../../src/db/index.js';
  */
 export const workerDatabasePath = (label = 'db'): string => {
   const worker = process.env.VITEST_WORKER_ID ?? process.env.VITEST_POOL_ID ?? '0';
-  const dir = mkdtempSync(join(tmpdir(), `anime-tracker-${label}-w${worker}-`));
+  const dir = mkdtempSync(join(tmpdir(), `anideck-${label}-w${worker}-`));
   return join(dir, 'test.db');
 };
 

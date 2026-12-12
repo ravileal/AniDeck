@@ -27,7 +27,7 @@
  * `scroll-padding-top` and the ring's `getBoundingClientRect()` pass agree about where the top edge
  * ends: a card that lands under it was the cut the viewer saw when coming back to the first item.
  *
- * The ring (run anime-tracker-ui-v5, scoped to the cover in v8): every focused card wears the brand
+ * The ring (run anideck-ui-v5, scoped to the cover in v8): every focused card wears the brand
  * ring — a 3px band of `--tv-brand-grad` (drawn inside the media box so the rounded corner never has
  * to be guessed) plus the pink/amber glow (28/44px) — and the cover takes a 1.06 zoom, while the
  * other cards of its line drop to 0.72: one line lit instead of six equal weights. All colours come
@@ -78,7 +78,7 @@
   padding: 24px 0 72px;
   overflow-x: hidden;
   /*
-   * The page scrolls vertically for real (run anime-tracker-ui-v5): the wheel moves the wall and the
+   * The page scrolls vertically for real (run anideck-ui-v5): the wheel moves the wall and the
    * ring's own pass keeps moving `scrollTop`; what stays invisible is only the bar. `scrollbar-width`
    * is the Firefox/new-Chromium property, the `::-webkit-scrollbar` rule below is the older Chromium
    * one — the app ships on both, and neither may paint a track over the wall.
@@ -269,7 +269,7 @@
 }
 
 /*
- * The one ring of the mode (run anime-tracker-ui-v5): the brand gradient, 3px, hugging the inside of
+ * The one ring of the mode (run anideck-ui-v5): the brand gradient, 3px, hugging the inside of
  * the poster — the same band «Lançando recentemente» draws on its episode stills, so a focused card
  * is the same object everywhere. It is drawn inside because the thumb clips its own image: a band
  * outside would need the mask to guess the 2:3 box, while `inset: 0` + `padding: 3px` + the XOR mask

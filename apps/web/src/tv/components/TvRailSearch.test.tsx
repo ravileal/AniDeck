@@ -6,7 +6,7 @@ import { TvSearchProvider } from '../tvSearch';
 import { TvStageProvider } from '../tvStageProvider';
 
 /**
- * The field's own remote (run anime-tracker-ui-v6, defects 8 and 9).
+ * The field's own remote (run anideck-ui-v6, defects 8 and 9).
  *
  * Three focuses share one row — the arrow, the input and «Limpar» — so the arrows must be a path,
  * never a dead end. Each case measures ANTES / DURANTE / DEPOIS with the negative that matters:

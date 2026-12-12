@@ -14,7 +14,7 @@
  */
 
 /** DI token; inject with `@Inject(HUB_ACTIVITY_PORT)`. */
-export const HUB_ACTIVITY_PORT = 'ANIME_TRACKER_HUB_ACTIVITY_PORT';
+export const HUB_ACTIVITY_PORT = 'ANIDECK_HUB_ACTIVITY_PORT';
 
 export interface HubActivityPort {
   /** `true` = resumed (active), `false` = paused. Never throws. */

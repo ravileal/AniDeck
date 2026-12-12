@@ -16,12 +16,12 @@
  *
  * ## The shim mirrors each package's real `exports` — and that is not cosmetic
  *
- * `@ravileal/anime-tracker-domain` exposes `./episodic-formats` as a subpath export:
+ * `@ravileal/anideck-domain` exposes `./episodic-formats` as a subpath export:
  * `exports['./episodic-formats'] -> './dist/episodic-formats.js'` in
  * `packages/domain/package.json`, sourced from `packages/domain/src/episodic-formats.ts`, and
  * `tsc -p packages/domain` does emit that file. The first api import of a subpath
  * (`apps/api/src/series/series.format.ts`) used to die here with
- * `ERR_MODULE_NOT_FOUND … /anime-tracker-domain/episodic-formats`.
+ * `ERR_MODULE_NOT_FOUND … /anideck-domain/episodic-formats`.
  *
  * That was a **harness limitation, not an app defect**, and the split was measured, so nobody
  * has to re-litigate it: the same `src` + `dist` under the real manifest resolve the subpath and
@@ -65,9 +65,9 @@ const apiRoot = join(repoRoot, 'apps', 'api');
 const CACHE_DIR = join(apiRoot, 'node_modules', '.cache');
 
 const WORKSPACE_PACKAGES = [
-  { name: '@ravileal/anime-tracker-domain', dir: 'domain' },
-  { name: '@ravileal/anime-tracker-indexers', dir: 'indexers' },
-  { name: '@ravileal/anime-tracker-event-hub', dir: 'event-hub' },
+  { name: '@ravileal/anideck-domain', dir: 'domain' },
+  { name: '@ravileal/anideck-indexers', dir: 'indexers' },
+  { name: '@ravileal/anideck-event-hub', dir: 'event-hub' },
 ] as const;
 
 /** The harness `apps/api/test/helpers.ts` uses, run inside the compiled tree. */
@@ -224,7 +224,7 @@ const shimManifest = (name: string, dir: string, treeDir: string): Record<string
   return manifest;
 };
 
-/** Points `@ravileal/anime-tracker-*` at the compiled sources instead of a missing `dist/`. */
+/** Points `@ravileal/anideck-*` at the compiled sources instead of a missing `dist/`. */
 const linkWorkspacePackages = (outDir: string): void => {
   writeFileSync(join(outDir, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   const scope = join(outDir, 'node_modules', '@ravileal');

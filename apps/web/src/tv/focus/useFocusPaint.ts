@@ -33,7 +33,7 @@ const focusInDialog = (): boolean =>
  *
  * The navigation is deliberately **not** here: this effect only runs while the grid owns the ring
  * (`ringOwner === 'grid'`), so a bar item holding the focus at that moment is a stale restore (a
- * history navigation, a route change) and the ring must take it back (run anime-tracker-ui-v8,
+ * history navigation, a route change) and the ring must take it back (run anideck-ui-v8,
  * defeito 3). While the bar legitimately owns the ring the effect has already returned.
  *
  * The `ringOwner === 'grid'` guard is therefore what keeps this safe: it is the only thing standing
@@ -66,7 +66,7 @@ export function useFocusPaint(options: FocusPaintOptions): void {
    * search field) owning it, the screen paints nothing and must not pull the focus out of the
    * navigation. This is what makes a history return deterministic: the browser restores the bar
    * item's focus, the bar's claim moves `ringOwner` to `grid`, and this effect — re-run by that
-   * change — gives the focus back to the card the ring kept (run anime-tracker-ui-v8, defeito 3).
+   * change — gives the focus back to the card the ring kept (run anideck-ui-v8, defeito 3).
    */
   const { ringOwner } = useTvStage();
   /**

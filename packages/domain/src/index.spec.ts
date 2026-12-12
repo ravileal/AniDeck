@@ -3,7 +3,7 @@ import * as domain from './index.js';
 
 describe('domain package', () => {
   it('is wired under its workspace name', () => {
-    expect(domain.DOMAIN_PACKAGE).toBe('@ravileal/anime-tracker-domain');
+    expect(domain.DOMAIN_PACKAGE).toBe('@ravileal/anideck-domain');
   });
 
   it('exports the whole shared vocabulary from the barrel', () => {

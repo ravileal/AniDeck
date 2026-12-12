@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import { QUEUE_REPOSITORY, RELEASE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository, ReleaseRepository } from '../db/ports.js';
 import type { DownloadSwap, QueueItem } from '../db/types.js';

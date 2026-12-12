@@ -1,5 +1,5 @@
-import type { IndexerAdapter } from '@ravileal/anime-tracker-indexers';
-import { NYAA_BROWSE_PAGE_LIMIT } from '@ravileal/anime-tracker-indexers';
+import type { IndexerAdapter } from '@ravileal/anideck-indexers';
+import { NYAA_BROWSE_PAGE_LIMIT } from '@ravileal/anideck-indexers';
 import type { ReleaseSearchInput } from './releases.port.js';
 
 /** One alias's adapter request: only the primary alias buys the browse pass (T34.3). */

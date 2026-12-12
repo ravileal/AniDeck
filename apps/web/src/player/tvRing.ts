@@ -50,7 +50,7 @@ export interface TvRingStops {
   seek: HTMLElement | null;
   /** The visible transport buttons, in painting order. */
   row: HTMLElement[];
-  /** The visible action pills above the bar, in painting order (run anime-tracker-ui-v6). */
+  /** The visible action pills above the bar, in painting order (run anideck-ui-v6). */
   pills: HTMLElement[];
 }
 
@@ -116,7 +116,7 @@ export function tvRingAction(
 }
 
 /**
- * The action the bar hands the ring to on `↑` (run anime-tracker-ui-v6, defeito 7): «Pular abertura»
+ * The action the bar hands the ring to on `↑` (run anideck-ui-v6, defeito 7): «Pular abertura»
  * first, «Próximo episódio» when it is the only one painted. `null` — no pill painted — keeps the
  * old clamp.
  */
@@ -141,7 +141,7 @@ function seekAction(stops: TvRingStops, key: string): TvRingAction {
     return to === null ? { kind: 'stay' } : { kind: 'focus', to };
   }
   /*
-   * Run anime-tracker-ui-v6, defeito 7: `↑` on the bar hands the ring to the action pill painted
+   * Run anideck-ui-v6, defeito 7: `↑` on the bar hands the ring to the action pill painted
    * above it («Pular abertura», else «Próximo episódio»). The host used to clamp here, and the clamp
    * ate the one press that reached the verb. With no pill painted the clamp stays: `stay` keeps the
    * library's `tvUp` from hiding the OSD, and leaving is Voltar (Escape/461), which no ring movement

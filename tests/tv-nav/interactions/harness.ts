@@ -10,7 +10,7 @@ import type { ArrowKey } from '../graph';
  *
  * The arrow suite reloads a document per measurement and never presses OK, so `tvFocusMemory` stays
  * empty and the ring always opens on the screen's own first card. This suite presses OK — and OK on
- * a shelf card is exactly what writes `anime-tracker:tv-focus:shelf`. A second measurement taken in
+ * a shelf card is exactly what writes `anideck:tv-focus:shelf`. A second measurement taken in
  * the same context would then open on the remembered card and replay its approach path from the
  * wrong stop, measuring a different control under the target's name (that is how a replay silently
  * turns "the third card" into "the fourth"). Clearing the memory *before* the navigation is what
@@ -19,7 +19,7 @@ import type { ArrowKey } from '../graph';
  */
 
 /** The storage prefix `tvFocusMemory` writes under; read from the app's own module would need React. */
-const FOCUS_KEY_PREFIX = 'anime-tracker:tv-focus:';
+const FOCUS_KEY_PREFIX = 'anideck:tv-focus:';
 
 /** Forgets where the ring was, on the origin the document is already on. */
 export async function resetFocusMemory(page: Page): Promise<void> {

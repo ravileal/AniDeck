@@ -127,7 +127,7 @@ afterEach(() => {
 });
 
 /**
- * Defeito 7 (run anime-tracker-ui-v6): o host lê as pílulas pintadas do DOM e entrega `↑` do slider
+ * Defeito 7 (run anideck-ui-v6): o host lê as pílulas pintadas do DOM e entrega `↑` do slider
  * a elas; `↓` volta ao slider; OK segue para a lib (que clica no botão focado, uma vez).
  */
 describe('useTvRing — the action pills above the bar', () => {

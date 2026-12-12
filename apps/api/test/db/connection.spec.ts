@@ -32,7 +32,7 @@ const clients: Knex[] = [];
 
 /** A throwaway directory; the file inside it is this spec's alone. */
 const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'anime-tracker-connection-'));
+  const dir = mkdtempSync(join(tmpdir(), 'anideck-connection-'));
   dirs.push(dir);
   return dir;
 };
@@ -128,7 +128,7 @@ describe('sqlite test connection', () => {
     dirs.push(dirname(first), dirname(second));
 
     expect(first).not.toBe(second);
-    expect(first).not.toBe('./data/anime-tracker.db');
+    expect(first).not.toBe('./data/anideck.db');
     expect(dirname(first)).toContain(
       `w${process.env.VITEST_WORKER_ID ?? process.env.VITEST_POOL_ID ?? '0'}`,
     );

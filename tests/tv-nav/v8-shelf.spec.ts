@@ -6,7 +6,7 @@ import { openRoute, prepare, settleFocus } from './harness';
 import { SCREENS } from './screens';
 
 /**
- * The operator's v8 shelf defects, measured at 1920×1080 (run anime-tracker-ui-v8, FRENTE C).
+ * The operator's v8 shelf defects, measured at 1920×1080 (run anideck-ui-v8, FRENTE C).
  *
  * Two defects live here, both about **what the browser really paints**, never about the sheet:
  *
@@ -28,7 +28,7 @@ import { SCREENS } from './screens';
 
 const PRINTS =
   process.env.V8_PRINTS ??
-  path.join('/home/ravi/.local/state/nrv-orch/runs/anime-tracker-ui-v8/prints/C-shelf');
+  path.join('/home/ravi/.local/state/nrv-orch/runs/anideck-ui-v8/prints/C-shelf');
 const PHASE = process.env.V8_PHASE ?? 'adhoc';
 const OUT = path.join(PRINTS, PHASE);
 

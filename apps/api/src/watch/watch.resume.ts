@@ -1,4 +1,4 @@
-import { isGrabActiveState } from '@ravileal/anime-tracker-domain';
+import { isGrabActiveState } from '@ravileal/anideck-domain';
 import type { QueueItem, QueuePhase } from '../db/types.js';
 import { queuePhaseOf } from '../db/types.js';
 import type { EpisodeDto } from '../series/series.dto.js';

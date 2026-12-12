@@ -1,8 +1,8 @@
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
-import { DeliveryVerifier } from '@ravileal/anime-tracker-event-hub';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { DeliveryVerifier } from '@ravileal/anideck-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../config/config.js';

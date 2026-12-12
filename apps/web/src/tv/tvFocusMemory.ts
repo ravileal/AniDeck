@@ -18,7 +18,7 @@
  * throws on `sessionStorage`, and focus restoration is a nicety — it must never break the screen.
  */
 
-const KEY_PREFIX = 'anime-tracker:tv-focus:';
+const KEY_PREFIX = 'anideck:tv-focus:';
 
 /** A screen name plus, when it makes sense, the id of what the screen shows (`series:4`). */
 export const tvFocusMemory = {

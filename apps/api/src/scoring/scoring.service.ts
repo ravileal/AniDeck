@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
-import type { ScoringValueSets, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anideck-indexers';
+import type { ScoringValueSets, SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import { SETTINGS_REPOSITORY } from '../db/nest.providers.js';
 import type { SettingsRepository } from '../db/ports.js';
 import {

@@ -2,7 +2,7 @@ import type {
   ScoringValueSets,
   ScoringWeights,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 
 /**
  * Response and request shapes of the scoring endpoints (task T9.11, one global profile in T11.2).

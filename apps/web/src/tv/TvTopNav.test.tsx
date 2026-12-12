@@ -10,7 +10,7 @@ import { TvStageProvider } from './tvStageProvider';
 import { useTvStage } from './tvStage';
 
 /**
- * The top bar as the operator's remote drives it (run anime-tracker-ui-v6, defects 3 and 9-visual).
+ * The top bar as the operator's remote drives it (run anideck-ui-v6, defects 3 and 9-visual).
  *
  * Two facts are pinned here, both measured as **states**, not as pixels:
  *

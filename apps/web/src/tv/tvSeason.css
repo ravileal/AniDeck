@@ -124,7 +124,7 @@
 }
 
 /*
- * The chosen chip is the branded one (run anime-tracker-ui-v6, defeito 5): the accent green left the
+ * The chosen chip is the branded one (run anideck-ui-v6, defeito 5): the accent green left the
  * tab too — the active state wears `--tv-brand-grad` with the page's ink, the same treatment the
  * series chip uses. Contrast measured on both stops: 6.2:1 (pink) and 9.2:1 (amber), above the
  * 4.5:1 a 18 px bold label needs.
@@ -152,7 +152,7 @@
   position: absolute;
   inset: -3px;
   padding: 3px;
-  /* Run anime-tracker-ui-v7, defeito 5: the ring's radius is the button's, never a guessed one. */
+  /* Run anideck-ui-v7, defeito 5: the ring's radius is the button's, never a guessed one. */
   border-radius: inherit;
   background: var(--tv-brand-grad);
   -webkit-mask:
@@ -264,7 +264,7 @@
   padding: 5px 12px;
   border-radius: 999px;
   background: rgb(11 20 34 / 86%);
-  /* The brand's pink reads as the highlight on the navy scrim (run anime-tracker-ui-v6, defeito 5). */
+  /* The brand's pink reads as the highlight on the navy scrim (run anideck-ui-v6, defeito 5). */
   color: var(--tv-brand-from);
   font-size: 13px;
   font-weight: 700;

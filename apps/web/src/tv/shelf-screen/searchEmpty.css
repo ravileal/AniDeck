@@ -1,5 +1,5 @@
 /*
- * The empty answer of a standing query (run anime-tracker-ui-v6, defect 11).
+ * The empty answer of a standing query (run anideck-ui-v6, defect 11).
  *
  * Two ways out, side by side at the wall's own 64px margin, with the mode's ring: a 3px band of
  * `--tv-brand-grad` (the same XOR mask the bar's controls use) plus the pink/amber glow. The row is

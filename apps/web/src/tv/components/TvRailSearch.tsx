@@ -52,7 +52,7 @@ export interface TvRailSearchProps {
   /** Escape on an already-empty field: the rail closes itself (`limpar` was not what was asked). */
   onDismiss?: () => void;
   /**
-   * The way back to the menu of the bar (operator's correction 9, run anime-tracker-ui-v5). Given
+   * The way back to the menu of the bar (operator's correction 9, run anideck-ui-v5). Given
    * only by the bar: the field then paints the arrow on its left edge.
    */
   onBack?: () => void;
@@ -129,7 +129,7 @@ export function TvRailSearch({
       return;
     }
     /*
-     * `→` at the end of the text is the way to «Limpar» (run anime-tracker-ui-v6, defect 9): the
+     * `→` at the end of the text is the way to «Limpar» (run anideck-ui-v6, defect 9): the
      * caret has nowhere to go, so the press belongs to the next control of the row instead of being
      * swallowed. Anywhere else in the text the press is the caret's and never steals the focus.
      */
@@ -153,7 +153,7 @@ export function TvRailSearch({
         return;
       }
       /*
-       * A standing query with no answer is the empty state's row now (run anime-tracker-ui-v6,
+       * A standing query with no answer is the empty state's row now (run anideck-ui-v6,
        * defect 11): ↓ leaves the field for the first way out instead of staying trapped in the
        * caret. Nothing else to reach (the cour still loading, a closed field): the press bubbles.
        */

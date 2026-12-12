@@ -13,14 +13,14 @@ import {
   isLegacyValueSetName,
   mergeScoreProfile,
   validateScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type {
   AttributeSet,
   LegacyValueSetName,
   ScoringValueSets,
   ScoringWeights,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import { BadRequestException } from '@nestjs/common';
 import type { ScoringProfilePatch } from '../series/series.scoring.dto.js';
 

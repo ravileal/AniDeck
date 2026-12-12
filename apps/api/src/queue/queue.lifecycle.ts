@@ -9,8 +9,8 @@
  * the repository cannot amend the row it just wrote.
  */
 import { BadGatewayException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
-import { CANCELLED_BY_USER, normaliseInfoHash } from '@ravileal/anime-tracker-domain';
-import type { PublishResult } from '@ravileal/anime-tracker-event-hub';
+import { CANCELLED_BY_USER, normaliseInfoHash } from '@ravileal/anideck-domain';
+import type { PublishResult } from '@ravileal/anideck-event-hub';
 import type { QueueItem, Release } from '../db/types.js';
 import { isActiveQueueState, isDismissableQueueState, isTerminalQueueState } from '../db/types.js';
 import type { PlayerPort } from '../player/player.port.js';

@@ -5,7 +5,7 @@ import type {
   EventPublisherPort,
   PublishOptions,
   PublishResult,
-} from '@ravileal/anime-tracker-event-hub';
+} from '@ravileal/anideck-event-hub';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/config.js';

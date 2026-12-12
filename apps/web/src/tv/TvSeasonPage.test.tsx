@@ -721,7 +721,7 @@ describe('<TvSeasonPage /> — the remote', () => {
 
     press('ArrowUp');
     expect(focusedId()).toBe('tab:current');
-    // The tab order is past → current → next (run anime-tracker-ui-v6, defeito 6): «próxima» is one
+    // The tab order is past → current → next (run anideck-ui-v6, defeito 6): «próxima» is one
     // step right of «atual», and «passadas» is the first one, one step left.
     press('ArrowRight');
     expect(focusedId()).toBe('tab:next');
@@ -748,7 +748,7 @@ describe('<TvSeasonPage /> — the remote', () => {
   });
 
   /**
-   * Defeito 6 (run anime-tracker-ui-v6): a linha de abas e o anel obedecem ao calendário — passada,
+   * Defeito 6 (run anideck-ui-v6): a linha de abas e o anel obedecem ao calendário — passada,
    * atual, próxima. A abertura continua na atual (o índice 1); o que muda é para onde o `←`/`→` leva.
    */
   it('as abas pintam passada → atual → próxima e o anel anda nessa ordem, sem dar a volta', async () => {
@@ -934,7 +934,7 @@ describe('← on the wall opens the bar (T66 §1)', () => {
 
     const bar = document.querySelector('[data-tv-topnav]') as HTMLElement;
     /*
-     * Run anime-tracker-ui-v6 (defeito 3, F1): entering the bar focuses the item of the **route** —
+     * Run anideck-ui-v6 (defeito 3, F1): entering the bar focuses the item of the **route** —
      * «Lançamentos» on this screen — not always the first one. The ring on the screen still plays
      * its part: `↓` hands it back to the line it left from.
      */
@@ -943,7 +943,7 @@ describe('← on the wall opens the bar (T66 §1)', () => {
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Biblioteca' }));
     expect(bar).not.toBeNull();
     /*
-     * Run anime-tracker-ui-v8 (defeito 3): the wall keeps its own stop, but paints **nothing** while
+     * Run anideck-ui-v8 (defeito 3): the wall keeps its own stop, but paints **nothing** while
      * the bar owns the ring — the bar item is the only selected control on screen.
      */
     expect(focusedId()).toBeNull();
@@ -970,7 +970,7 @@ describe('← on the wall opens the bar (T66 §1)', () => {
   });
 
   /*
-   * Run anime-tracker-ui-v3: a barra é a linha acima do cabeçalho, então `↑` nas abas também
+   * Run anideck-ui-v3: a barra é a linha acima do cabeçalho, então `↑` nas abas também
    * entrega o anel a ela — antes deste teste o `↑` clampava e a barra era inalcançável pelo controle.
    */
   it('↑ nas abas também entrega o anel à barra', async () => {
@@ -1016,7 +1016,7 @@ describe('← on the wall opens the bar (T66 §1)', () => {
 });
 
 /**
- * O verde do accent saiu de /tv/season (run anime-tracker-ui-v6, defeito 5): item, aba e botão de
+ * O verde do accent saiu de /tv/season (run anideck-ui-v6, defeito 5): item, aba e botão de
  * ação vestem a marca — gradiente de 3 px para foco, `--tv-brand-grad` com a tinta da página para o
  * estado ativo. A folha é lida como escrita (jsdom não resolve `var()`), e a folha inteira não pode
  * citar o token antigo.
@@ -1044,7 +1044,7 @@ const seasonRule = (selector: string): string => {
   return '';
 };
 
-describe('o verde do accent saiu da temporada (run anime-tracker-ui-v6, defeito 5)', () => {
+describe('o verde do accent saiu da temporada (run anideck-ui-v6, defeito 5)', () => {
   it('nenhuma regra da folha da temporada cita o accent', () => {
     const source = seasonCss();
     expect(source.length).toBeGreaterThan(0);
@@ -1061,11 +1061,11 @@ describe('o verde do accent saiu da temporada (run anime-tracker-ui-v6, defeito 
 });
 
 /**
- * Run anime-tracker-ui-v8, defeito 4: no card de anime o anel, o zoom e a sombra são da **imagem**
+ * Run anideck-ui-v8, defeito 4: no card de anime o anel, o zoom e a sombra são da **imagem**
  * da capa. Isto substitui a regra do v7 (anel no card inteiro): título e meta ficam fora do anel,
  * sem escala e sem sombra no card.
  */
-describe('o anel da temporada é da capa, não do card inteiro (run anime-tracker-ui-v8, defeito 4)', () => {
+describe('o anel da temporada é da capa, não do card inteiro (run anideck-ui-v8, defeito 4)', () => {
   it('o `.tv-tile` focado não escala nem sombreia', () => {
     const tile = seasonRule("[data-tv-season] .tv-tile[data-focused='true']");
     expect(tile).not.toMatch(/transform:\s*scale/);

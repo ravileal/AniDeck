@@ -34,7 +34,4 @@ export * from './series/title';
  * The barrel re-exports instead of redefining, so the pair of files that used to be byte-identical
  * is now one file that both packages import.
  */
-export {
-  EPISODIC_FORMATS,
-  isEpisodicFormat,
-} from '@ravileal/anime-tracker-domain/episodic-formats';
+export { EPISODIC_FORMATS, isEpisodicFormat } from '@ravileal/anideck-domain/episodic-formats';

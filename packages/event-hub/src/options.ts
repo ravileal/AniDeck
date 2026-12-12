@@ -47,7 +47,7 @@ export const DEFAULT_HUB_URL = 'http://127.0.0.1:8095';
  * The api's DI token for its frozen config object. Duplicated on purpose: importing
  * `apps/api` from a library would invert the dependency, and Nest matches string tokens by value.
  */
-export const APP_CONFIG_TOKEN = 'ANIME_TRACKER_APP_CONFIG';
+export const APP_CONFIG_TOKEN = 'ANIDECK_APP_CONFIG';
 
 const firstNonEmpty = (...values: readonly (string | undefined)[]): string | undefined => {
   for (const value of values) {

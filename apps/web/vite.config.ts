@@ -11,7 +11,7 @@ export default defineConfig({
   // dev server and the test run depend on a prior `nx build`.
   resolve: {
     alias: {
-      '@ravileal/anime-tracker-domain/episodic-formats': fromRoot(
+      '@ravileal/anideck-domain/episodic-formats': fromRoot(
         '../../packages/domain/src/episodic-formats.ts',
       ),
     },

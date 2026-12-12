@@ -18,7 +18,7 @@
  * 3. **nothing**: no magnet and no infohash means this release has no handle the player can use,
  *    and the caller answers `magnet_unavailable` instead of inventing a torrent.
  */
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
 
 /**
  * Announce URLs the tracker's own feeds publish, in feed order and de-duplicated.

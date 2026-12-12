@@ -2,7 +2,7 @@
  * Domain barrel: the only entry point other packages import. Pure TypeScript — no IO, no network.
  * Everything here is a type (contracts §DTOs) or a total function (state machine, guards, rules).
  */
-export const DOMAIN_PACKAGE = '@ravileal/anime-tracker-domain';
+export const DOMAIN_PACKAGE = '@ravileal/anideck-domain';
 
 export type {
   AudioTrack,

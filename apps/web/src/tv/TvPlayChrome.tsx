@@ -27,7 +27,7 @@ export function TvPlayNotice({
   /** Offered only when the failure is the player's: a route with no answer has nothing to retry. */
   onRetry?: () => void;
   /**
-   * The way out's words, from the play's origin (run anime-tracker-ui-v6, defeito 10): «Voltar para a
+   * The way out's words, from the play's origin (run anideck-ui-v6, defeito 10): «Voltar para a
    * série» only when the series is behind it; a play born on the home says «Voltar».
    */
   backLabel?: string;

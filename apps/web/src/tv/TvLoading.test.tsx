@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { TvLoading } from './TvLoading';
 
 /**
- * The one loading block of the TV mode (operator's correction 10, run anime-tracker-ui-v5).
+ * The one loading block of the TV mode (operator's correction 10, run anideck-ui-v5).
  *
  * Every screen that is still reading used to say a loose «Carregando…» in its own words, with its
  * own spacing. The correction asks for a visible, consistent loading in the splash's language: the

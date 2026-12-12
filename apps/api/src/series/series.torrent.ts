@@ -1,4 +1,4 @@
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { Episode, QueueItemWithContext } from '../db/types.js';
 import { findEpisodeDownload } from './series.episodes.js';
 import type { FileRemovedPayload, TorrentAction } from './series.events.js';

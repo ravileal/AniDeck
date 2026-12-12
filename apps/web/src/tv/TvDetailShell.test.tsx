@@ -74,7 +74,7 @@ describe('TvDetailShell', () => {
   });
 
   /*
-   * Run anime-tracker-ui-v3: as respostas da busca são pintadas pela parede, que só existe em `/tv`.
+   * Run anideck-ui-v3: as respostas da busca são pintadas pela parede, que só existe em `/tv`.
    * Na série, `s` abre um campo sem destino — então a tecla leva a tela para a parede e deixa o
    * pedido do campo para a barra que monta lá (uma vez; o `claim` é do teste seguinte).
    */

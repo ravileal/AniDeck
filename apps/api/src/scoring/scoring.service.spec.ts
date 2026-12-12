@@ -5,9 +5,9 @@ import {
   parseRelease,
   scoreRelease,
   scoreWithContext,
-} from '@ravileal/anime-tracker-indexers';
-import type { RawRelease } from '@ravileal/anime-tracker-indexers';
-import type { AttributeSet } from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
+import type { RawRelease } from '@ravileal/anideck-indexers';
+import type { AttributeSet } from '@ravileal/anideck-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SCORING_PROFILE_KEY } from '../db/repositories/settings.repository.js';

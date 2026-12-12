@@ -1,5 +1,5 @@
 import type { Logger } from '@nestjs/common';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { EpisodeFile } from '../db/types.js';
 import type { FileRemovedPayload, TorrentAction } from './series.events.js';
 import { fileRemovedKey } from './series.events.js';

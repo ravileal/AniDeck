@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLiveDownloadState, normaliseInfoHashOrNull } from '@ravileal/anime-tracker-domain';
+import { isLiveDownloadState, normaliseInfoHashOrNull } from '@ravileal/anideck-domain';
 import type { Episode, QueueItemWithContext } from '../db/types.js';
 import {
   deletedFromLibrary,

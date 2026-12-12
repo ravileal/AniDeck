@@ -1,5 +1,5 @@
-import type { ReleaseDescription } from '@ravileal/anime-tracker-indexers';
-import type { IndexerId } from '@ravileal/anime-tracker-indexers';
+import type { ReleaseDescription } from '@ravileal/anideck-indexers';
+import type { IndexerId } from '@ravileal/anideck-indexers';
 
 /** The shapes shared by the description service and its reference hop (T14.1, T33.1). */
 

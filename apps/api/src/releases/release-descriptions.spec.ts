@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DESCRIPTION_PARSER_VERSION } from '@ravileal/anime-tracker-indexers';
+import { DESCRIPTION_PARSER_VERSION } from '@ravileal/anideck-indexers';
 import {
   DESCRIPTION_CACHE_TTL_MS,
   DESCRIPTION_FETCH_CONCURRENCY,

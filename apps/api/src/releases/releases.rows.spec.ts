@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  ParsedRelease,
-  RawRelease,
-  SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+import type { ParsedRelease, RawRelease, SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import type { Series } from '../db/types.js';
 import type { SecondLevelRow } from '../scoring/second-level.js';
 import { buildReleaseRows } from './releases.rows.js';

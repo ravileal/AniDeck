@@ -46,7 +46,7 @@ export function seasonKeyAction(input: SeasonKeyInput): SeasonKeyAction | null {
   if (focused === null || !hasRail) return null;
 
   /*
-   * The bar is the row above the header (run anime-tracker-ui-v3): on the tabs row, `↑` hands the
+   * The bar is the row above the header (run anideck-ui-v3): on the tabs row, `↑` hands the
    * ring to it — the same seam the shelf uses on the first line of the library, and the only way a
    * remote reaches «Biblioteca»/«Buscar» from this screen.
    */

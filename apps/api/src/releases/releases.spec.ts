@@ -9,8 +9,8 @@ import {
   parseRelease,
   scoreRelease,
   scoreWithContext,
-} from '@ravileal/anime-tracker-indexers';
-import type { AttributeSet, IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
+import type { AttributeSet, IndexerId, RawRelease } from '@ravileal/anideck-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createValidationPipe } from '../common/validation.js';

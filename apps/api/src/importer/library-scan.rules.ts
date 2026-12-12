@@ -10,7 +10,7 @@
  * an earlier import, and the scan leaves it untouched).
  */
 
-import { normalizeTitle, parseRelease, titleMatchScore } from '@ravileal/anime-tracker-indexers';
+import { normalizeTitle, parseRelease, titleMatchScore } from '@ravileal/anideck-indexers';
 import path from 'node:path';
 import type { Series } from '../db/types.js';
 import type { LibraryScanAdoption } from './library-scan.adopt.rules.js';

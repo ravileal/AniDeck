@@ -122,7 +122,7 @@ describe('<App /> shell', () => {
     render(<App />);
 
     expect(hasSidebar()).toBe(true);
-    expect(screen.getByRole('link', { name: 'anime-tracker' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'AniDeck' })).toBeTruthy();
     const sections = screen.getByRole('navigation', { name: 'Seções' });
     expect(within(sections).getAllByRole('link')).toHaveLength(4);
     expect(within(sections).getByRole('link', { name: 'Temporada' })).toBeTruthy();
@@ -164,7 +164,7 @@ describe('<App /> shell', () => {
     render(<App />);
 
     expect(await screen.findByText('Página não encontrada')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'anime-tracker' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'AniDeck' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Seções' })).toBeTruthy();
   });
 
@@ -225,7 +225,7 @@ describe('<App /> TV chrome by route', () => {
     expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
     expect(document.querySelector('.app-shell')?.getAttribute('data-tv-mode')).toBe('true');
     expect(hasSidebar()).toBe(false);
-    expect(screen.queryByRole('link', { name: 'anime-tracker' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'AniDeck' })).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Seções' })).toBeNull();
     // the shelf itself is mounted — the mode did not eat the screen
     await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
@@ -239,7 +239,7 @@ describe('<App /> TV chrome by route', () => {
 
     expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
     expect(hasSidebar()).toBe(false);
-    expect(screen.queryByRole('link', { name: 'anime-tracker' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'AniDeck' })).toBeNull();
     await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
   });
 
@@ -250,7 +250,7 @@ describe('<App /> TV chrome by route', () => {
 
     expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(false);
     expect(hasSidebar()).toBe(true);
-    expect(screen.getByRole('link', { name: 'anime-tracker' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'AniDeck' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Seções' })).toBeTruthy();
     expect(await screen.findByText('Nenhuma série na biblioteca')).toBeTruthy();
   });
@@ -272,7 +272,7 @@ describe('<App /> TV chrome by route', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/tv/series/9'));
     expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
     expect(hasSidebar()).toBe(false);
-    expect(screen.queryByRole('link', { name: 'anime-tracker' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'AniDeck' })).toBeNull();
   });
 });
 

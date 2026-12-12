@@ -1,4 +1,4 @@
-import type { ParsedRelease } from '@ravileal/anime-tracker-indexers';
+import type { ParsedRelease } from '@ravileal/anideck-indexers';
 import type { Release } from '../db/types.js';
 import type { ReleaseDto } from './releases.dto.js';
 

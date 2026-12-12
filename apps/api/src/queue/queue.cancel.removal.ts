@@ -1,7 +1,7 @@
 import { unlink } from 'node:fs/promises';
 import { Logger } from '@nestjs/common';
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
 import type { EpisodeRepository, QueueRepository, SeriesRepository } from '../db/ports.js';
 import type { Episode, EpisodeFile, QueueItem, Series } from '../db/types.js';

@@ -54,7 +54,7 @@ const FREEZE_MOTION = `*, *::before, *::after {
 export const TOLERANCE = 8;
 
 /** The storage prefix `tvFocusMemory` writes under; same clearing `interactions/harness.ts` does. */
-const FOCUS_KEY_PREFIX = 'anime-tracker:tv-focus:';
+const FOCUS_KEY_PREFIX = 'anideck:tv-focus:';
 
 /** Forgets where the ring was, so the returning mount opens on the screen's own first stop. */
 async function resetFocusMemory(page: Page): Promise<void> {

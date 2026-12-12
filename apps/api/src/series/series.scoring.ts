@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
-import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anideck-indexers';
+import type { SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { Release, Series } from '../db/types.js';
 import { keepForSeriesTitle, scoringProfile, searchAliases } from '../releases/releases.service.js';

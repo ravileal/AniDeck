@@ -22,7 +22,7 @@
  * The per-candidate tier table lives in `search-rank.tiers.ts` and the stored-row mapping in
  * `search-rank.local.ts`; both are re-exported here so callers keep one import.
  */
-import { normalizeTitle } from '@ravileal/anime-tracker-indexers';
+import { normalizeTitle } from '@ravileal/anideck-indexers';
 import type { AnimeMetadata } from './types.js';
 import { prefixCoverage, tierForProfile, titleMatch, titleProfile } from './search-rank.tiers.js';
 import type { SearchMatchTier } from './search-rank.tiers.js';

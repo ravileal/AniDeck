@@ -287,6 +287,9 @@ const loadDeployment = (
   const playerCompose = existsSync(spec.player)
     ? parseCompose(readFileSync(spec.player, 'utf8'))
     : null;
+  // The media-stack checkout still names the production service `anime-tracker`; the
+  // deploy phase renames it, and until then reading `anideck` would silently drop
+  // production from every assertion below.
   const apiName = id === 'production' ? 'anime-tracker' : 'api';
   const api = compose.get(apiName);
   if (api === undefined) return null;

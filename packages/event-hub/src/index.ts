@@ -4,7 +4,7 @@
  * The Nest module, publisher, HMAC verifier and subscriber base for
  * `@ravileal/event-hub@1.3.1`. Topic names are the contract from plan §5.
  */
-export const EVENT_HUB_PACKAGE = '@ravileal/anime-tracker-event-hub';
+export const EVENT_HUB_PACKAGE = '@ravileal/anideck-event-hub';
 
 export { DeliveryVerifier } from './delivery-verifier.js';
 export { EventHubModule } from './event-hub.module.js';

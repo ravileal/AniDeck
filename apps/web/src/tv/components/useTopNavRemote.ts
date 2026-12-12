@@ -65,7 +65,7 @@ export function useTopNavRemote({
         return;
       }
       /*
-       * OK is the bar's, and only the bar's (run anime-tracker-ui-v6, defect 3).
+       * OK is the bar's, and only the bar's (run anideck-ui-v6, defect 3).
        *
        * The shelf installs its own `Enter` listener on `window` (the wall behind the bar), so a press
        * made with the ring in the bar used to reach it and open the card the ring had left — «o item

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RawRelease, ReleaseDescription } from '@ravileal/anime-tracker-indexers';
+import type { RawRelease, ReleaseDescription } from '@ravileal/anideck-indexers';
 import type { DatabaseContext } from '../db/index.js';
 import type {
   EpisodeRepository,

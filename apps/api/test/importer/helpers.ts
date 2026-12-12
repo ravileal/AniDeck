@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { EVENT_PUBLISHER, rawBodyOptions } from '@ravileal/anime-tracker-event-hub';
+import { EVENT_PUBLISHER, rawBodyOptions } from '@ravileal/anideck-event-hub';
 import { AppModule } from '../../src/app.module.js';
 import { createValidationPipe } from '../../src/common/validation.js';
 import { loadConfig } from '../../src/config/config.js';

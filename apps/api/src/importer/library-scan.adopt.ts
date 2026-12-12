@@ -1,5 +1,5 @@
 import type { Logger } from '@nestjs/common';
-import { normalizeTitle } from '@ravileal/anime-tracker-indexers';
+import { normalizeTitle } from '@ravileal/anideck-indexers';
 import { DuplicateAnilistIdError } from '../db/errors.js';
 import type { SeriesRepository } from '../db/ports.js';
 import type { NewSeries, Series } from '../db/types.js';

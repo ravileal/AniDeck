@@ -82,7 +82,7 @@ describe('searchSectionOf', () => {
 });
 
 /**
- * The field no longer opens on an empty wall (operator's correction 8, run anime-tracker-ui-v5): an
+ * The field no longer opens on an empty wall (operator's correction 8, run anideck-ui-v5): an
  * open field with no term paints the calendar cour — the same discovery route the season screen
  * already reads — as cards of the same wall. Typing takes the wall over; clearing gives it back.
  */

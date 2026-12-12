@@ -4,15 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
 import {
   DEFAULT_SCORE_PROFILE,
   mergeScoreProfile,
   parseRelease,
   scoreWithContext,
-} from '@ravileal/anime-tracker-indexers';
-import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
-import type { AttributeSet } from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
+import type { IndexerId, RawRelease } from '@ravileal/anideck-indexers';
+import type { AttributeSet } from '@ravileal/anideck-indexers';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
@@ -67,7 +67,7 @@ let libraryPath = '';
 
 /** `autoDownload: false` keeps the add-time bulk download out of the search-call counts. */
 const boot = async (options: { autoDownload?: boolean } = {}): Promise<Harness> => {
-  libraryPath = mkdtempSync(join(tmpdir(), 'anime-tracker-scoring-'));
+  libraryPath = mkdtempSync(join(tmpdir(), 'anideck-scoring-'));
   const dbPath = ':memory:';
   process.env.DB_PATH = dbPath;
   const config = loadConfig({

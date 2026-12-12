@@ -1,4 +1,4 @@
-import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type { SeriesScoreProfile } from '@ravileal/anideck-indexers';
 
 /** The series aggregate as the repository answers it (T1.1); every derived column is decoded. */
 export interface Series {

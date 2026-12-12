@@ -34,7 +34,7 @@ export interface TvSearch {
   /** The last request failed. */
   failed: boolean;
   /**
-   * The field is open with no standing query (operator's correction 8, run anime-tracker-ui-v5):
+   * The field is open with no standing query (operator's correction 8, run anideck-ui-v5):
    * the wall paints the cour instead of an empty screen.
    */
   browse: boolean;
@@ -95,7 +95,7 @@ export function TvSearchProvider({ children }: { children: ReactNode }): ReactEl
   const [fieldToken, setFieldToken] = useState(0);
   /*
    * The field is the bar's to open and close, but the wall paints the browse, so the one flag is
-   * held here (operator's correction 8, run anime-tracker-ui-v5). It exists only while the field is
+   * held here (operator's correction 8, run anideck-ui-v5). It exists only while the field is
    * open, and only paints the cour while no query stands.
    */
   const [browsing, setBrowsing] = useState(false);

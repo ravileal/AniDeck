@@ -1,5 +1,5 @@
 import type { Logger } from '@nestjs/common';
-import type { IndexerId } from '@ravileal/anime-tracker-indexers';
+import type { IndexerId } from '@ravileal/anideck-indexers';
 import type { Release } from '../db/types.js';
 import { packFileForEpisode, packFileSizeFor } from '../scoring/scoring.preview.js';
 import { parsedEpisodes } from './releases.coverage.js';

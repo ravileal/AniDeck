@@ -6,7 +6,7 @@
  * grab has always held the context (`DATABASE_CONTEXT`) for the blocklist lookup, so asking it for
  * `releases`, `series` and `queue` as four separate providers never described four collaborators.
  */
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
 import type { DatabaseContext } from '../db/index.js';
 import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';

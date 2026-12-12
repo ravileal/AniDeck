@@ -1,7 +1,7 @@
 /** Module-owned wiring for the queue seams, their ports and the recovery deps (T65, spec 21). */
 import type { Provider } from '@nestjs/common';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { DATABASE_CONTEXT } from '../db/nest.providers.js';

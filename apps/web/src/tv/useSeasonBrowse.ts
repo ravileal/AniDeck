@@ -3,7 +3,7 @@ import { currentSeasonWindow, fetchSeasonalAnime } from '../api/series';
 import type { AnimeMetadataDTO } from '../api/types';
 
 /**
- * The cour the search field opens on (operator's correction 8, run anime-tracker-ui-v5).
+ * The cour the search field opens on (operator's correction 8, run anideck-ui-v5).
  *
  * The field used to open on an empty wall: the answers only existed after a term. On a television
  * that is a dead screen — nothing to look at and, with the caret in the field, nothing to walk. The

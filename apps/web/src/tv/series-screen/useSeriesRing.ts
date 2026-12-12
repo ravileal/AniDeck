@@ -146,8 +146,8 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
   });
 
   /**
-   * The bar above the screen (run anime-tracker-ui-v3): `↑` hands the ring to the navigation — on
-   * the back row, and (run anime-tracker-ui-v6, defeito 4) on the **first episode**, so the seam
+   * The bar above the screen (run anideck-ui-v3): `↑` hands the ring to the navigation — on
+   * the back row, and (run anideck-ui-v6, defeito 4) on the **first episode**, so the seam
    * `episódio → barra` is the home's own `↑` on the first line.
    *
    * Before this, the bar was only reachable through the back arrow: the stop map's first row had

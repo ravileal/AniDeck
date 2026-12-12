@@ -39,7 +39,7 @@
    * player to the host's box instead of the viewport.
    */
   /*
-   * The AniDeck blue, for the library's `--accent` (run anime-tracker-ui-v8, defeito 2).
+   * The AniDeck blue, for the library's `--accent` (run anideck-ui-v8, defeito 2).
    *
    * The library paints every "this is the thing" surface from `var(--accent, #4ea1ff)`: the played
    * part of the bar, the action pill, the volume slider, the subtitle selection. The app defines
@@ -91,7 +91,7 @@
   outline-offset: 3px;
 }
 
-/* --- the ring on the library's own stops (run anime-tracker-ui-v8, defeito 1) --- */
+/* --- the ring on the library's own stops (run anideck-ui-v8, defeito 1) --- */
 
 /**
  * The slider and the action pills are stops of the TV ring (the host's policy in

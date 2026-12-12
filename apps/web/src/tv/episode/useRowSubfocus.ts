@@ -349,7 +349,7 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     const onKeyDown = unlessDialog((event: KeyboardEvent) => {
       /*
        * A press made while the browser's focus sits in the top bar is the navigation's, never the
-       * still's (run anime-tracker-ui-v6). Without this guard the `→` that was meant to walk the bar
+       * still's (run anideck-ui-v6). Without this guard the `→` that was meant to walk the bar
        * entered the row's corner behind it: the item did not move and the EP1's «Excluir» was armed
        * with the ring still painted on the bar — a second focused state the viewer never asked for.
        * `useRingKeys` has answered the same question with the same guard since T66 §1.

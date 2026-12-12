@@ -76,7 +76,7 @@ export function TvPlayPage(): ReactElement {
   const leave = useCallback((): void => {
     // `replace`: the player route must not be a stop in the history the back key walks — Esc twice
     // has to land on the shelf, not oscillate between the player and the series. The destination is
-    // the origin the play carried (run anime-tracker-ui-v6, defeito 10): `/tv` for a play born on
+    // the origin the play carried (run anideck-ui-v6, defeito 10): `/tv` for a play born on
     // the home, `/tv/series/:id` for one born on the series page.
     navigate(state?.returnTo ?? tvPlayReturnPath(seriesId), { replace: true });
   }, [navigate, seriesId, state?.returnTo]);
@@ -122,7 +122,7 @@ export function TvPlayPage(): ReactElement {
         seriesId,
         episodeId: next.episodeId,
         // The origin survives the pill: leaving after «Próximo episódio» lands where the viewer
-        // started, not on a guessed screen (run anime-tracker-ui-v6, defeito 10).
+        // started, not on a guessed screen (run anideck-ui-v6, defeito 10).
         returnTo: state.returnTo,
       }),
     });

@@ -56,7 +56,7 @@ class FakePlayer implements PlayerPort {
   }
 }
 
-const library = mkdtempSync(join(tmpdir(), 'anime-tracker-enricher-'));
+const library = mkdtempSync(join(tmpdir(), 'anideck-enricher-'));
 let context: DatabaseContext;
 let player: FakePlayer;
 let config: AppConfig;

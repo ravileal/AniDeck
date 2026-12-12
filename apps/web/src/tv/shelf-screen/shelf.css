@@ -85,7 +85,7 @@
  * «whole» when it sits between the padding edges — the number the horizontal pass reads back with
  * `getComputedStyle(row).paddingLeft`.
  *
- * The block padding is the ring's room (run anime-tracker-ui-v5): `overflow-x: auto` clips vertically
+ * The block padding is the ring's room (run anideck-ui-v5): `overflow-x: auto` clips vertically
  * too, and the focused card is drawn with a 3px ring, a 28/44px glow and a 1.06 scale. 56px holds
  * the scaled box (≈5.4px of growth per edge, measured at 1920) plus the whole 44px halo with a few
  * pixels to spare — the cut glow the operator saw came from the old 14/12px padding, which held
@@ -285,7 +285,7 @@
  * The card is the banner: art across the whole usable width, the HUD printed over it. It owns the
  * ring and a whisper of scale — a 1792px card that grew like a poster would leave the frame.
  *
- * Since run anime-tracker-ui-v5 the ring is the mode's one ring: the `--tv-brand-grad` band, drawn
+ * Since run anideck-ui-v5 the ring is the mode's one ring: the `--tv-brand-grad` band, drawn
  * inside the card (the card clips its own art, so the band lives on its inner edge) with the same
  * pink/amber glow the «Lançando recentemente» stills wear.
  */
@@ -507,7 +507,7 @@
 }
 
 /*
- * The focused episode card wears the one ring of the mode (run anime-tracker-ui-v5): 3px of
+ * The focused episode card wears the one ring of the mode (run anideck-ui-v5): 3px of
  * `--tv-brand-grad` drawn outside the still plus the pink/amber glow. Every other focused card
  * (poster, continuation banner, season tile, series row) restates this same recipe.
  */

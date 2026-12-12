@@ -1,5 +1,5 @@
 import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { normaliseInfoHashOrNull } from '@ravileal/anime-tracker-domain';
+import { normaliseInfoHashOrNull } from '@ravileal/anideck-domain';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';

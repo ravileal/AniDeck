@@ -4,7 +4,7 @@ import {
   isGrabActiveState,
   isLiveDownloadState,
   normaliseInfoHashOrNull,
-} from '@ravileal/anime-tracker-domain';
+} from '@ravileal/anideck-domain';
 import { ACTIVE_QUEUE_STATES, queuePhaseOf } from '../db/types.js';
 import * as watchService from '../watch/watch.service.js';
 

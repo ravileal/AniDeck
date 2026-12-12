@@ -1,6 +1,6 @@
 import { Controller, Inject } from '@nestjs/common';
-import { DeliveryVerifier, SubscriberController } from '@ravileal/anime-tracker-event-hub';
-import type { AppTopic, DeliveryMeta, SubscriberResult } from '@ravileal/anime-tracker-event-hub';
+import { DeliveryVerifier, SubscriberController } from '@ravileal/anideck-event-hub';
+import type { AppTopic, DeliveryMeta, SubscriberResult } from '@ravileal/anideck-event-hub';
 import { TorrentWatchdogService } from './torrent-watchdog.service.js';
 
 /**
