@@ -297,7 +297,7 @@ describe('GET /api/v1/series/:id/scoring', () => {
     expect(countOf(dto, 'category', 'none')).toBe(1);
     expect(countOf(dto, 'group', 'SubsPlease')).toBe(1);
 
-    expect(group(dto, 'subs')?.values.find((entry) => entry.value === 'ptbr')?.weight).toBe(30);
+    expect(group(dto, 'subs')?.values.find((entry) => entry.value === 'ptbr')?.weight).toBe(46);
     expect(group(dto, 'resolution')?.values.find((entry) => entry.value === '1080p')?.weight).toBe(
       10,
     );
@@ -322,7 +322,7 @@ describe('PATCH /api/v1/series/:id/scoring', () => {
     const patchedDto = patched.body as ScoringDto;
     expect(patchedDto.stored).toBe(true);
     expect(patchedDto.profile.weights.subsEng).toBe(5);
-    expect(patchedDto.profile.weights.subsPtbr).toBe(30);
+    expect(patchedDto.profile.weights.subsPtbr).toBe(46);
 
     const read = await getScoring(harness).expect(200);
     const dto = read.body as ScoringDto;
@@ -464,7 +464,7 @@ describe('scoring profile merge', () => {
     });
     expect(stored.preferredGroups).toEqual(['SubsPlease']);
     expect(stored.weights.subsEng).toBe(5);
-    expect(stored.weights.subsPtbr).toBe(30);
+    expect(stored.weights.subsPtbr).toBe(46);
   });
 });
 
