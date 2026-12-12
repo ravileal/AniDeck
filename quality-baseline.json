@@ -242,7 +242,7 @@
       "statements": 0
     },
     "apps/api/src/config/config.controller.ts": {
-      "lines": 46,
+      "lines": 39,
       "functionLines": 11,
       "complexity": 1,
       "cognitive": 0,
@@ -269,7 +269,7 @@
       "statements": 4
     },
     "apps/api/src/config/config.ts": {
-      "lines": 282,
+      "lines": 327,
       "functionLines": 43,
       "complexity": 7,
       "cognitive": 6,
@@ -2815,7 +2815,7 @@
       "statements": 13
     },
     "apps/api/src/releases/releases.providers.ts": {
-      "lines": 153,
+      "lines": 156,
       "functionLines": 32,
       "complexity": 6,
       "cognitive": 5,

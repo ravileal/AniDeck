@@ -143,6 +143,7 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data root (sandbox: `/downloads`) |
 | `WEB_DIST` | `../web/dist` | static bundle served at `/` (sandbox: `/web`) |
 | `IMPORT_MODE` | `copy` | `copy`, `hardlink` or `auto` (hardlink only on the same device) |
+| `ANIME_INDEXERS` | `nyaa,tokyotosho` | comma-separated enabled indexer ids (registry names); unknown/research-only fails boot naming the valid ones, empty keeps all implemented |
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` |
 
 The sandbox's own knobs (`HUB_PORT`, `SANDBOX_DOWNLOADS`, `HUB_EXECUTOR_IMAGE`, …) are in

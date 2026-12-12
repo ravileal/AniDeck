@@ -17,13 +17,6 @@ export interface ConfigResponse {
   indexers: string[];
 }
 
-/**
- * Enabled indexers. Mirrors `IMPLEMENTED_IDS` in `packages/indexers/src/registry.ts`; the api cannot
- * import that package yet because the workspace libraries resolve to their `src` through
- * tsconfig paths, outside the api's `rootDir`. P3 replaces this constant with the registry.
- */
-export const CONFIGURED_INDEXERS: readonly string[] = Object.freeze(['nyaa', 'tokyotosho']);
-
 @Controller('config')
 export class ConfigController {
   private readonly config: AppConfig;
@@ -40,7 +33,7 @@ export class ConfigController {
       hubUrl: this.config.hubUrl,
       importMode: this.config.importMode,
       version: this.config.version,
-      indexers: [...CONFIGURED_INDEXERS],
+      indexers: [...this.config.indexers],
     };
   }
 }

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { IndexerUnavailableError, NYAA_BROWSE_PAGE_LIMIT } from '@ravileal/anideck-indexers';
 import type { IndexerAdapter, RawRelease, TitleQuery } from '@ravileal/anideck-indexers';
-import { MAX_ALIAS_QUERIES, createReleaseSearchPort } from './releases.providers.js';
+import { loadConfig } from '../config/config.js';
+import type { AppConfig } from '../config/config.js';
+import {
+  MAX_ALIAS_QUERIES,
+  createReleaseSearchPort,
+  releaseSearchProvider,
+} from './releases.providers.js';
 
 /**
  * Unit coverage for the real search port (task T9.1 step 4, alias merge in T17.1): every alias is
@@ -31,6 +37,33 @@ const adapter = (search: (query: TitleQuery) => Promise<RawRelease[]>): IndexerA
   id: 'nyaa',
   displayName: 'Nyaa',
   search,
+});
+
+describe('releaseSearchProvider', () => {
+  const factory = (
+    releaseSearchProvider as {
+      useFactory: (config: AppConfig) => ReturnType<typeof createReleaseSearchPort>;
+    }
+  ).useFactory;
+
+  it('builds the search port over exactly the indexers from ANIME_INDEXERS', async () => {
+    const port = factory(loadConfig({ ANIME_INDEXERS: 'tokyotosho' }));
+
+    // Empty aliases short-circuit every adapter before any fetch, so the outcomes name the
+    // adapters the factory built without touching the network.
+    const outcomes = await port.search({ aliases: [] });
+
+    expect(outcomes.map((outcome) => outcome.indexer)).toEqual(['tokyotosho']);
+    expect(outcomes.map((outcome) => outcome.indexer)).not.toContain('nyaa');
+  });
+
+  it('builds the search port over every implemented indexer by default', async () => {
+    const port = factory(loadConfig({}));
+
+    const outcomes = await port.search({ aliases: [] });
+
+    expect(outcomes.map((outcome) => outcome.indexer)).toEqual(['nyaa', 'tokyotosho']);
+  });
 });
 
 describe('createReleaseSearchPort', () => {

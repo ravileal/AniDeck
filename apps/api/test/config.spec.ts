@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getIndexers } from '@ravileal/anideck-indexers';
 import { DEFAULT_DB_PATH } from '../src/db/config.js';
 import { CONFIG_DEFAULTS, ConfigError, LOG_LEVELS, loadConfig } from '../src/config/config.js';
 
@@ -79,6 +80,81 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ TRANSLATOR_URL: 'translator:8080' })).toThrow(
       /TRANSLATOR_URL must be an absolute http\(s\) URL/,
     );
+  });
+
+  it('reads ANIME_INDEXERS as the configured indexer list, feeding getIndexers', () => {
+    const config = loadConfig({ ANIME_INDEXERS: 'tokyotosho' });
+
+    expect(config.indexers).toEqual(['tokyotosho']);
+    expect(config.indexers).not.toContain('nyaa');
+    expect(getIndexers(config.indexers).map((adapter) => adapter.id)).toEqual(['tokyotosho']);
+  });
+
+  it('normalizes ANIME_INDEXERS: trims, lowercases, collapses duplicates and blanks', () => {
+    const config = loadConfig({ ANIME_INDEXERS: ' NYAA , tokyotosho ,nyaa,,' });
+
+    expect(config.indexers).toEqual(['nyaa', 'tokyotosho']);
+    expect(getIndexers(config.indexers).map((adapter) => adapter.id)).toEqual([
+      'nyaa',
+      'tokyotosho',
+    ]);
+  });
+
+  it('defaults ANIME_INDEXERS to every implemented indexer when empty or absent', () => {
+    for (const env of [
+      {},
+      { ANIME_INDEXERS: '' },
+      { ANIME_INDEXERS: '   ' },
+      { ANIME_INDEXERS: ',,' },
+    ]) {
+      const config = loadConfig(env);
+
+      expect(config.indexers).toEqual(['nyaa', 'tokyotosho']);
+      expect(config.indexers).toHaveLength(2);
+    }
+  });
+
+  it('fails the boot naming the valid indexers for an unknown ANIME_INDEXERS id', () => {
+    try {
+      loadConfig({ ANIME_INDEXERS: 'nyaa,prowlarr' });
+      expect.unreachable('an unknown indexer must fail the boot, never fall back silently');
+    } catch (error) {
+      const failure = error as ConfigError;
+      expect(failure).toBeInstanceOf(ConfigError);
+      expect(failure.message).toContain('ANIME_INDEXERS');
+      expect(failure.message).toContain('"prowlarr"');
+      expect(failure.message).toContain('nyaa');
+      expect(failure.message).toContain('tokyotosho');
+    }
+  });
+
+  it('fails the boot naming the valid indexers for research-only ANIME_INDEXERS ids', () => {
+    for (const id of ['anidex', 'animetosho']) {
+      try {
+        loadConfig({ ANIME_INDEXERS: id });
+        expect.unreachable(`research-only indexer ${id} must fail the boot`);
+      } catch (error) {
+        const failure = error as ConfigError;
+        expect(failure).toBeInstanceOf(ConfigError);
+        expect(failure.message).toContain('ANIME_INDEXERS');
+        expect(failure.message).toContain(`"${id}"`);
+        expect(failure.message).toContain('research-only');
+        expect(failure.message).toContain('nyaa');
+        expect(failure.message).toContain('tokyotosho');
+      }
+    }
+  });
+
+  it('lists a bad ANIME_INDEXERS alongside every other malformed variable', () => {
+    try {
+      loadConfig({ ANIME_INDEXERS: 'prowlarr', IMPORT_MODE: 'move' });
+      expect.unreachable('malformed values must fail together');
+    } catch (error) {
+      const failure = error as ConfigError;
+      expect(failure.problems).toHaveLength(2);
+      expect(failure.message).toContain('ANIME_INDEXERS');
+      expect(failure.message).toContain('IMPORT_MODE must be one of copy, hardlink, auto');
+    }
   });
 
   it('returns a frozen object', () => {

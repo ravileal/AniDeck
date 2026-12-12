@@ -493,6 +493,15 @@ const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> 
     // Opt-in and documented, never enabled by the stack that ships: the media server has no library
     // pointed at it, so a value here would only create names nothing reads.
     MEDIA_LINKS_DIR: MEDIA_LINKS_SAFE,
+    // Env-only knob (no container name of its own): setup.sh -> stack .env -> anime.yml plumbing is
+    // the media-stack side of this contract. Until that lands, an absent value boots on the exact
+    // current behaviour — every implemented indexer — and the pin fails as soon as a deployment
+    // starts setting it, so the entry is deleted in the same change that wires it.
+    ANIME_INDEXERS: {
+      field: 'indexers',
+      value: ['nyaa', 'tokyotosho'],
+      why: 'absent keeps every implemented indexer, the behaviour the hardcoded list had; setup.sh/anime.yml plumbing lands on the media-stack side',
+    },
     TRANSLATOR_URL: {
       field: 'translatorUrl',
       value: 'http://translator:8080',
@@ -841,11 +850,12 @@ if (PRODUCTION !== null) {
 
 describe('the census', () => {
   it('counts every variable the api reads, and where it reads it', () => {
-    // 26 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts)…
-    expect(CONFIG_KEYS).toHaveLength(26);
+    // 27 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
+    expect(CONFIG_KEYS).toHaveLength(27);
     expect(CONFIG_KEYS).toEqual(
       expect.arrayContaining([
         'ANIME_INPLACE',
+        'ANIME_INDEXERS',
         'CORS_ORIGINS',
         'MEDIA_LINKS_DIR',
         'PLAYER_ENABLED',

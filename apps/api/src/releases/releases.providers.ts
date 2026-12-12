@@ -7,7 +7,8 @@ import type {
   ReleaseSearchOutcome,
   ReleaseSearchPort,
 } from './releases.port.js';
-import { CONFIGURED_INDEXERS } from '../config/config.controller.js';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
 
 /**
  * Search port for the releases endpoint (task T9.1).
@@ -119,7 +120,7 @@ const searchIndexer = async (
 
 /** Build the port over the configured adapters (every implemented indexer by default). */
 export const createReleaseSearchPort = (
-  adapters: readonly IndexerAdapter[] = getIndexers(CONFIGURED_INDEXERS),
+  adapters: readonly IndexerAdapter[] = getIndexers(),
 ): ReleaseSearchPort => {
   const inFlight = new Map<string, Promise<ReleaseSearchOutcome[]>>();
 
@@ -146,8 +147,10 @@ export const createReleaseSearchPort = (
   };
 };
 
-/** Nest provider for the real port: adapters are built once per process. */
+/** Real port provider: adapters built once per process from the boot-validated `ANIME_INDEXERS`. */
 export const releaseSearchProvider: Provider = {
   provide: RELEASES_SEARCH_PORT,
-  useFactory: (): ReleaseSearchPort => createReleaseSearchPort(),
+  useFactory: (config: AppConfig): ReleaseSearchPort =>
+    createReleaseSearchPort(getIndexers(config.indexers)),
+  inject: [APP_CONFIG],
 };

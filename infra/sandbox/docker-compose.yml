@@ -389,6 +389,9 @@ services:
       # the torrent's `dir`; splitting the two (this key here, another value there) is how the api
       # ends up writing paths for a client that downloads somewhere else.
       ANIME_INPLACE: ${ANIME_INPLACE:-1}
+      # Enabled indexers, comma separated registry ids (nyaa, tokyotosho). The api validates them
+      # against the registry at boot: an unknown or research-only id refuses to start.
+      ANIME_INDEXERS: ${ANIME_INDEXERS:-nyaa,tokyotosho}
       # Canonical `SxxExx` view of an in-place library, inside the shared library volume: the api
       # hardlinks each placed file under <MEDIA_LINKS_DIR>/<romaji>/ so Plex/Jellyfin can parse what
       # the torrent named. The library file keeps its torrent name, so seeding is untouched. Leave
