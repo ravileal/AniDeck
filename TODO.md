@@ -729,5 +729,5 @@ Decisão do operador (id 66): integrar agora, Frente A depois Frente B, ambas of
 
 - [done] S55.1: merge --no-ff da Frente A — prova: merge `8018c15` em develop (pais 571761b+c26f170), árvore limpa; mensagem com tipo `feat:` porque o commitlint rejeita o tipo `merge`
 - [done] S55.2: merge --no-ff da Frente B (214379c) — prova: unico conflito real TODO.md (append x append, resolvido S53+S54+S55); TvShellPage.test.tsx e quality-baseline.json auto-mergearam com os dois comportamentos presentes (backdrop x busca) e quality PASS sem re-record
-- [in progress] S55.3: gate completo (mesmo comando da S54.6) — prova: EXIT e numeros reportados
+- [done] S55.3: gate completo — prova: `NX_SKIP_NX_CACHE=true VISUAL_PORT=5302 node scripts/gate.sh` EXIT=0, GATE: PASS 8/10 (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player-contract/visual opt-in skipped), 169 arquivos / 2175 testes passed
 - [blocked] S55.4: push + deploy anime2 pelo pipeline M2 — bloqueado ate o manager relayar o veredito do reviewer executor-2; prova futura: run succeeded capture->deploy, imagem publicada == rodando, HTTP 200 em /tv/series/1
