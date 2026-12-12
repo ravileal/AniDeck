@@ -815,6 +815,58 @@ describe('the top bar replaces the rail', () => {
     expect(backdrop.getAttribute('data-visible')).toBe('true');
     expect(backdrop.style.backgroundImage).toContain('cover-1.jpg');
   });
+
+  it('keeps the blurred backdrop behind the bar while the search field owns the ring', async () => {
+    const answer = {
+      anilistId: 101,
+      malId: null,
+      titleRomaji: 'Bleach',
+      titleEnglish: null,
+      titleNative: null,
+      synonyms: [],
+      format: 'TV',
+      year: 2004,
+      episodesTotal: 366,
+      status: 'FINISHED',
+      coverImage: 'https://img.invalid/search-cover.jpg',
+      bannerImage: null,
+      airDates: {},
+      relations: [],
+      genres: [],
+      description: null,
+      studios: [],
+      averageScore: null,
+    };
+    stubApi(7, [answer]);
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+
+    const backdrop = screen.getByTestId('tv-focus-backdrop');
+    // ANTES: ring on the wall, the blurred art of the focused card is the page background.
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('cover-1.jpg');
+
+    // DURANTE: opening the search hands the ring to the field in the bar — the menu must never
+    // sit on plain dark background, so the last painted art stays behind it.
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
+    await waitFor(() => expect(backdrop.getAttribute('data-visible')).toBe('true'));
+    expect(backdrop.style.backgroundImage).toContain('.jpg');
+
+    // DURANTE (com resultados): the wall is now the answers, still with the field owning the
+    // ring — the backdrop does not clear either.
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('.jpg');
+
+    // DEPOIS: ↓ hands the ring back to the wall, and the backdrop follows the answer card.
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(cards()[0]));
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('search-cover.jpg');
+  });
 });
 
 describe('the bar’s remote (←/→ walk, ↓ hands the wall back)', () => {
