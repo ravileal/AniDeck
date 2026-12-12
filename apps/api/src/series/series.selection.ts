@@ -68,12 +68,36 @@ export const isDeadRelease = (release: { seeders: number | null }): boolean =>
   release.seeders === 0;
 
 /**
- * Approved releases first, then score desc, seeders desc, fetchedAt desc, id desc.
+ * Peer health in the ordering (PA-E1): a known count at or above this band is "seeders are not
+ * scarce" — the same 10–49 middle band the scorer already prices (`values/seeder.ts`) — and earns
+ * {@link HEALTH_ORDER_BONUS} ordering points. Below it (a known 1–9) and for an unknown count
+ * (`null`, a feed that reports no count) the bonus is zero: nothing measured, nothing credited.
  *
- * The points lead because the scorer already prices the language (T34.1): the PT-BR weight is above
- * the multi one, so a higher-scoring row is worth more whether or not its title says PT-BR. Reading
- * the subtitle class again above the score would let a low-scoring PT-BR title outrank a better
- * release the user would rather grab.
+ * The bonus is measured, not tuned to taste: on the real scorer the one-seeder PT-BR Yagate pack
+ * prices 68 against the 64-seeder MTBB pack's 40 (gap 28; a series profile measures 81 against 54,
+ * gap 27) — the `ptbr` weight (+46) minus the seeder tiers (+4 against +22). 32 overturns that gap
+ * with margin while staying below the `ptbr`-vs-`eng` subs gap (46−6=40), so a score lead larger
+ * than the bonus still leads (T34.1's boundary) and health never empties a pick: with no healthy
+ * candidate covering the episode, the fragile leader is still the choice. The bonus is ordering
+ * only — the stored score every screen shows is the scorer's number, unchanged.
+ */
+export const HEALTHY_SEEDERS_MIN = 10;
+export const HEALTH_ORDER_BONUS = 32;
+
+/** The score the ordering actually compares: the stored points plus the peer-health bonus. */
+export const orderScoreOf = (release: { score: number; seeders: number | null }): number =>
+  release.score +
+  (release.seeders !== null && release.seeders >= HEALTHY_SEEDERS_MIN ? HEALTH_ORDER_BONUS : 0);
+
+/**
+ * Approved releases first, then health-adjusted score desc, seeders desc, fetchedAt desc, id desc.
+ *
+ * The adjusted points lead because the scorer already prices the language (T34.1): the PT-BR weight
+ * is above the multi one, so a higher-scoring row is worth more whether or not its title says PT-BR.
+ * Reading the subtitle class again above the score would let a low-scoring PT-BR title outrank a
+ * better release the user would rather grab. Health joins the points as a bounded bonus (PA-E1,
+ * above): a one-seeder row can no longer beat a healthy pack on a language gap alone, and a gap
+ * past the bonus still decides by score.
  *
  * `fetchedAt` is the tiebreak rather than the feed's `publishedAt`: the latter exists only on the
  * raw indexer item and is never persisted, so the refresh that first stored the row is the honest
@@ -94,7 +118,7 @@ export const compareReleases = (left: SelectableRelease, right: SelectableReleas
           : right.seeders - left.seeders;
   return (
     VERDICT_RANK[left.verdict] - VERDICT_RANK[right.verdict] ||
-    right.score - left.score ||
+    orderScoreOf(right) - orderScoreOf(left) ||
     bySeeders ||
     right.fetchedAt.localeCompare(left.fetchedAt) ||
     right.id - left.id
