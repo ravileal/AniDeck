@@ -672,6 +672,14 @@ Causa do play: os EPs recentes são de hoje e estão `no_download` — `useShelf
 - [done] S49.2: implementação — prova: fluxo em `shelf-screen/useShelfPlay.ts` (leitura rápida → POST `watch` → poll de playback até montar, budget compartilhado de 120s; erro vira frase do aviso compartilhado) com overlay `ShelfPlayPending`; `useShelfVerbs` delega e encolhe; título colado via `margin-top: -46px` no frame (brilho do foco intacto no padding da fileira)
 - [done] S49.3: gate + baseline visual + commit/push + deploy — prova: `GATE: PASS`; baseline visual re-gravado só no `/tv` (recentes −46px nas 4 viewports; specs não relacionados são flake de contenção, verdes isolados 4/4 e 3/3); qualidade: baseline só sobe `TvShelfPage.tsx` lines 326→334/functionLines 162→169 (`--force` justificado no commit), o resto desce; ao vivo no anime2: gaps título→card 22px (recentes, = Biblioteca; era 68px) em 390px e 1920px, clique em Tokyo Revengers S04E11 (`no_download`) → overlay «Preparando o player…» → `/tv/play` aberto tocando enquanto baixa (`/tmp/opencode/recent-watch-{waiting,playing}.png`)
 
+## S50 — Etiquetas «hoje/ontem» de «Lançando recentemente» por dia corrido local (em andamento)
+
+Diagnóstico: as datas do banco conferem com o AniList (instantes fiéis); o erro está na etiqueta — `dayDistanceLabel` arredondava horas decorridas (`Math.round((at-now)/24h)`) em vez de dia corrido no fuso do espectador: EP de hoje de madrugada visto à noite saía «ontem», EP de ontem à noite visto de madrugada saía «hoje». Agravante: o relógio da tela (`useMemo(Date.now(), [seriesKey])`) nunca era relido — com a TV ligada através da meia-noite, as etiquetas ficavam no dia da montagem.
+
+- [done] S50.1: teste de regressão — prova: RED com a conta antiga (1 failed/8 passed, só o caso de dia corrido); GREEN após a correção (`labels.test.ts` + `TvShelfPage.test.tsx` 65/65)
+- [done] S50.2: correção — prova: `dayDistanceLabel` por dia corrido no fuso do espectador (`localDayIndex`); relógio em `useShelfClock` (relê na troca do conjunto de séries e na virada do dia local, sem reshuffle dentro do mesmo dia); qualidade verde sem inflar baseline (hook extraído, helper compacto)
+- [done] S50.3: gate + commit/push + deploy — prova: `GATE: PASS` (8/10, restante skipped por opt-in/player); deploy no anime2 (serviço renomeado `anideck`, imagem `anideck-api:local`); ao vivo: 12/dez manhã → `ontem` nos dois EPs (airados 11/dez BRT, conferem com o AniList — o banco estava certo); relógio simulado 13/dez 01:00 → `há 2 dias` nos dois (build antigo: `ontem`+`há 2 dias` misturados, o bug reproduzido)
+
 ## R18 — imagens trace do estagio 2 sobre as bases atuais (concluido)
 
 - [done] R18.1: merge --no-ff de 7611cc8 (trace) sobre develop 8293032; HEAD 1d86edd3e9, sem conflitos

@@ -17,6 +17,7 @@ import { useRailReturn } from './shelf-screen/useRailReturn';
 import { useShelfBand } from './shelf-screen/useShelfBand';
 import { useShelfCards } from './shelf-screen/useShelfCards';
 import { useShelfScrollPasses } from './shelf-screen/useShelfScrollPasses';
+import { useShelfClock } from './shelf-screen/useShelfClock';
 import { useShelfEpisodes } from './shelf-screen/useShelfEpisodes';
 import { useShelfFocus } from './shelf-screen/useShelfFocus';
 import { useShelfGrids } from './shelf-screen/useShelfGrids';
@@ -190,9 +191,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   // ---- sections ---------------------------------------------------------
 
-  // The clock is read once per render pass and never ticks: a section that reshuffles itself while
-  // the viewer walks it would be worse than a badge that is one visit old.
-  const now = useMemo(() => Date.now(), [seriesKey]);
+  const now = useShelfClock(seriesKey);
 
   const sections = useMemo<TvHomeSection[]>(
     () => buildSections({ series, episodesById, now }),
