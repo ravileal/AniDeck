@@ -9294,8 +9294,8 @@
       "statements": 14
     },
     "packages/indexers/src/parse/episodes.ts": {
-      "lines": 149,
-      "functionLines": 36,
+      "lines": 150,
+      "functionLines": 37,
       "complexity": 5,
       "cognitive": 3,
       "depth": 2,
@@ -9303,7 +9303,7 @@
       "statements": 6
     },
     "packages/indexers/src/parse/release-markers.ts": {
-      "lines": 88,
+      "lines": 104,
       "functionLines": 12,
       "complexity": 7,
       "cognitive": 4,

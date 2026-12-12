@@ -280,6 +280,19 @@ describe('parseRelease — season and episodes', () => {
     expect(parseRelease('[Group] Show - 01 [1080p]').episodes).toEqual([1]);
   });
 
+  it('does not read a final-season part number as S1E1 (SC-D2 measured title)', () => {
+    const parsed = parseRelease(
+      '[BlurayDesuYo] Shingeki no Kyojin (The Final Season) - Part 1 (BD 1920x1080 x264 10bit FLAC)',
+    );
+    expect(parsed.episodes).toEqual([]);
+    expect(parsed.season).toBeNull();
+    expect(parsed.isSeasonPack).toBe(false);
+
+    // A plain numbered season pack and a plain episode still parse as themselves.
+    expect(parseRelease('[Group] Show S01 [1080p]').isSeasonPack).toBe(true);
+    expect(parseRelease('[Group] Show - 01 [1080p]').episodes).toEqual([1]);
+  });
+
   it('returns no episodes for a title without a number', () => {
     const parsed = parseRelease('[Group] Show [1080p]');
     expect(parsed.episodes).toEqual([]);
