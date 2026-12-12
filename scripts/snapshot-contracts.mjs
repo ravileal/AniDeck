@@ -48,7 +48,7 @@ function readDocuments() {
 
 /** One request; non-200 is a failure, not a shape change. */
 async function requestText(source, documents) {
-  const headers = { 'user-agent': 'anime-tracker/0.1' };
+  const headers = { 'user-agent': 'anideck/0.1' };
   let body;
   if (source.method === 'POST') {
     headers['content-type'] = 'application/json';

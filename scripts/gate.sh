@@ -1,7 +1,7 @@
 #!/bin/sh
 ":" //; exec node "$0" "$@"
 /*
- * Quality gate for anime-tracker.
+ * Quality gate for AniDeck.
  *
  * Why this file is a sh/Node polyglot: the task contract requires gate.sh to be a shell
  * entry point (fail-fast `set -euo pipefail` semantics, every step run through `pnpm -s`)

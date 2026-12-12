@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/series.removed.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/series.removed.v1.schema.json",
   "title": "series.removed v1",
   "description": "Published last by DELETE /api/v1/series/:id, after one file.removed per unlinked file. `deleted_files` says whether the call also unlinked files. Idempotency key `series:<id>:removed`.",
   "type": "object",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/airing.scan.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/airing.scan.v1.schema.json",
   "title": "airing.scan v1",
   "description": "Published by the hub activity `airing-scan` every 30 minutes and delivered to POST /api/v1/events/airing.scan. The payload is informational: the run reads the database.",
   "type": "object",

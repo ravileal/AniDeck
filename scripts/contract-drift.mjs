@@ -202,12 +202,10 @@ export function buildProgram(rootNames, { bundler }) {
     experimentalDecorators: true,
     baseUrl: activeRoot,
     paths: {
-      '@ravileal/anime-tracker-domain': ['packages/domain/src/index.ts'],
-      '@ravileal/anime-tracker-domain/episodic-formats': [
-        'packages/domain/src/episodic-formats.ts',
-      ],
-      '@ravileal/anime-tracker-indexers': ['packages/indexers/src/index.ts'],
-      '@ravileal/anime-tracker-event-hub': ['packages/event-hub/src/index.ts'],
+      '@ravileal/anideck-domain': ['packages/domain/src/index.ts'],
+      '@ravileal/anideck-domain/episodic-formats': ['packages/domain/src/episodic-formats.ts'],
+      '@ravileal/anideck-indexers': ['packages/indexers/src/index.ts'],
+      '@ravileal/anideck-event-hub': ['packages/event-hub/src/index.ts'],
     },
     types: [],
   };

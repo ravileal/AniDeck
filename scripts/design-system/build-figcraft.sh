@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the versioned FigCraft document and its print for the anime-tracker design system.
+# Build the versioned FigCraft document and its print for the AniDeck design system.
 #
 # The Flatpak cannot see /tmp or the worktree, so the CLI works inside a staging root under
 # $HOME/Documents/ArtCraft; only the finished artefacts are copied back. Both inputs are
@@ -104,7 +104,7 @@ const children = [
   {
     type: 'text',
     name: 'Title',
-    characters: 'anime-tracker · Design System',
+    characters: 'AniDeck · Design System',
     x: PAD,
     y: 32,
     props: { fontSize: 36, fontWeight: 600, fill: byName.get('--text') },
@@ -249,7 +249,7 @@ writeFileSync(
         command: 'node.create',
         params: {
           type: 'frame',
-          name: 'anime-tracker Design System',
+          name: 'AniDeck Design System',
           x: 0,
           y: 0,
           width: ROOT_W,

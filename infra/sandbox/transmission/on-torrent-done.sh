@@ -1,5 +1,5 @@
 #!/bin/sh
-# Transmission "torrent done" hook for the anime-tracker sandbox.
+# Transmission "torrent done" hook for the AniDeck sandbox.
 #
 # Enabled by infra/sandbox/transmission/settings.template.json
 # (script-torrent-done-enabled / script-torrent-done-filename) and executed by

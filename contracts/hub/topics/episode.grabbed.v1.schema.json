@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/episode.grabbed.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/episode.grabbed.v1.schema.json",
   "title": "episode.grabbed v1",
   "description": "Published right after download.queued, mirroring the Sonarr Grab shape the hub already routes. No subscriber in the sandbox topology; it exists for consumers that only understand Sonarr-shaped events. `path` is always null: the file does not exist yet.",
   "type": "object",

@@ -64,7 +64,7 @@ log "waiting for Jellyfin on $BASE"
 deadline=$((SECONDS + 180))
 until curl -fsS --max-time 4 "$BASE/System/Info/Public" >/dev/null 2>&1; do
 	if [ "$SECONDS" -ge "$deadline" ]; then
-		docker logs --tail 30 anime-sandbox-jellyfin >&2 2>/dev/null || true
+		docker logs --tail 30 anideck-sandbox-jellyfin >&2 2>/dev/null || true
 		die "Jellyfin did not answer on $BASE within 180s (first boot is slow: image init + db)"
 	fi
 	sleep 3
@@ -92,8 +92,8 @@ USER = os.environ["JF_ADMIN_USER"]
 PASSWORD = os.environ["JF_ADMIN_PASS"]
 KEY_APP = os.environ["JF_KEY_APP"]
 STATUS_ONLY = os.environ.get("JF_STATUS_ONLY") == "1"
-AUTH = ('MediaBrowser Client="anime-tracker-sandbox", Device="sandbox-jellyfin", '
-        'DeviceId="anime-tracker-sandbox", Version="1.0"')
+AUTH = ('MediaBrowser Client="anideck-sandbox", Device="sandbox-jellyfin", '
+        'DeviceId="anideck-sandbox", Version="1.0"')
 changed: list[str] = []
 
 

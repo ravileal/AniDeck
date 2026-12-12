@@ -1,4 +1,4 @@
-# Isolated sandbox stack for anime-tracker (task T0.2).
+# Isolated sandbox stack for AniDeck (task T0.2).
 #
 # Everything runs inside compose: no host daemons, no host networking, no sudo.
 # Host ports are chosen to collide with nothing on this box and *never* with prod
@@ -16,14 +16,14 @@
 #
 # Defaults are overridable from infra/sandbox/.env (see .env.example).
 
-name: anime-sandbox
+name: anideck-sandbox
 
 services:
   # Event hub: receives events, fans out to subscribers, routes producer payloads
   # (`POST /ingest?origem=<producer>`) into topics. Topology = ./events.json.
   hub:
     image: ${HUB_IMAGE:-ghcr.io/ravileal/event-hub:1.4.0}
-    container_name: anime-sandbox-hub
+    container_name: anideck-sandbox-hub
     restart: unless-stopped
     # event-hub 1.4.0 parses CLI flags only (it does not read the environment), so the
     # values below are passed twice on purpose: as environment variables (the documented
@@ -54,7 +54,7 @@ services:
       # so both are forwarded to the executor (--executor-env below). Pointing them at the host
       # path would filter nothing — the commands run on the stack network.
       ANIME_DOWNLOAD_DIR: ${ANIME_DOWNLOAD_DIR:-/downloads/anime}
-      ANIME_DOWNLOAD_LABEL: ${ANIME_DOWNLOAD_LABEL:-anime-tracker}
+      ANIME_DOWNLOAD_LABEL: ${ANIME_DOWNLOAD_LABEL:-anideck}
       # `transmission-add` reads GET /api/v1/queue/:id before adding and refuses to add a torrent
       # whose row is `cancelled` (a retry must not bring back what the user cancelled). The api
       # service listens on 8481 inside the sandbox network; it is forwarded to the executor by
@@ -88,7 +88,7 @@ services:
       - --executor-image
       - ${HUB_EXECUTOR_IMAGE:-hub-executor:local}
       - --executor-network
-      - ${HUB_EXECUTOR_NETWORK:-anime-sandbox-net}
+      - ${HUB_EXECUTOR_NETWORK:-anideck-sandbox-net}
       - --executor-env
       - TRANSMISSION_URL
       - --executor-env
@@ -137,7 +137,7 @@ services:
   # transmission runs ./transmission/on-torrent-done.sh, which POSTs to the hub's /ingest.
   transmission:
     image: ${TRANSMISSION_IMAGE:-lscr.io/linuxserver/transmission:latest}
-    container_name: anime-sandbox-transmission
+    container_name: anideck-sandbox-transmission
     restart: unless-stopped
     depends_on:
       hub:
@@ -187,7 +187,7 @@ services:
   # a complete reset. Port 8096 belongs to the PROD Jellyfin: the sandbox publishes 127.0.0.1:8496.
   jellyfin:
     image: ${JELLYFIN_IMAGE:-lscr.io/linuxserver/jellyfin:latest}
-    container_name: anime-sandbox-jellyfin
+    container_name: anideck-sandbox-jellyfin
     restart: unless-stopped
     environment:
       PUID: ${PUID:-1000}
@@ -214,7 +214,7 @@ services:
   # então o sandbox não depende de token para funcionar na LAN.
   plex:
     image: ${PLEX_IMAGE:-lscr.io/linuxserver/plex:latest}
-    container_name: anime-sandbox-plex
+    container_name: anideck-sandbox-plex
     restart: unless-stopped
     environment:
       PUID: ${PUID:-1000}
@@ -248,7 +248,7 @@ services:
   # hub talks to it, over the sandbox network.
   translator:
     image: ${TRANSLATOR_IMAGE:-translator:latest}
-    container_name: anime-sandbox-translator
+    container_name: anideck-sandbox-translator
     restart: unless-stopped
     depends_on:
       hub:
@@ -294,7 +294,7 @@ services:
   # replace a released image with local code.
   player:
     image: ${PLAYER_IMAGE:-ghcr.io/ravileal/liveplay}:${PLAYER_VERSION:-0.1.0}
-    container_name: anime-sandbox-player
+    container_name: anideck-sandbox-player
     restart: unless-stopped
     environment:
       # What /api/health reports (and the Server header): the same value as the image tag, so
@@ -359,7 +359,7 @@ services:
   # This is the **single HTTP ingress**: the api image bakes the web bundle in at /web and serves it
   # at `/` (SPA fallback), so the sandbox runs one web server, not two. There is deliberately no
   # `web` service here — WEB_PORT (8480) stays reserved for the Vite dev server during frontend
-  # work (`pnpm --filter @ravileal/anime-tracker-web dev`). See docs/runbook.md §Single ingress.
+  # work (`pnpm --filter @ravileal/anideck-web dev`). See docs/runbook.md §Single ingress.
   api:
     build:
       # the pnpm workspace needs the repo root, not apps/api
@@ -369,8 +369,8 @@ services:
       # media-stack `docker-compose.anime.yml` builds the prod service from the same file, so the
       # image this E2E exercises and the one the stack runs cannot drift.
       dockerfile: apps/api/Dockerfile
-    image: anime-tracker-api:local
-    container_name: anime-sandbox-api
+    image: anideck-api:local
+    container_name: anideck-sandbox-api
     restart: unless-stopped
     # the health route reports a down hub, but there is nothing useful to do before it is up
     depends_on:
@@ -379,7 +379,7 @@ services:
     environment:
       API_PORT: 8481
       API_HOST: 0.0.0.0
-      DB_PATH: /data/anime-tracker.db
+      DB_PATH: /data/anideck.db
       # service name on the sandbox network; the api probes <HUB_URL>/health with a 1.5 s budget
       HUB_URL: http://hub:8095
       TRANSMISSION_URL: http://transmission:9091/transmission/rpc
@@ -452,11 +452,11 @@ services:
 
 networks:
   anime_sandbox:
-    name: ${SANDBOX_NETWORK:-anime-sandbox-net}
+    name: ${SANDBOX_NETWORK:-anideck-sandbox-net}
     driver: bridge
 
 volumes:
   # HLS scratch of the player: remuxed segments are disposable (compose would name it
-  # anime-sandbox_player-hls anyway; the explicit name keeps `docker volume ls` readable).
+  # anideck-sandbox_player-hls anyway; the explicit name keeps `docker volume ls` readable).
   player-hls:
-    name: anime-sandbox-player-hls
+    name: anideck-sandbox-player-hls

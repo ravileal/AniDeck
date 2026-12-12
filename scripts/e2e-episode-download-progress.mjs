@@ -13,7 +13,7 @@
  * que a fila mostra a linha ativa. O episódio é escolhido entre os candidatos da spec:
  * série 4 S01E01 (id 38) e série 2 S03E04 (id 17), exigindo hasFile=false, já ao ar e
  * release `verdict=accepted` que cubra o episódio. Nada é apagado e nenhum torrent é
- * cancelado. O gatilho é anunciado no canal `anime-tracker` pelo próprio script; se o
+ * cancelado. O gatilho é anunciado no canal `anideck` pelo próprio script; se o
  * anúncio falhar, é registrado e a medição continua. Evidências em /tmp/opencode/e2e4-*.
  */
 import { spawnSync } from 'node:child_process';

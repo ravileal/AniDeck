@@ -68,9 +68,9 @@ API_URL="http://$(url_host "$API_BIND"):$API_PORT"
 SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd/anime-tracker-sandbox/downloads)
 SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd/anime-tracker-sandbox/animes)
 HUB_DB="$SANDBOX_DIR/data/hub/event-hub.db"
-API_DB="$SANDBOX_DIR/data/api/anime-tracker.db"
-TRANSMISSION_CONTAINER=anime-sandbox-transmission
-API_CONTAINER=anime-sandbox-api
+API_DB="$SANDBOX_DIR/data/api/anideck.db"
+TRANSMISSION_CONTAINER=anideck-sandbox-transmission
+API_CONTAINER=anideck-sandbox-api
 WATCHDOG_SLUG=torrent-watchdog-tick
 
 # `.mkv` matters: the importer's one file filter is the extension (VIDEO_EXTENSIONS),
@@ -298,7 +298,7 @@ done
 }
 COMPOSE+=(--env-file "$ENV_FILE")
 
-log "building anime-tracker-api:local from $REPO_ROOT (corrected code)"
+log "building anideck-api:local from $REPO_ROOT (corrected code)"
 build_start=$(now_ms)
 "${COMPOSE[@]}" build api >"$TMP_DIR/build-api.log" 2>&1 ||
 	fail bootstrap "api image build failed: $(tail -c 800 "$TMP_DIR/build-api.log")"

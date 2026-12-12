@@ -249,7 +249,7 @@ esac
 # The daemon is the second half of the same change: file + live session must agree.
 tr_deadline=$((SECONDS + 90))
 until [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-	anime-sandbox-transmission 2>/dev/null)" = "healthy" ]; do
+	anideck-sandbox-transmission 2>/dev/null)" = "healthy" ]; do
 	if [ "$SECONDS" -ge "$tr_deadline" ]; then
 		"${COMPOSE[@]}" logs --tail 30 transmission >&2 || true
 		die "transmission did not become healthy within 90s"
@@ -343,7 +343,7 @@ if [ -f "$PLEX_PROVISION" ]; then
 	PLEX_BIND=$(env_get PLEX_BIND 0.0.0.0)
 	PLEX_PORT=$(env_get PLEX_PORT 8497)
 	PLEX_SECTION=$(env_get PLEX_SECTION anime2)
-	PLEX_CONFIG_DIR="$SANDBOX_DIR/data/plex" PLEX_CONTAINER=anime-sandbox-plex \
+	PLEX_CONFIG_DIR="$SANDBOX_DIR/data/plex" PLEX_CONTAINER=anideck-sandbox-plex \
 	PLEX_PORT="$PLEX_PORT" PLEX_SECTION="$PLEX_SECTION" \
 	PLEX_URL="http://127.0.0.1:$PLEX_PORT" PLEX_ENV_URL="http://plex:32400" ENV_FILE="$ENV_FILE" \
 	PLEX_COMPOSE="$COMPOSE_FILE" PLEX_SERVICE=plex \
@@ -362,7 +362,7 @@ log "waiting for jellyfin, plex, translator and player health"
 for service in jellyfin plex translator player; do
 	deadline=$((SECONDS + 180))
 	until [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-		"anime-sandbox-$service" 2>/dev/null)" = "healthy" ]; do
+		"anideck-sandbox-$service" 2>/dev/null)" = "healthy" ]; do
 		if [ "$SECONDS" -ge "$deadline" ]; then
 			"${COMPOSE[@]}" logs --tail 30 "$service" >&2 || true
 			die "$service did not become healthy within 180s"
@@ -383,7 +383,7 @@ cat <<EOF
   jellyfin      http://${JELLYFIN_BIND}:${JELLYFIN_PORT}          (library "Animes" -> /animes; admin from .env)
   plex          http://${PLEX_BIND}:${PLEX_PORT}          (biblioteca "${PLEX_SECTION}" -> /animes; claim: https://plex.tv/claim)
   player        ${PLAYER_PUBLIC_URL}          (bind ${PLAYER_BIND}:${PLAYER_PORT}; ${PLAYER_LINE}; token PLAYER_TOKEN in .env)
-  translator    -                                (container anime-sandbox-translator: en->pt-BR on media.imported)
+  translator    -                                (container anideck-sandbox-translator: en->pt-BR on media.imported)
   web           -                                (single ingress: served by the api; WEB_PORT ${WEB_PORT} is reserved for the Vite dev server)
   downloads     ${SANDBOX_DOWNLOADS}
   library       ${SANDBOX_LIBRARY}

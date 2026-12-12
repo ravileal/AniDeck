@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/media.imported.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/media.imported.v1.schema.json",
   "title": "media.imported v1",
   "description": "Published once per placed file after an import (and again, with a playback key, when the player needs a subtitle). The translator and the refresh commands consume it.",
   "type": "object",

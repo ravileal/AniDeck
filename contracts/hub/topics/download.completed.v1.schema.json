@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/download.completed.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/download.completed.v1.schema.json",
   "title": "download.completed v1",
   "description": "Produced by transmission/on-torrent-done.sh through the hub's transmission producer and consumed by POST /api/v1/events/download.completed. The producer's field map (infra/sandbox/events.json) emits `info_hash`; `hash` is the spelling docs/contracts.md documents and the api accepts both (apps/api/src/queue/dto contract in importer.port.ts). One of the two is required, so a rename to anything else is a contract break.",
   "type": "object",
