@@ -11,6 +11,7 @@ import type { ReleaseRepository } from '../ports.js';
 import { mapRelease } from '../rows.js';
 import type { ReleaseRow } from '../rows.js';
 import type { NewRelease, Release, ReleasePriceUpdate, ReleaseVerdict } from '../types.js';
+import { orderScoreOf } from '../../series/series.selection.js';
 
 const TABLE = 'releases';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -175,8 +176,10 @@ const toRow = (input: NewRelease, fetchedAt: string) => ({
 const compareReleases = (left: Release, right: Release): number => {
   const byVerdict = VERDICT_RANK[left.verdict] - VERDICT_RANK[right.verdict];
   if (byVerdict !== 0) return byVerdict;
-  // The points lead (T34.1), so the options list and the grab agree on the same leader.
-  if (left.score !== right.score) return right.score - left.score;
+  // The health-adjusted points lead (T34.1 + PA-E1), so the options list and the grab agree on
+  // the same leader: the bonus is the selection's own helper, never a second copy of the rule.
+  const byOrderScore = orderScoreOf(right) - orderScoreOf(left);
+  if (byOrderScore !== 0) return byOrderScore;
   if (left.seeders !== right.seeders) {
     // Unknown seeders are not "zero": they sort last, behind any measured count (T23.1).
     if (left.seeders === null) return 1;
