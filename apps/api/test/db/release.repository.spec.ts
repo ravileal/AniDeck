@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTempDatabase } from './helpers.js';
 import type { TempDatabase } from './helpers.js';
 import type { NewRelease, Series } from '../../src/db/index.js';
+import { selectBestReleaseForEpisode } from '../../src/series/series.selection.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -317,5 +318,64 @@ describe('KnexReleaseRepository — the score leads the order (T34.1)', () => {
     const listed = await temp.context.releases.listBySeries(series.id);
 
     expect(listed.map((item) => item.guid)).toEqual(['garbage', 'eng']);
+  });
+
+  /**
+   * PA-E1 — the mirror knows the peer-health rule too (Frente A). The options list and the grab
+   * must agree on the leader (T34.1 header), so the Yagate rows — PT-BR pack, 1 seeder, 81 points
+   * against the MTBB pack, 64 seeders, 54 points — list the healthy pack first, exactly as
+   * `selectBestReleaseForEpisode` picks it for episode 3.
+   */
+  it('lists the healthy pack above the one-seeder pack, like the selection picks it (PA-E1)', async () => {
+    await temp.context.releases.insertMany([
+      release({
+        guid: 'bdsubs',
+        seriesId: series.id,
+        title: '[BD_SUBS] [BD][1080p][PT-BR] Yagate Kimi ni Naru',
+        score: 81,
+        seeders: 1,
+        verdict: 'accepted',
+        parsed: { subs: 'ptbr', episodes: [], isSeasonPack: true },
+      }),
+      release({
+        guid: 'mtbb',
+        seriesId: series.id,
+        title: '[MTBB] Bloom Into You (BD 1080p) | Yagate Kimi ni Naru',
+        score: 54,
+        seeders: 64,
+        verdict: 'accepted',
+        parsed: { subs: 'unknown', episodes: [], isSeasonPack: true },
+      }),
+    ]);
+
+    const listed = await temp.context.releases.listBySeries(series.id);
+
+    expect(listed.map((item) => item.guid)).toEqual(['mtbb', 'bdsubs']);
+    expect(selectBestReleaseForEpisode(listed, 3)?.guid).toBe(listed[0]?.guid);
+  });
+
+  it('keeps a fragile list leader whose gap exceeds the health bonus (PA-E1 boundary)', async () => {
+    await temp.context.releases.insertMany([
+      release({
+        guid: 'fragile',
+        seriesId: series.id,
+        score: 99,
+        seeders: 1,
+        verdict: 'accepted',
+        parsed: { subs: 'eng', episodes: [], isSeasonPack: true },
+      }),
+      release({
+        guid: 'healthy',
+        seriesId: series.id,
+        score: 40,
+        seeders: 50,
+        verdict: 'accepted',
+        parsed: { subs: 'multi', episodes: [], isSeasonPack: true },
+      }),
+    ]);
+
+    const listed = await temp.context.releases.listBySeries(series.id);
+
+    expect(listed.map((item) => item.guid)).toEqual(['fragile', 'healthy']);
   });
 });
