@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
 import { useTvStage } from '../tvStage';
 import { useTvSearch } from '../tvSearch';
+import { TV_BACK_KEY_CODE } from '../focus/constants';
 import { SearchIcon } from './TvRailIcons';
 
 /**
@@ -31,7 +32,10 @@ import { SearchIcon } from './TvRailIcons';
  *   where the arrows walk them and OK opens the preview. With no cards `↓` is the rail's own key and
  *   bubbles to its items, so «Lançamentos» stays one press away;
  * - Escape is "limpar tudo": the query, the answers, and the shelf comes back. On an already-empty
- *   field the same key closes the rail.
+ *   field the same key closes the rail;
+ * - the remote's Voltar (S56) — raw keyCode 461, or named `BrowserBack`/`GoBack` — is the arrow's
+ *   door from anywhere in the row: it closes to the menu (`onBack`) whatever the term holds, exactly
+ *   like a click on «Voltar ao menu», and never reaches the clear-first meaning Escape keeps.
  *
  * Choosing an answer navigates to `/tv/anilist/:id`, the **TV** preview — never the desktop page —
  * and keeps the current query string so a laptop preview stays in the 10-foot layout (`?tv=1`). The
@@ -78,6 +82,17 @@ function BackArrow(): ReactElement {
   );
 }
 
+/**
+ * The remote's Voltar as the stacks actually send it (S56): webOS arrives as raw keyCode 461 with
+ * no usable `key`, and some stacks name the press `BrowserBack` or `GoBack` (the naming
+ * `TvFailureDialog` already answers). Outside the field those presses are the back verb
+ * (`tvActionFor`, `playerKeyOf`); inside the field they matched no `event.key` branch below and
+ * did nothing at all. `Escape` is deliberately not here: in the field it keeps its pinned
+ * meaning — first press clears («limpar» is not «fechar»), on an empty field it dismisses.
+ */
+const isRemoteBack = (event: { key: string; keyCode?: number }): boolean =>
+  event.keyCode === TV_BACK_KEY_CODE || event.key === 'BrowserBack' || event.key === 'GoBack';
+
 export function TvRailSearch({
   autoFocus = false,
   onAutoFocus,
@@ -118,6 +133,16 @@ export function TvRailSearch({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    /*
+     * S56: the remote's Voltar is the arrow's door (onBack to the menu, ring on «Buscar»),
+     * whatever the term holds — <voltar ≠ limpar>, and Backspace typing below is untouched.
+     */
+    if (isRemoteBack(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      (onBack ?? onDismiss)?.();
+      return;
+    }
     /* S54 item 2: Backspace on an empty field is the way back to the menu (the arrow's door);
      * with a term standing it is typing and never leaves. */
     if (event.key === 'Backspace' && search.term === '' && onBack !== undefined) {
@@ -205,6 +230,13 @@ export function TvRailSearch({
             aria-label="Voltar ao menu"
             onClick={onBack}
             onKeyDown={(event) => {
+              // S56: the remote's Voltar from the arrow is the arrow itself — back to the menu.
+              if (isRemoteBack(event)) {
+                event.preventDefault();
+                event.stopPropagation();
+                onBack();
+                return;
+              }
               // A remote's OK is Enter: the arrow is the same door as the click.
               if (event.key === 'Enter') {
                 event.preventDefault();
@@ -252,8 +284,14 @@ export function TvRailSearch({
               /*
                * `←` goes back to the text; OK clears and leaves the caret where the viewer types
                * (defect 9). Both swallow the press: the bar and the wall behind it own no part of
-               * this row.
+               * this row. S56: the remote's Voltar from here is the arrow's door too.
                */
+              if (isRemoteBack(event)) {
+                event.preventDefault();
+                event.stopPropagation();
+                (onBack ?? onDismiss)?.();
+                return;
+              }
               if (event.key === 'ArrowLeft') {
                 event.preventDefault();
                 event.stopPropagation();

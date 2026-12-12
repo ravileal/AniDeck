@@ -1563,6 +1563,109 @@ describe('S54: só voltar/backspace volta ao menu, e Biblioteca sai da busca', (
   });
 });
 
+/**
+ * S56 (run anideck-busca-voltar, Frente A): o voltar DO CONTROLE REMOTO fecha a busca aberta
+ * igual à seta «Voltar ao menu» da UI — com campo cheio ou vazio, o foco aterrissa no item
+ * «Buscar» do menu do topo e a consulta continua (voltar ≠ limpar). O back real do webOS não
+ * chega como `Escape`: é `keyCode` 461 sem `key` útil (ou nomeado `BrowserBack`/`GoBack`, como
+ * o `TvFailureDialog` já trata) — e era esse evento que caía sem handler dentro do campo.
+ */
+describe('S56: voltar do remoto fecha a busca igual à seta, com foco em Buscar', () => {
+  const anime = {
+    anilistId: 101573,
+    malId: null,
+    titleRomaji: 'Bleach',
+    titleEnglish: null,
+    titleNative: null,
+    synonyms: [],
+    format: 'TV',
+    year: 2004,
+    episodesTotal: 366,
+    status: 'FINISHED',
+    coverImage: 'https://img.invalid/bleach.jpg',
+    bannerImage: null,
+    airDates: {},
+    relations: [],
+    genres: [],
+    description: null,
+    studios: [],
+    averageScore: null,
+  };
+  const threeAnimes = [
+    { ...anime, anilistId: 101 },
+    { ...anime, anilistId: 202, titleRomaji: 'Bleach TYBW' },
+    { ...anime, anilistId: 303, titleRomaji: 'Bleach Movie' },
+  ];
+
+  const barItem = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+  /** ANTES: o campo abriu com o caret dentro; com termo, a parede é a de resultados. */
+  const openField = async (value?: string): Promise<void> => {
+    stubApi(7, threeAnimes);
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+    fireEvent.keyDown(window, { key: 's' });
+    if (value !== undefined) {
+      fireEvent.change(field(), { target: { value } });
+      await waitFor(() => expect(cards()).toHaveLength(3));
+    }
+    expect(document.activeElement).toBe(field());
+    expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull();
+  };
+
+  /** DEPOIS: o campo fechou, o menu voltou com o anel em «Buscar» — nunca em «Biblioteca» nem no cartão. */
+  const expectClosedToBuscar = async (): Promise<void> => {
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    expect(document.activeElement).toBe(barItem('Buscar'));
+    expect(document.activeElement).not.toBe(barItem('Biblioteca'));
+    expect(document.activeElement?.hasAttribute('data-tv-card')).toBe(false);
+  };
+
+  it('o back do webOS (keyCode 461) fecha a busca COM texto, igual à seta, e preserva a consulta', async () => {
+    await openField('ble');
+
+    // DURANTE: o evento real do controle, com o caret no campo cheio.
+    fireEvent.keyDown(field(), { key: 'Unidentified', keyCode: 461 });
+
+    // DEPOIS: fechou para o menu em «Buscar»; voltar ≠ limpar (a consulta continua na parede).
+    await expectClosedToBuscar();
+    expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy();
+  });
+
+  it('BrowserBack fecha a busca COM texto, igual à seta', async () => {
+    await openField('ble');
+
+    fireEvent.keyDown(field(), { key: 'BrowserBack' });
+
+    await expectClosedToBuscar();
+    expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy();
+  });
+
+  it.each([
+    ['keyCode 461', { key: 'Unidentified', keyCode: 461 }],
+    ['GoBack', { key: 'GoBack' }],
+  ])('o voltar do remoto (%s) fecha a busca VAZIA com foco em Buscar', async (_label, init) => {
+    await openField();
+
+    fireEvent.keyDown(field(), init);
+
+    await expectClosedToBuscar();
+  });
+
+  it('guarda: Backspace COM texto não fecha a busca — apagar caractere é digitação', async () => {
+    await openField('ble');
+
+    fireEvent.keyDown(field(), { key: 'Backspace' });
+
+    // DEPOIS: o campo segue aberto com o caret dentro, a consulta intacta e nenhum menu à vista.
+    expect(screen.getByRole('searchbox')).toBeTruthy();
+    expect((field() as HTMLInputElement).value).toBe('ble');
+    expect(document.activeElement).toBe(field());
+    expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy();
+  });
+});
+
 /** The measureable side of the same corrections: the stylesheet's own numbers and the icon files. */
 describe('the v5 corrections, measured in the stylesheets and assets', () => {
   it('gives the wordmark 40px and the field the page background, not a lighter pill', () => {

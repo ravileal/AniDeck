@@ -6829,13 +6829,13 @@
       "statements": 12
     },
     "apps/web/src/tv/components/TvRailSearch.tsx": {
-      "lines": 277,
-      "functionLines": 197,
-      "complexity": 28,
-      "cognitive": 26,
+      "lines": 315,
+      "functionLines": 220,
+      "complexity": 31,
+      "cognitive": 27,
       "depth": 2,
       "params": 1,
-      "statements": 49
+      "statements": 54
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
       "lines": 436,
