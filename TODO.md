@@ -630,3 +630,11 @@ Causa do play: os EPs recentes são de hoje e estão `no_download` — `useShelf
 - [done] S49.1: testes do fluxo — prova: RED com o código antigo (4 failed/52 passed: margem do título, watch imediato, espera com overlay, erro sem navegar); GREEN após a correção (56/56 em `TvShelfPage.test.tsx`, incl. play rápido e banda inalterados)
 - [done] S49.2: implementação — prova: fluxo em `shelf-screen/useShelfPlay.ts` (leitura rápida → POST `watch` → poll de playback até montar, budget compartilhado de 120s; erro vira frase do aviso compartilhado) com overlay `ShelfPlayPending`; `useShelfVerbs` delega e encolhe; título colado via `margin-top: -46px` no frame (brilho do foco intacto no padding da fileira)
 - [done] S49.3: gate + baseline visual + commit/push + deploy — prova: `GATE: PASS`; baseline visual re-gravado só no `/tv` (recentes −46px nas 4 viewports; specs não relacionados são flake de contenção, verdes isolados 4/4 e 3/3); qualidade: baseline só sobe `TvShelfPage.tsx` lines 326→334/functionLines 162→169 (`--force` justificado no commit), o resto desce; ao vivo no anime2: gaps título→card 22px (recentes, = Biblioteca; era 68px) em 390px e 1920px, clique em Tokyo Revengers S04E11 (`no_download`) → overlay «Preparando o player…» → `/tv/play` aberto tocando enquanto baixa (`/tmp/opencode/recent-watch-{waiting,playing}.png`)
+
+## R18 — imagens trace do estagio 2 sobre as bases atuais (concluido)
+
+- [done] R18.1: merge --no-ff de 7611cc8 (trace) sobre develop 8293032; HEAD 1d86edd3e9, sem conflitos
+- [done] R18.2: `pnpm install --frozen-lockfile --prefer-offline` na worktree
+- [done] R18.3: `npm test` completo (nx run-many -t test), registrar contagem
+- [done] R18.4: build `anime-tracker-api:trace-1d86edd3e9` + validar traceparent no dist + digest
+- [done] R18.5: reportar HEAD, testes e digest
