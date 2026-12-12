@@ -420,3 +420,105 @@ describe('T34.1 — the score leads the ranking', () => {
     expect([broken, eng].sort(compareReleases)[0]).toBe(broken);
   });
 });
+
+/**
+ * PA-E1 — peer health in the initial pick (run anime-tracker-peer-selection, Frente A).
+ *
+ * Measured on the real scorer (default profile): the PT-BR BD_SUBS Yagate pack at 1 seeder prices
+ * 68 against the MTBB pack at 64 seeders pricing 40 — a 28-point gap that is the `ptbr` subs
+ * weight (+46) minus the seeder tiers (+4 against +22). With a series profile the operator
+ * measured 81 against 54 (gap 27). Either way a one-seeder pack led a sixty-seeder pack on points
+ * alone, and the comparator respected it: seeders only broke ties (T34.1).
+ *
+ * The rule pinned here: a known count of at least 10 seeders — the scorer's own middle band — earns
+ * an ordering bonus of 32 over the raw score, so health can overturn a language-driven gap of up
+ * to 32 points but never a larger one. A known 1–9 and an unknown (`null`) count earn nothing; a
+ * measured zero stays out of the pool (T23.1). The stored score is untouched — this is ordering,
+ * not pricing — and with no healthy candidate covering the episode the fragile leader still wins.
+ */
+describe('PA-E1 — peer health leads the initial pick, within a bounded gap', () => {
+  const healthRow = (
+    id: number,
+    score: number,
+    seeders: number | null,
+    overrides: Partial<ReleaseDto> = {},
+  ): ReleaseDto =>
+    packRelease([], {
+      id,
+      score,
+      seeders,
+      title: `Yagate Kimi ni Naru pack ${id}`,
+      ...overrides,
+    });
+
+  it('picks the 64-seeder pack over the one-seeder PT-BR pack for episode 3 (the Yagate case)', () => {
+    const bdSubs = healthRow(1, 81, 1, {
+      title: '[BD_SUBS] [BD][1080p][PT-BR] Yagate Kimi ni Naru',
+    });
+    const mtbb = {
+      ...healthRow(2, 54, 64, { title: '[MTBB] Bloom Into You (BD 1080p) | Yagate Kimi ni Naru' }),
+      parsed: parsed({ episodes: [], isSeasonPack: true, subs: 'unknown' }),
+    };
+
+    // Both packs cover episode 3 — the healthy one is present — yet the order must not lead with
+    // the row whose single seeder can vanish: positive (MTBB first) and negative (BD_SUBS not first).
+    expect(coversEpisode(bdSubs, 3)).toBe(true);
+    expect(coversEpisode(mtbb, 3)).toBe(true);
+    expect(selectBestReleaseForEpisode([bdSubs, mtbb], 3)).toBe(mtbb);
+    expect(rankReleasesForEpisode([bdSubs, mtbb], 3).map((row) => row.id)).toEqual([2, 1]);
+  });
+
+  it('still leads with the fragile row when its score gap exceeds the health bonus', () => {
+    const fragile = healthRow(1, 99, 1);
+    const healthy = healthRow(2, 40, 50);
+
+    // 59 points is more than any health bonus: the points still decide (T34.1 boundary).
+    expect(selectBestReleaseForEpisode([fragile, healthy], 3)).toBe(fragile);
+    expect(rankReleasesForEpisode([healthy, fragile], 3).map((row) => row.id)).toEqual([1, 2]);
+  });
+
+  it('ties at exactly the bonus gap fall to the seeder count, and one point past it does not', () => {
+    const healthy = healthRow(2, 54, 64);
+
+    // 86 against 54+32: the effective scores tie, so the measured count decides for the healthy row.
+    const tied = healthRow(1, 86, 1);
+    expect(rankReleasesForEpisode([tied, healthy], 3).map((row) => row.id)).toEqual([2, 1]);
+
+    // 87 against 54+32: one point of score past the bonus, and the fragile row leads again.
+    const past = healthRow(1, 87, 1);
+    expect(rankReleasesForEpisode([past, healthy], 3).map((row) => row.id)).toEqual([1, 2]);
+  });
+
+  it('treats the band edge exactly: 9 seeders is fragile, 10 is healthy', () => {
+    const nine = healthRow(1, 80, 9);
+    const ten = healthRow(2, 54, 10);
+
+    expect(selectBestReleaseForEpisode([nine, ten], 3)).toBe(ten);
+    expect(selectBestReleaseForEpisode([ten, nine], 3)).toBe(ten);
+  });
+
+  it('gives an unknown seeder count no bonus, without discarding the row', () => {
+    const unknown = healthRow(1, 81, null);
+    const healthy = healthRow(2, 54, 64);
+
+    // Unknown is not measured health: the known-healthy pack overtakes it within the bonus.
+    expect(selectBestReleaseForEpisode([unknown, healthy], 3)).toBe(healthy);
+    // And on its own the unknown row is still an option, never filtered as dead (T23.1).
+    expect(selectBestReleaseForEpisode([unknown], 3)).toBe(unknown);
+  });
+
+  it('keeps the fragile leader when no healthy candidate covers the episode', () => {
+    const leader = healthRow(1, 81, 1);
+    const alsoFragile = healthRow(2, 54, 9);
+    const notCovering = {
+      ...healthRow(3, 99, 64),
+      parsed: parsed({ episodes: [1, 2], isSeasonPack: true }),
+    };
+
+    // ANTES/DURANTE/DEPOIS of the pool: the 64-seeder row names other episodes, so for episode 3
+    // the pool is two fragile packs and the higher score still leads — health never empties a pick.
+    expect(coversEpisode(notCovering, 3)).toBe(false);
+    expect(selectBestReleaseForEpisode([leader, alsoFragile, notCovering], 3)).toBe(leader);
+    expect(selectBestReleaseForEpisode([leader], 3)).toBe(leader);
+  });
+});
