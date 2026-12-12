@@ -38,6 +38,14 @@
  * `--aliases "Title A,Title B"` to mirror a tracked series. Sample mode takes the entry aliases as
  * the profile gate and `queries` (falling back to aliases/title) as the search titles.
  *
+ * Raw probe (`1_4` queryVariants, D6): this harness is title-only — it never reads the release
+ * page production uses to settle `subs=unknown`, so probe acceptance must not be read as "raw was
+ * accepted". Measured: parsed `subs=raw` items were accepted 0/78 (76 in the probe pool, 2 in the
+ * main pools), while every accepted probe item was a TokyoTosho generic-category (`Anime`) row
+ * parsed `subs=unknown` (probe choices scored 38 and 32, seeders null). The raw gate holds on
+ * raw-labelled items; unknown title-only rows are a classification limit of this harness, not
+ * motor evidence.
+ *
  * Fields that have no persisted identity yet get harness identities, documented in the output:
  * `poolId` is the 1-based position in the merged pool (the DB `id` is assigned at persist time,
  * which this read-only harness never does) and `fetchedAt` is the feed `publishedAt`, falling back
