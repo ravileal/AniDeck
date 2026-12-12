@@ -288,11 +288,11 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   // The focused card's art becomes the page background (the TV twin of the desktop library
   // hover backdrop): the wide/banner art when there is one, the poster otherwise.
-  const paintedCard =
-    paintedId === null
-      ? null
-      : (view.flatMap((section) => section.cards).find((card) => card.id === paintedId) ?? null);
-  const backdropArt = paintedCard?.wide ?? paintedCard?.cover ?? null;
+  // The backdrop follows the ring's stop even with the bar owning the ring (never dark behind it).
+  const backdropCard =
+    view.flatMap((section) => section.cards).find((card) => card.id === (paintedId ?? focusedId)) ??
+    null;
+  const backdropArt = backdropCard?.wide ?? backdropCard?.cover ?? null;
 
   return (
     <>

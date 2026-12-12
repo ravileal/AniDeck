@@ -795,6 +795,26 @@ describe('the top bar replaces the rail', () => {
       delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
     }
   });
+
+  it('keeps the blurred backdrop art behind the bar when focus moves up to the menu', async () => {
+    stubApi();
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+
+    const backdrop = screen.getByTestId('tv-focus-backdrop');
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('cover-1.jpg');
+
+    // ↑ hands the ring to the bar — and the menu must never sit on plain dark background:
+    // the blurred art of the last painted card stays behind it.
+    fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'ArrowUp' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' })),
+    );
+    expect(backdrop.getAttribute('data-visible')).toBe('true');
+    expect(backdrop.style.backgroundImage).toContain('cover-1.jpg');
+  });
 });
 
 describe('the bar’s remote (←/→ walk, ↓ hands the wall back)', () => {

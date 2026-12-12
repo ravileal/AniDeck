@@ -5,6 +5,7 @@ import { useTvStage } from '../tvStage';
 import type { TvFocusApi } from '../useTvFocus';
 import { SeasonFoot } from './SeasonFoot';
 import { SeasonGrid } from './SeasonGrid';
+import { usePosterBackdrop } from './usePosterBackdrop';
 import { SeasonHeader } from './SeasonHeader';
 import type { SeasonWindowState } from './seasonWindowState';
 import type { SeasonWindow, TvSeasonTab } from './seasonWindows';
@@ -51,13 +52,12 @@ export function SeasonView(props: SeasonViewProps): ReactElement {
    */
   const painted = useTvStage().ringOwner === 'grid';
 
-  // The focused poster's art becomes the page background (the season twin of the shelf focus
-  // backdrop): only while the wall owns the ring — the top bar holding it clears the art.
+  // The focused poster's art becomes the page background; `painted` still gates the wall's paint.
   const focusedAnime =
-    painted && ring.focused !== null && ring.focused.row === gridRow
+    ring.focused !== null && ring.focused.row === gridRow
       ? (visible[ring.focused.index] ?? null)
       : null;
-  const backdropArt = focusedAnime?.bannerImage ?? focusedAnime?.coverImage ?? null;
+  const backdropArt = usePosterBackdrop(focusedAnime);
 
   return (
     <>

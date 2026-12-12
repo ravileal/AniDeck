@@ -843,6 +843,17 @@ describe('<TvSeasonPage /> — the remote', () => {
     await waitFor(() => expect(focusedId()).toBe('season:1002'));
     expect(backdrop.getAttribute('data-visible')).toBe('true');
     expect(backdrop.style.backgroundImage).toContain('season-b2.jpg');
+
+    // O anel sobe para a barra: o fundo não apaga — a arte desfocada continua atrás do menu.
+    press('ArrowUp');
+    await waitFor(() =>
+      expect(screen.getByTestId('tv-season-focus-backdrop').getAttribute('data-visible')).toBe(
+        'true',
+      ),
+    );
+    expect(screen.getByTestId('tv-season-focus-backdrop').style.backgroundImage).toContain(
+      'season-b2.jpg',
+    );
   });
 
   it('with the bar owning the ring, the wall and the tabs paint no control at all', async () => {

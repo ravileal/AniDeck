@@ -695,3 +695,11 @@ Pedido: botões com background colorido (pills ativas em gradiente — chip da s
 - [done] S51.1: spec visual da borda — prova: RED com o CSS antigo (2 failed em 1280x800: ativas com 3px); GREEN após a correção (8/8 nos quatro viewports, incl. controle negativo: inativa mantém 3px)
 - [done] S51.2: CSS — prova: `border: none` + padding compensado (+3px) nos ativos de `tvSeries.css`/`tvSeason.css` (pasts: 21px) e anel de foco flush (`inset: 0`) nos combinados ativo+focado
 - [done] S51.3: gate + commit/push + deploy — prova: `GATE: PASS` (8/10, restante skipped por opt-in/player); contratos visuais `tv-series`/`tv-season` 8/8 sem re-record (tamanho externo preservado); qualidade: baseline via `--force` só registra o par pré-existente da receita do anel de foco (continue-card × chip ::before) re-chaveado pela inserção vizinha, com o resto descendo; ao vivo no anime2: chip ativo `0px none`, inativos mantêm 3px reservados, print `/tmp/opencode/pill-no-border.png`
+
+## S52 — Menu do topo nunca sobre fundo escuro: arte desfocada permanece com o foco na barra (em andamento)
+
+Pedido: o menu do topo não deve ter background escuro em nenhum momento; ao mover o foco para o menu, o fundo deve ser a arte desfocada (blur). Hoje, nas telas de estante e lançamentos, o backdrop é limpo quando a barra assume o anel (`paintedId=null` / `painted=false`) e a barra transparente fica sobre o fundo do documento.
+
+- [done] S52.1: testes — prova: RED nos dois testes de backdrop (2 failed/85 passed: arte apagava na barra); GREEN após a correção (131/131 nos três arquivos, incl. caso novo com shell completo em `TvShellPage.test.tsx`)
+- [done] S52.2: correção — prova: estante deriva a arte de `paintedId ?? focusedId`; temporada persiste o último poster em `usePosterBackdrop` (foco nas abas/barra não apaga); qualidade verde sem inflar baseline
+- [done] S52.3: gate + commit/push + deploy — prova: `GATE: PASS`; ao vivo no anime2 com foco na barra: backdrop visível/opacidade 1 nas duas telas (antes `false`/0), print `/tmp/opencode/bar-backdrop-shelf.png` com a arte desfocada atrás do menu
