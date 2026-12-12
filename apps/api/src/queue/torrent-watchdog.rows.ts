@@ -6,6 +6,7 @@
  * a module the spec can read without building the service.
  */
 import type { QueueItem } from '../db/types.js';
+import type { TorrentHealth } from './dto/torrent-health.dto.js';
 
 /** The two states a torrent can be judged in; `queued` has not reached the client yet. */
 export const WATCHDOG_STATES = ['published', 'downloading'] as const;
@@ -39,6 +40,25 @@ export const dueRows = (
     return nowMs - createdAt >= minAgeMs;
   });
 };
+
+/**
+ * Seconds without a byte before a download counts as stalled (S56).
+ *
+ * The documented "good speed" line for the watchdog: a probe that still says `healthy` but
+ * reports `rateDownload` 0 with `idleSeconds` at or past this threshold is not moving, so it
+ * accrues strikes like a bad verdict. Five minutes matches the probe fixtures (idle 515s+) and
+ * stays well above one watchdog pass, so a single slow poll never accuses a torrent.
+ */
+export const STALLED_IDLE_SECONDS = 300;
+
+/** A download the probe has not seen move for `STALLED_IDLE_SECONDS`, whatever its verdict word. */
+export const isStalledDownload = (
+  health: Pick<TorrentHealth, 'verdict' | 'percent' | 'rateDownload' | 'idleSeconds'>,
+): boolean =>
+  health.verdict !== 'complete' &&
+  health.percent < 100 &&
+  health.rateDownload <= 0 &&
+  health.idleSeconds >= STALLED_IDLE_SECONDS;
 
 /** One error as a log line: the message, never `[object Object]`. */
 export const describe = (error: unknown): string =>
