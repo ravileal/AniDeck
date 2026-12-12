@@ -293,6 +293,22 @@ describe('parseRelease — season and episodes', () => {
     expect(parseRelease('[Group] Show - 01 [1080p]').episodes).toEqual([1]);
   });
 
+  it('does not parse a year-bearing film without the word movie as a pack (SC-D5)', () => {
+    const film = parseRelease(
+      '[Trix] Spirited Away (2001) [Dual Audio] [Multi Subs] (BD 1080p AV1) - Sen to Chihiro no Kamikakushi - Le Voyage de Chihiro VF-VOSTFR',
+    );
+    expect(film.episodes).toEqual([]);
+    expect(film.isSeasonPack).toBe(false);
+    expect(film.isBatch).toBe(false);
+
+    // The measured year-bearing season pack keeps its pack class.
+    const pack = parseRelease(
+      '[WF] Sousou no Frieren 2nd Season [BD 1080p x265 OPUS AAC][DUAL][PT-BR]',
+    );
+    expect(pack.episodes).toEqual([]);
+    expect(pack.isSeasonPack).toBe(true);
+  });
+
   it('returns no episodes for a title without a number', () => {
     const parsed = parseRelease('[Group] Show [1080p]');
     expect(parsed.episodes).toEqual([]);

@@ -52,6 +52,21 @@ describe('isSeasonPack', () => {
     expect(isSeasonPack([], '[G] Show S01 [1080p]')).toBe(true);
   });
 
+  it('treats a year-bearing unnumbered film title as non-pack (SC-D5)', () => {
+    expect(
+      isSeasonPack(
+        [],
+        '[Trix] Spirited Away (2001) [Dual Audio] [Multi Subs] (BD 1080p AV1) - Sen to Chihiro no Kamikakushi',
+      ),
+    ).toBe(false);
+    expect(isSeasonPack([], '[G] Show (2026) [1080p]')).toBe(false);
+    // A named season or batch claim still makes the unnumbered release a pack.
+    expect(isSeasonPack([], '[G] Show (2024) Season 1 [1080p]')).toBe(true);
+    expect(isSeasonPack([], '[G] Show (2024) Complete [1080p]')).toBe(true);
+    // Without a year the title alone cannot tell a film from the T9.8 bare pack: unchanged.
+    expect(isSeasonPack([], '[G] Show [1080p]')).toBe(true);
+  });
+
   it('treats an unnumbered title as a pack unless it names a film or special', () => {
     expect(isSeasonPack([], '[G] Show S01 [1080p]')).toBe(true);
     expect(isSeasonPack([], '[G] Show Movie')).toBe(false);

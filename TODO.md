@@ -738,7 +738,7 @@ Branch `feat/search-coverage-fixes` a partir de `origin/develop` `@71641ae8ab6d5
 
 - [done] SC-D1: parser não lê `Movie 01`/`Movie 1` como episódio 1 — prova: RED `/tmp/opencode/sc-d1-red.log` → `3 failed | 135 passed` (episodes `[1]` recebido, `[]` esperado nos dois títulos medidos); GREEN `/tmp/opencode/sc-d1-green.log` → `138 passed (138)` em parse-episodes + parse; range `01 ~ 26 + Movie` preservado.
 - [done] SC-D2: `Final Season - Part 1` não vira S1E1 — prova: RED `/tmp/opencode/sc-d2-red.log` → `3 failed | 152 passed` (episodes `[1]` e pack `true` recebidos); GREEN `/tmp/opencode/sc-d2-green.log` → `155 passed (155)` nos 3 arquivos-alvo e suíte indexers `792 passed | 1 skipped`; scrub remove o número de `Part`/`Cour` e segmento sem número não é pack (Final Season numerada segue pack).
-- [pending] SC-D5: filme sem a palavra movie não parseia como season pack — prova: teste RED com o título campeão de Spirited Away falha antes e passa depois; packs nomeados (season/batch) seguem pack.
+- [done] SC-D5: filme sem a palavra movie não parseia como season pack — prova: RED `/tmp/opencode/sc-d5-red.log` → `2 failed | 138 passed` (pack `true` recebido); GREEN `/tmp/opencode/sc-d5-green.log` → `157 passed (157)` nos specs-alvo, indexers completa `794 passed | 1 skipped`, seleção da API `37 passed (37)`; ano de lançamento sem season/batch nomeados não é pack, pack nomeado (season/batch/Complete) e título seco sem ano (T9.8) seguem pack.
 - [pending] SC-D3 (executor-2): precedência PT-BR real no scorer — integração posterior pelo integrador.
 - [pending] SC-D4 (executor-2): episodePolicy do harness + rerun S01.
 - [pending] SC-D6 (executor-2): nota da sonda raw no harness/relatório.

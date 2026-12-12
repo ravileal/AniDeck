@@ -45,6 +45,9 @@ const PART_SEGMENT_RE = /\b(?:part|cour)\s*\d{1,4}\b/i;
 /** A digit-less `Final Season`: a specific last cour, not a numbered season a pack can claim. */
 const FINAL_SEASON_RE = /\bfinal\s+season\b/i;
 
+/** A release year (`2001`, `(2026)`, `[2001]`): film titles carry one, bare packs usually do not. */
+const RELEASE_YEAR_RE = /\b(?:19|20)\d{2}\b/;
+
 export function detectSeason(title: string): number | null {
   const seasonEpisode = /\bS(\d{1,2})\s*E(?:P)?\s*\d{1,4}/i.exec(title);
   if (seasonEpisode !== null) return captureNumber(seasonEpisode, 1);
@@ -89,16 +92,21 @@ export function isBatchRelease(title: string, episodes: readonly number[]): bool
  * guard is what keeps a film or a `Part 1` cour segment from claiming every episode of a cour.
  */
 /**
- * An unnumbered `Part 1` segment (or a digit-less `Final Season`) carries one cour, not the whole
- * season, so absence of an episode number must not promote it to a pack (SC-D2). A numbered final
- * season (`Final Season 4`) still names the season it carries.
+ * Something shorter than a whole season, named in the title: an unnumbered `Part 1` segment or a
+ * digit-less `Final Season` carries one cour (SC-D2), and a year-bearing title with no season or
+ * batch claim is a film release, not a pack (SC-D5 measured Spirited Away titles). Absence of an
+ * episode number must not promote any of them to a pack. A numbered final season (`Final Season 4`)
+ * still names the season it carries, and a bare year-less unnumbered title stays a pack (T9.8).
  */
-function namesCourSegment(title: string): boolean {
+function namesShorterThanSeason(title: string): boolean {
   if (PART_SEGMENT_RE.test(title)) return true;
-  return FINAL_SEASON_RE.test(title) && detectSeason(title) === null;
+  if (FINAL_SEASON_RE.test(title) && detectSeason(title) === null) return true;
+  return RELEASE_YEAR_RE.test(title) && detectSeason(title) === null && !hasBatchMarker(title);
 }
 
 export function isSeasonPack(episodes: readonly number[], title: string): boolean {
   if (episodes.length > 1 && episodes[0] === 1) return true;
-  return episodes.length === 0 && !NON_SEASON_MARKER_RE.test(title) && !namesCourSegment(title);
+  return (
+    episodes.length === 0 && !NON_SEASON_MARKER_RE.test(title) && !namesShorterThanSeason(title)
+  );
 }
