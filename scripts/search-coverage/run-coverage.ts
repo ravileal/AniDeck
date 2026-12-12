@@ -50,6 +50,7 @@ import {
   IndexerUnavailableError,
   getIndexers,
   mergeScoreProfile,
+  namesSeries,
   parseRelease,
   scoreRelease,
   scoreWithContext,
@@ -466,17 +467,25 @@ async function collectCached(
   return pending;
 }
 
-/** "Maior episodio numerado presente no pool": max episode named by any parsed title in the pool. */
-function resolveEpisodePolicy(collected: Collected, policy: string | undefined): { episode?: number; maxNamed: number | null; namingMax: number } {
+/**
+ * "Maior episodio numerado presente no pool": max episode named by pool items that name THIS
+ * series. D4 (coverage run, measured): the ungated scan resolved S01 to episode 13 from
+ * `[Commie] Ore no Kanojo to Osananajimi ga Shuraba Sugiru - 13` (another series returned by the
+ * generic query, rejected title_mismatch), invalidating the case; gated by `namesSeries` the
+ * same pool resolves to the real current episode (10, with WF PT-BR present). With no aliases
+ * `namesSeries` is no gate, matching the scorer's own behaviour in smoke mode.
+ */
+function resolveEpisodePolicy(collected: Collected, policy: string | undefined, aliases: readonly string[]): { episode?: number; maxNamed: number | null; namingMax: number } {
   if (policy === undefined || !policy.includes('maior episodio numerado')) return { maxNamed: null, namingMax: 0, episode: undefined };
   let maxNamed: number | null = null;
   let namingMax = 0;
-  for (const parsed of collected.parsed) {
-    for (const episode of parsed.episodes) {
+  collected.pool.forEach((raw, index) => {
+    if (!namesSeries(raw.title, aliases)) return;
+    for (const episode of (collected.parsed[index] as ParsedRelease).episodes) {
       if (maxNamed === null || episode > maxNamed) { maxNamed = episode; namingMax = 1; }
       else if (episode === maxNamed) namingMax += 1;
     }
-  }
+  });
   return { episode: maxNamed === null ? undefined : maxNamed, maxNamed, namingMax };
 }
 
@@ -497,7 +506,7 @@ async function runCase(
   const searchSeason = variant?.season ?? caseOf.season;
   const collected = await collectCached(cache, adapters, productionTitles, profile, searchSeason, searchCategories, variant === null ? browsePages : 0);
   const { failures, answered } = collected;
-  const resolved = resolveEpisodePolicy(collected, caseOf.episodePolicy);
+  const resolved = resolveEpisodePolicy(collected, caseOf.episodePolicy, profile.aliases ?? []);
   const effective: EpisodeCase = {
     ...caseOf,
     season: searchSeason,
