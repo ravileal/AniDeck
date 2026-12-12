@@ -8,7 +8,7 @@ import { DEFAULT_VALUE_SETS } from '../src/values.js';
 
 describe('weightFor', () => {
   it('reads the points of a value from the profile', () => {
-    expect(weightFor(DEFAULT_SCORE_PROFILE, 'subs', 'ptbr')).toBe(30);
+    expect(weightFor(DEFAULT_SCORE_PROFILE, 'subs', 'ptbr')).toBe(46);
     expect(weightFor(DEFAULT_SCORE_PROFILE, 'subs', 'multi')).toBe(26);
   });
 
@@ -21,7 +21,7 @@ describe('weightFor', () => {
 describe('halveWeightFor', () => {
   it('prices one row at half, rounded toward zero', () => {
     expect(halveWeightFor(DEFAULT_SCORE_PROFILE, 'subs', 'multi')).toBe(13);
-    expect(halveWeightFor(DEFAULT_SCORE_PROFILE, 'subs', 'ptbr')).toBe(15);
+    expect(halveWeightFor(DEFAULT_SCORE_PROFILE, 'subs', 'ptbr')).toBe(23);
   });
 });
 

@@ -26,7 +26,7 @@ describe('DEFAULT_SCORE_PROFILE', () => {
     const keys = scoringWeightKeys(DEFAULT_VALUE_SETS);
 
     expect(DEFAULT_SCORE_PROFILE.weights).toBe(DEFAULT_SCORING_WEIGHTS);
-    expect(DEFAULT_SCORING_WEIGHTS.subsPtbr).toBe(30);
+    expect(DEFAULT_SCORING_WEIGHTS.subsPtbr).toBe(46);
     expect(DEFAULT_SCORING_WEIGHTS.res1080p).toBe(10);
     expect(DEFAULT_SCORING_WEIGHTS.subsMulti).toBe(26);
     expect(DEFAULT_SCORING_WEIGHTS.seeders50).toBe(22);

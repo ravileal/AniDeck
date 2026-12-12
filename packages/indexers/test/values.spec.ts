@@ -130,7 +130,7 @@ describe('DEFAULT_VALUE_SETS', () => {
       ['BD', 'WEB', 'DVD', 'TV'],
     ]);
     expect(DEFAULT_VALUE_SETS.sets.map((set) => set.values.map((rule) => rule.weight))).toEqual([
-      [30, 26, -100, 6, 0],
+      [46, 26, -100, 6, 0],
       [12, 10, 5, -5],
       [6, 6, 3],
       [8, 5, 0, 2],
@@ -248,7 +248,7 @@ describe('compileValuePattern', () => {
 
 describe('scoringWeightKeys(DEFAULT_VALUE_SETS)', () => {
   const expected: readonly (readonly [string, number])[] = [
-    ['subsPtbr', 30],
+    ['subsPtbr', 46],
     ['subsMulti', 26],
     ['subsRaw', -100],
     ['subsEng', 6],

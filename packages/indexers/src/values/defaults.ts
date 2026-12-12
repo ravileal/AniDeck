@@ -18,7 +18,9 @@ const DEFAULT_SUBS_VALUES: AttributeRule[] = [
     id: 'ptbr',
     label: 'PT-BR',
     patterns: ['/\\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\\b/i'],
-    weight: 30,
+    // D3 (measured): gap was 4 and live PT-BR lost to same-episode multi (S01/S04/S06/S08);
+    // now 20 (46 vs 26) > seeder spread 18 and S01 gross disadvantage 16. Multi is not lowered.
+    weight: 46,
   },
   {
     id: 'multi',
@@ -37,11 +39,9 @@ const DEFAULT_SUBS_VALUES: AttributeRule[] = [
     label: 'Raw',
     patterns: ['/\\[raw\\]|\\braw\\b/i'],
     weight: -100,
-    // No subtitle track at all: nothing to translate, so the shipped profile prices it out of reach
-    // of the four criteria's best case (+78) and of the fixed signals the defaults switch on
-    // (trusted +5, category +3, episode +8, season +3): -100 + 97 stays under zero, so the release is
-    // `unsure` and never downloaded. A profile that also turns on a preferred group/term or a size
-    // ceiling can reach +40 with `raw` and accept it (T13.8 records the bound).
+    // No subtitle track: on raw's own maximum under the shipped profile (-100 +48 other criteria
+    // +26 earnable fixed; category bonuses require eng/ptbr subs) it stays `unsure` (-26); a
+    // preferred-group/term/size profile can reach +7 and accept it (T13.8; floor still -100).
   },
   {
     id: 'eng',
