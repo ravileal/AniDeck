@@ -1,5 +1,16 @@
 # TODO
 
+## RN — renomear anime-tracker → AniDeck (fase 1, dentro do repo)
+
+Plano externalizado antes de tocar em código. Branch `rename/anideck`, worktree `anideck-rename`, base `develop` `2f5ff21`. Sem push, sem merge, sem deploy.
+
+- [done] RN1: mapear ocorrências por área e separar identificador interno de contrato externo — prova: contagem `grep` antes por apps/packages/scripts/infra/tests/docs + lista de exceções.
+- [done] RN2: renomear pacotes, símbolos e strings internas em `apps/`, `packages/`, `scripts/`, `infra/`, `tests/` — prova: zero `anime[-_ ]?tracker|animetracker` case-insensitive fora das exceções justificadas.
+- [done] RN3: atualizar docs de contrato (README, DESIGN, AGENTS, architecture, contracts, runbook, quality-gates, infra/sandbox/README, vendor/README, design-system) — prova: docs atuais com AniDeck/anideck; histórico (`CHANGELOG.md`, `TODO.md`, `docs/tasks`, `docs/plans`, `docs/superpowers`, `spec/`) intacto.
+- [done] RN4: regenerar `pnpm-lock.yaml` via `pnpm install` (sem edição manual) — prova: lockfile atualizado no diff.
+- [done] RN5: verificação — `node scripts/gate.sh` → `GATE: PASS` (8/10, visual e player-contract opt-in); `git diff --check` limpo; contagens 1086 → 583 no relatório.
+- [done] RN6: commits convencionais por área + relatório `rename-anideck-report.md` — prova: 4 commits na branch (`aca5db9`, `69ccf95`, `7d37b4d`, `6117feb`) + relatório.
+
 - [done] S1: action contract types (events/result/context/ports/intent shape) + unit tests
 - [done] S2: 9 intent factories composed from injected system deps + tests
 - [done] S3: facade registry + generator runner/dispatch + tests
