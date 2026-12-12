@@ -1,5 +1,5 @@
 {
-  "name": "anime-tracker",
+  "name": "anideck",
   "version": "0.0.0",
   "private": true,
   "description": "Self-hosted anime library manager: AniList metadata, RSS indexers, event-hub queue, Transmission downloads.",
