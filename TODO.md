@@ -711,3 +711,12 @@ Pedido do operador (run anideck-topmenu-busca): (1) o menu do topo nunca com bac
 - [done] S53.1: verificacao item 1 tela a tela (estante, temporada, serie, busca) sem foco/com foco/saindo do menu — prova: estante+temporada OK pelo 571761b; serie/preview tem arte estatica atras da barra; lacuna na busca provada por RED (backdrop `data-visible=false` com o campo aberto, 1 failed em `TvShellPage.test.tsx`) e corrigida persistindo a ultima arte pintada (`shelf-screen/useShelfBackdrop.ts`, mesmo padrao de `usePosterBackdrop`); GREEN depois: backdrop 2/2 e `TvShellPage+TvShelfPage+TvSeasonPage` 132/132
 - [done] S53.2: item 4 medido em Chromium na entrada da biblioteca (bbox do 1o titulo vs base do topnav) — prova: nenhuma entrada reproduziu o corte (direta, via Biblioteca da temporada, stop lembrado, volta da serie, saida da busca: titulo a 100px, menu ate 88px, `scrollTop` 0; 1280x720 idem); contrato pinado em `tests/tv-nav/top-inset.spec.ts` (5/5), sem mudanca de producao
 - [done] S53.3: correcoes minimas + GREEN, suite relevante verde, commit — prova: numeros antes/depois por item reportados ao manager no canal do run anideck-topmenu-busca
+
+## S55 — Integração das Frentes A+B na develop (run anideck-topmenu-busca)
+
+Decisão do operador (id 66): integrar agora, Frente A depois Frente B, ambas off develop@571761b; merge + gate completo + push + deploy no anime2 autorizados, com push/deploy somente após o veredito do reviewer (executor-2) relayado pelo manager. Executor-1 é o único escritor.
+
+- [done] S55.1: merge --no-ff da Frente A — prova: merge `8018c15` em develop (pais 571761b+c26f170), árvore limpa; mensagem com tipo `feat:` porque o commitlint rejeita o tipo `merge`
+- [in progress] S55.2: merge --no-ff da Frente B (214379c) — conflitos esperados em TvShellPage.test.tsx/quality-baseline.json resolvidos preservando os dois comportamentos, com numero reportado
+- [pending] S55.3: gate completo (mesmo comando da S54.6) — prova: EXIT e numeros reportados
+- [blocked] S55.4: push + deploy anime2 pelo pipeline M2 — bloqueado ate o manager relayar o veredito do reviewer executor-2; prova futura: run succeeded capture->deploy, imagem publicada == rodando, HTTP 200 em /tv/series/1
