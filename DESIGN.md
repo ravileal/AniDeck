@@ -1,4 +1,4 @@
-# DESIGN.md — contrato de design do anime-tracker
+# DESIGN.md — contrato de design do AniDeck
 
 ## Propósito
 

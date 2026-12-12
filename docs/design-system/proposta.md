@@ -1,4 +1,4 @@
-# Proposta de melhoria e evolução — design system do anime-tracker
+# Proposta de melhoria e evolução — design system do AniDeck
 
 Esta proposta consome o inventário verificado (`docs/design-system/inventory.md`): 32 primitivas, 6 tokens de app e 38 variáveis `--ui-*`. Todo número e toda evidência abaixo vem do código medido no worktree `ds/conversao`; nenhum valor é assumido.
 

@@ -1,7 +1,7 @@
-# AGENTS.md — anime-tracker
+# AGENTS.md — AniDeck
 
 Orientation for agents working on this repository. Run everything from the repository root.
-The sandbox stack is isolated (`anime-sandbox` project, loopback ports 8481/8491/8495); prod
+The sandbox stack is isolated (`anideck-sandbox` project, loopback ports 8481/8491/8495); prod
 ports and `/opt/stacks/plex` are never touched. Every script is idempotent.
 
 ## Read in this order before changing anything
@@ -81,13 +81,13 @@ curl -fsS 'http://127.0.0.1:8481/api/v1/metadata/search?q=Yagate%20Kimi%20ni%20N
 docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 hub
 docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 api
 docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 transmission
-docker logs anime-sandbox-transmission 2>&1 | grep on-torrent-done | tail -5
+docker logs anideck-sandbox-transmission 2>&1 | grep on-torrent-done | tail -5
 curl -s 'http://127.0.0.1:8495/deliveries?limite=5' | python3 -m json.tool
 sqlite3 -header -column infra/sandbox/data/hub/event-hub.db \
   "select e.id, t.name, e.received_em from events e join topics t on t.id=e.topic_id order by e.id desc limit 10;"
-sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
+sqlite3 -header -column infra/sandbox/data/api/anideck.db \
   "select id, state, attempts, last_error from queue_items order by created_at desc limit 10;"
-docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
+docker exec anideck-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
 
 # --- reset / rebuild -----------------------------------------------------------------
 docker run --rm -v "$PWD/infra/sandbox/data:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'

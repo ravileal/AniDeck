@@ -1,4 +1,4 @@
-# Runbook — anime-tracker sandbox stack
+# Runbook — AniDeck sandbox stack
 
 How to boot, verify, probe, reset and troubleshoot the isolated stack (`infra/sandbox`), and
 what to check before a prod cutover. Everything below was run on this box (CachyOS, Docker
@@ -33,7 +33,7 @@ built web bundle itself.
 | What | Where |
 |---|---|
 | hub DB + backups | `infra/sandbox/data/hub/` (git-ignored, root-owned) |
-| api SQLite | `infra/sandbox/data/api/anime-tracker.db` |
+| api SQLite | `infra/sandbox/data/api/anideck.db` |
 | transmission config/resume | `infra/sandbox/data/transmission/` |
 | jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
 | downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` → `/downloads` |
@@ -68,7 +68,7 @@ Expected tail of the first run:
 [sandbox-up] created /…/infra/sandbox/.env from .env.example
 [sandbox-up] seeded data/transmission/settings.json from transmission/settings.template.json
 [sandbox-up] docker compose up -d
- Container anime-sandbox-hub Started
+ Container anideck-sandbox-hub Started
  …
 [sandbox-up] hub healthy with 14 topics
 [sandbox-jellyfin] waiting for Jellyfin on http://127.0.0.1:8496
@@ -80,7 +80,7 @@ Expected tail of the first run:
   transmission  http://127.0.0.1:8491  (RPC, no auth, localhost only)
   api           http://127.0.0.1:8481           (/health, /config, /api/v1/*, and the web bundle at /)
   jellyfin      http://127.0.0.1:8496          (library "Animes" -> /animes; admin from .env)
-  translator    -                                (container anime-sandbox-translator: en->pt-BR on media.imported)
+  translator    -                                (container anideck-sandbox-translator: en->pt-BR on media.imported)
   web           -                                (single ingress: served by the api; WEB_PORT 8480 is reserved for the Vite dev server)
   downloads     /mnt/hdd/anime-tracker-sandbox/downloads
   library       /mnt/hdd/anime-tracker-sandbox/animes
@@ -121,7 +121,7 @@ consumed — if that shows up in `/deliveries`, re-run `sandbox-jellyfin.sh`.
 # what the hub did with the last import
 curl -s 'http://127.0.0.1:8495/deliveries?limite=5' | python3 -m json.tool
 # the translator log (PULADO = no English track, TRANSLATE = track written)
-docker logs --tail 20 anime-sandbox-translator
+docker logs --tail 20 anideck-sandbox-translator
 # the library the sandbox Jellyfin serves
 curl -s -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\"" \
   'http://127.0.0.1:8496/Items?Recursive=true&IncludeItemTypes=Episode&Fields=Path&Limit=5'
@@ -150,15 +150,15 @@ hub does not answer. Measured output:
 ```
 == services ==
 NAMES                        STATUS                        PORTS
-anime-sandbox-transmission   Up About a minute (healthy)   51413/tcp, 51413/udp, 127.0.0.1:8491->9091/tcp
-anime-sandbox-api            Up About a minute (healthy)   127.0.0.1:8481->8481/tcp
-anime-sandbox-hub            Up About a minute (healthy)   127.0.0.1:8495->8095/tcp
+anideck-sandbox-transmission   Up About a minute (healthy)   51413/tcp, 51413/udp, 127.0.0.1:8491->9091/tcp
+anideck-sandbox-api            Up About a minute (healthy)   127.0.0.1:8481->8481/tcp
+anideck-sandbox-hub            Up About a minute (healthy)   127.0.0.1:8495->8095/tcp
 
 == hub http://127.0.0.1:8495 ==
 health: {"ok":true,"version":"1.1.0"}
 topics: 14
-  - airing.scan: anime-tracker-airing (webhook)
-  - download.completed: anime-tracker-api (webhook)
+  - airing.scan: anideck-airing (webhook)
+  - download.completed: anideck-api (webhook)
   - download.files-selected: transmission-select-files (command)
   - download.queued: transmission-add (command)
   - episode.grabbed: -
@@ -317,7 +317,7 @@ stable fields:
   backoff), so one bad sweep heals itself within the hour. The api answers `200` even when
   individual series fail, so `permanent_failure` is never "a bad series": it is the api being
   down, or `HUB_SUBSCRIBER_SECRET` drifting from the `secret` in `events.json` (a 401). Read the
-  row's `last_error`, then `docker logs anime-sandbox-api`. While the api's `airing.scan` route is
+  row's `last_error`, then `docker logs anideck-sandbox-api`. While the api's `airing.scan` route is
   not in the running image the delivery ends `404` and retries — the topology is right, the
   endpoint is missing.
 
@@ -332,9 +332,9 @@ queue is the expected state — not a fault; a grab resumes it. Watch the clock,
 ```bash
 curl -s 'http://127.0.0.1:8481/api/v1/queue/swaps?sinceHours=24' | python3 -m json.tool
 curl -s 'http://127.0.0.1:8481/api/v1/queue/<download_id>/history' | python3 -m json.tool
-sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
+sqlite3 -header -column infra/sandbox/data/api/anideck.db \
   "select id, state, strikes, health_verdict, swap_index, last_error from queue_items order by created_at desc limit 10;"
-sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
+sqlite3 -header -column infra/sandbox/data/api/anideck.db \
   "select download_id, next_download_id, reason, created_at from download_swaps order by created_at desc limit 10;"
 docker compose -f infra/sandbox/docker-compose.yml logs --tail 100 api | grep -i watchdog
 curl -s 'http://127.0.0.1:8495/activities/torrent-watchdog-tick' | python3 -m json.tool
@@ -417,17 +417,17 @@ real download would.
 
 ```bash
 STAMP=$(date +%s)
-docker exec -e STAMP="$STAMP" anime-sandbox-transmission sh -c '
+docker exec -e STAMP="$STAMP" anideck-sandbox-transmission sh -c '
   set -e
   dir="/downloads/anime/fixture-$STAMP"
   torrent="/tmp/fixture-$STAMP.torrent"
   mkdir -p "$dir"
-  dd if=/dev/urandom of="$dir/AnimeTracker Fixture S01E01.bin" bs=1024 count=1024 status=none
+  dd if=/dev/urandom of="$dir/AniDeck Fixture S01E01.bin" bs=1024 count=1024 status=none
   transmission-create -o "$torrent" "$dir"
   transmission-remote 127.0.0.1:9091 -a "$torrent" -w /downloads/anime
 '
 sleep 5
-docker logs anime-sandbox-transmission 2>&1 | grep 'on-torrent-done: hash=' | tail -1
+docker logs anideck-sandbox-transmission 2>&1 | grep 'on-torrent-done: hash=' | tail -1
 ```
 
 Expected log line:
@@ -445,7 +445,7 @@ Cleanup (keeps the hub events; drops the torrent and its data). The fixture is c
 `docker exec` as root, so remove it from inside the container rather than as the host user:
 
 ```bash
-docker exec anime-sandbox-transmission sh -c 'transmission-remote 127.0.0.1:9091 -t all -r; rm -rf /downloads/anime/fixture-*'
+docker exec anideck-sandbox-transmission sh -c 'transmission-remote 127.0.0.1:9091 -t all -r; rm -rf /downloads/anime/fixture-*'
 ```
 
 ## 6. End-to-end proof
@@ -489,7 +489,7 @@ a replay) but reuses the same series, release guid and target file: no duplicate
 duplicate library file, the sha256 still matches, and the pipeline is green.
 
 The `airing` step above is not in that transcript yet: it needs the api's `airing.scan`
-subscriber route in the `anime-tracker-api:local` image the stack runs, so against an api image
+subscriber route in the `anideck-api:local` image the stack runs, so against an api image
 without it the run reaches `E2E: FAIL airing` carrying the delivery's own state and `last_error`
 (a `404` and then `permanent_failure` after three attempts). The topology half of the step —
 `airing-scan` present, `interval_minutes: 30`, `POST /activities/airing-scan/run` → `202` — is
@@ -509,7 +509,7 @@ Container stdout is the log; there are no host log files.
 docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 hub
 docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 api
 docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 transmission
-docker logs anime-sandbox-transmission 2>&1 | grep on-torrent-done | tail -5
+docker logs anideck-sandbox-transmission 2>&1 | grep on-torrent-done | tail -5
 ```
 
 The hub logs deliveries and retries (`delivered (200)`, `delivered (0)` for a command exit 0,
@@ -521,10 +521,10 @@ State queries (read-only):
 ```bash
 sqlite3 -header -column infra/sandbox/data/hub/event-hub.db \
   "select e.id, t.name, e.received_em from events e join topics t on t.id=e.topic_id order by e.id desc limit 10;"
-sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
+sqlite3 -header -column infra/sandbox/data/api/anideck.db \
   "select id, state, attempts, last_error from queue_items order by created_at desc limit 10;"
 curl -s 'http://127.0.0.1:8495/deliveries?limite=5' | python3 -m json.tool
-docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
+docker exec anideck-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
 ```
 
 `/deliveries` is the best place to see whether `transmission-add` or the api webhook failed:
@@ -597,22 +597,22 @@ agree. Frontend-only iteration uses the Vite dev server instead:
 | `Bind for 127.0.0.1:8495 failed: port is already allocated` | something else grabbed the port | `ss -ltnp \| grep :8495`; change `HUB_PORT` (or `TRANSMISSION_RPC_PORT`) in `.env` and re-run `sandbox-up.sh` |
 | `/topics` fewer than 12 | stale DB or hub started without `--config` | restart (`sandbox-down.sh && sandbox-up.sh`); if it persists, reset `data/hub` |
 | `E2E: FAIL airing` | activity missing from the hub, or the api image has no `airing.scan` route | `curl -s 127.0.0.1:8495/activities` and `sandbox-status.sh`; restart the hub after editing `events.json` (topology is read at boot); rebuild the api image and read the delivery's `last_error` in `/deliveries?topic=airing.scan` |
-| Transmission marked `unhealthy` | RPC not answering yet (first boot copies defaults) | wait one interval; if it stays red, `docker logs anime-sandbox-transmission` and check `data/transmission/settings.json` is valid JSON |
+| Transmission marked `unhealthy` | RPC not answering yet (first boot copies defaults) | wait one interval; if it stays red, `docker logs anideck-sandbox-transmission` and check `data/transmission/settings.json` is valid JSON |
 | Torrent stuck at 0% with no peers | trackerless local fixture | use §5 (data already on disk → verify to 100%) or add a real tracker |
 | `on-torrent-done: … http=404` | hub has no `download.completed` topic | `curl -s http://127.0.0.1:8495/topics`, fix `events.json`, restart |
-| `on-torrent-done: … http=curl-error` | hub unreachable from the transmission container | `docker exec anime-sandbox-transmission curl -sS http://hub:8095/health`; check both are on `anime-sandbox-net` |
+| `on-torrent-done: … http=curl-error` | hub unreachable from the transmission container | `docker exec anideck-sandbox-transmission curl -sS http://hub:8095/health`; check both are on `anideck-sandbox-net` |
 | Downloads fail with `Permission denied` | the downloads tree on `/mnt/hdd` is owned by the host user | keep `PUID=1000`/`PGID=1000` in `.env` |
 | `E2E: FAIL ports` / `FAIL hub` | stack not up or a sandbox port moved | `bash scripts/sandbox-up.sh`, then `ss` / `curl /topics` |
 | `E2E: FAIL executor` | `hub-executor:local` missing or has no `transmission-add` | `bash scripts/sandbox-executor.sh build`, then `ls` |
-| `E2E: FAIL queue` | hub did not deliver `download.queued` with exit 0 | `curl -s 'http://127.0.0.1:8495/deliveries?limite=5'` and `docker logs anime-sandbox-hub` — a failed attempt carries the command output |
-| `E2E: FAIL completion` | torrent did not reach 100% or the hook did not POST | `docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l`, then grep the log |
+| `E2E: FAIL queue` | hub did not deliver `download.queued` with exit 0 | `curl -s 'http://127.0.0.1:8495/deliveries?limite=5'` and `docker logs anideck-sandbox-hub` — a failed attempt carries the command output |
+| `E2E: FAIL completion` | torrent did not reach 100% or the hook did not POST | `docker exec anideck-sandbox-transmission transmission-remote 127.0.0.1:9091 -l`, then grep the log |
 | `E2E: FAIL import` | the api rejected the completion | `curl -s 'http://127.0.0.1:8481/api/v1/queue?state=failed'`; `lastError` carries the importer code (`target_exists`, `no_video_files`, `download_dir_missing`, …) |
-| `deliveries` stuck for `transmission-add` | wrong executor image or network name | rebuild the executor and keep `HUB_EXECUTOR_NETWORK=anime-sandbox-net` in `.env` |
+| `deliveries` stuck for `transmission-add` | wrong executor image or network name | rebuild the executor and keep `HUB_EXECUTOR_NETWORK=anideck-sandbox-net` in `.env` |
 | Webhook 401 | `HUB_SUBSCRIBER_SECRET` differs from the `secret` in `events.json` | set both to the same value; the sandbox uses `sandbox-secret` |
 | Queue stuck `queued` with `hub_unavailable` | hub was down during grab | cancel (`queued → cancelled`) then grab the release again; the hub deduplicates the key, and a cancelled row cannot be retried |
 | `download_dir_missing` | torrent data not on disk yet | fix the path, then re-send `download.completed` (retry republishes a queued event, not the completion) |
 | `release_blocked` on grab | infohash is on the blocklist | inspect the stored reason; delete the `blocklist` row only after fixing the cause |
-| Stack pointed at a full library shows no series/episodes | the folder is there, the boot scan did not adopt it | `docker logs anime-sandbox-api \| grep 'library boot scan'` — the line carries scanned/linked/skipped/ambiguous/adopted; `did not run (library_path_missing)` means the container cannot see `LIBRARY_PATH`; `disabled by LIBRARY_SCAN_ON_BOOT=0` means the knob is off. Run `curl -s -X POST -H 'content-type: application/json' -d '{"adopt":true}' http://127.0.0.1:8481/api/v1/library/scan` to adopt without a restart |
+| Stack pointed at a full library shows no series/episodes | the folder is there, the boot scan did not adopt it | `docker logs anideck-sandbox-api \| grep 'library boot scan'` — the line carries scanned/linked/skipped/ambiguous/adopted; `did not run (library_path_missing)` means the container cannot see `LIBRARY_PATH`; `disabled by LIBRARY_SCAN_ON_BOOT=0` means the knob is off. Run `curl -s -X POST -H 'content-type: application/json' -d '{"adopt":true}' http://127.0.0.1:8481/api/v1/library/scan` to adopt without a restart |
 | Series page shows "Não foi possível buscar lançamentos" | `GET /series/:id/releases` is not implemented in v1 | expected; use the api/E2E path, not the series screen, for release work |
 
 ## 11. Prod cutover notes
@@ -639,22 +639,22 @@ env), and `ANIME=0` must render a byte-identical compose to the pre-anime state.
 6. **Cut over one series first:** add it, grab one episode, and confirm the library path,
    sha256, `media.imported` delivery and queue row. Only then stop monitoring that series in
    Sonarr. Sonarr stays for non-anime.
-7. **Rollback:** set `ANIME=0`, stop the anime-tracker services, and re-enable the affected
+7. **Rollback:** set `ANIME=0`, stop the `anime-tracker` services, and re-enable the affected
    Sonarr series. Imports are additive; the library files are not deleted by a rollback.
 8. **Never run the sandbox scripts against prod:** they are hard-wired to the
-   `anime-sandbox` project, its ports and its storage paths.
+   `anideck-sandbox` project, its ports and its storage paths.
 
 ## 12. Reference
 
 | Item | Value |
 |---|---|
-| compose file | `infra/sandbox/docker-compose.yml` (project `anime-sandbox`, network `anime-sandbox-net`) |
+| compose file | `infra/sandbox/docker-compose.yml` (project `anideck-sandbox`, network `anideck-sandbox-net`) |
 | topology | `infra/sandbox/events.json` (14 topics, 2 producers, 7 subscribers, 2 activities) |
 | hub image | `event-hub:local` in `.env` (the 15 s `interval_seconds` is not in a released tag; default is `ghcr.io/ravileal/event-hub:1.4.0`) |
-| api image | `anime-tracker-api:local` (inline recipe, `docker compose build api`) |
+| api image | `anideck-api:local` (inline recipe, `docker compose build api`) |
 | executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |
 | hub DB | `infra/sandbox/data/hub/event-hub.db` |
-| api DB | `infra/sandbox/data/api/anime-tracker.db` |
+| api DB | `infra/sandbox/data/api/anideck.db` |
 | downloads / library | `/mnt/hdd/anime-tracker-sandbox/{downloads,animes}` |
 | E2E gate | `scripts/e2e-sandbox.sh` — `E2E: PASS` / `E2E: FAIL <step>` |
 | gate | `node scripts/gate.sh` — `GATE: PASS` / `GATE: FAIL <step>` |

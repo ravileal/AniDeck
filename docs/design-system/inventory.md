@@ -1,4 +1,4 @@
-# Inventário verificado — design system do anime-tracker
+# Inventário verificado — design system do AniDeck
 
 Medições sobre `apps/web/src` no worktree `ds/conversao` (commit `b7b6c38`; pins ratificados na fix wave do review final). Todo número
 abaixo foi medido antes de ser escrito; `--check` compara com os pins do spec e **nunca**
