@@ -731,3 +731,15 @@ Decisão do operador (id 66): integrar agora, Frente A depois Frente B, ambas of
 - [done] S55.2: merge --no-ff da Frente B (214379c) — prova: unico conflito real TODO.md (append x append, resolvido S53+S54+S55); TvShellPage.test.tsx e quality-baseline.json auto-mergearam com os dois comportamentos presentes (backdrop x busca) e quality PASS sem re-record
 - [done] S55.3: gate completo — prova: `NX_SKIP_NX_CACHE=true VISUAL_PORT=5302 node scripts/gate.sh` EXIT=0, GATE: PASS 8/10 (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player-contract/visual opt-in skipped), 169 arquivos / 2175 testes passed
 - [done] S55.4: push + deploy anime2 pelo pipeline M2 — prova: push origin/develop OK (Actions sem billing, gate local EXIT=0); run gated 905 failed no deploy (`no such service: anime-tracker`, DEPLOY_SERVICE stale) → DEPLOY-FIX: `/opt/stacks/anime2/.env:84` DEPLOY_SERVICE=anideck + recreate do hub; run 911 succeeded mas a verificacao pegou a segunda deriva do rename (build tagueia `anime-tracker-api:local`, compose usava `anideck-api:local` velha; `deploy: unchanged`) → `.env:45` ANIME_IMAGE=anime-tracker-api:local; run 913 succeeded (checkout/gates/build/deploy exit 0, `deploy: recreated 26f827af9322`), digest rodando == construido (sha256:26f827af9322…), container healthy, /tv/series/1=200 e /api/v1/series=200 (6982 bytes). Sem mudanca versionada no media-stack (valores vivem no .env runtime; backups .env.bak-deployfix*)
+
+## SC — correções de cobertura do motor de busca (run anime-tracker-coverage-fixes, F1 parser+selection)
+
+Branch `feat/search-coverage-fixes` a partir de `origin/develop` `@71641ae8ab6d5a51b32651e33a2f71c82d81cec5`; um commit por melhoria com teste RED→GREEN; push só dessa branch; sem merge/cherry-pick para develop, sem deploy. D3/D4/D6 são do executor-2 (scorer+harness) e entram por integração um patch por vez, fora destes commits.
+
+- [done] SC-D1: parser não lê `Movie 01`/`Movie 1` como episódio 1 — prova: RED `/tmp/opencode/sc-d1-red.log` → `3 failed | 135 passed` (episodes `[1]` recebido, `[]` esperado nos dois títulos medidos); GREEN `/tmp/opencode/sc-d1-green.log` → `138 passed (138)` em parse-episodes + parse; range `01 ~ 26 + Movie` preservado.
+- [pending] SC-D2: `Final Season - Part 1` não vira S1E1 — prova: teste RED com o título da sonda S04 falha antes e passa depois.
+- [pending] SC-D5: filme sem a palavra movie não parseia como season pack — prova: teste RED com o título campeão de Spirited Away falha antes e passa depois; packs nomeados (season/batch) seguem pack.
+- [pending] SC-D3 (executor-2): precedência PT-BR real no scorer — integração posterior pelo integrador.
+- [pending] SC-D4 (executor-2): episodePolicy do harness + rerun S01.
+- [pending] SC-D6 (executor-2): nota da sonda raw no harness/relatório.
+- [pending] SC-F1: ao fim de D1/D2/D5, reportar ao manager base + hashes + testes medidos; gate da branch e rerun de cobertura na fase de integração.
