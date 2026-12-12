@@ -154,7 +154,7 @@ describe('the shelf ⇄ bar seam', () => {
     expect(field()).not.toBeNull();
 
     // The second Escape closes the field and the ring lands back on the wall card it left
-    // (run anideck-ui-v4): closing the search returns the viewer to browsing, not to
+    // (run anime-tracker-ui-v4): closing the search returns the viewer to browsing, not to
     // the bar's first item.
     fireEvent.keyDown(field() as HTMLInputElement, { key: 'Escape' });
     await waitFor(() => expect(field()).toBeNull());

@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import './tvLoading.css';
 
 /**
- * The one loading block of the TV mode (operator's correction 10, run anideck-ui-v5).
+ * The one loading block of the TV mode (operator's correction 10, run anime-tracker-ui-v5).
  *
  * Every screen used to say its wait in its own loose line — «Carregando…» in different classes,
  * different sizes, different places — and a slow read read as a broken screen. The correction asks

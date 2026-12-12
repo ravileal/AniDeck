@@ -342,7 +342,7 @@ test.describe("the card ring is the cover's (defect 2-home, revised by v8 defect
     const m = measure!;
 
     /*
-     * POSITIVO: a capa veste o anel, o glow e o zoom (run anideck-ui-v8, defeito 4). O anel
+     * POSITIVO: a capa veste o anel, o glow e o zoom (run anime-tracker-ui-v8, defeito 4). O anel
      * fica no retângulo dela: `inset: 0`, raio herdado da capa — não o do card.
      */
     expect(m.thumbRingContent).not.toBe('none');

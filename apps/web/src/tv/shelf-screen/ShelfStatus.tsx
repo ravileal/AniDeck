@@ -9,7 +9,7 @@ import { TvLoading } from '../TvLoading';
  * there (T66 §2), so `hidden` takes them all out at once instead of each line testing the search.
  *
  * The wait itself is not a line of this file any more: it is the one `TvLoading` block (operator's
- * correction 10, run anideck-ui-v5).
+ * correction 10, run anime-tracker-ui-v5).
  */
 export interface ShelfStatusProps {
   error: ApiError | null;

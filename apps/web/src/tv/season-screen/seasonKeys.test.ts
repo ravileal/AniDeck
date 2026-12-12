@@ -69,7 +69,7 @@ describe('seasonKeyAction and the navigation', () => {
   });
 
   /*
-   * Run anideck-ui-v3: a barra passou a ser a linha acima do cabeçalho. No sheet antigo o
+   * Run anime-tracker-ui-v3: a barra passou a ser a linha acima do cabeçalho. No sheet antigo o
    * `↑` na linha das abas clampava e a barra era inalcançável pelo controle; agora o `↑` é a
    * entrega, o mesmo seam que a estante usa na primeira fileira.
    */
@@ -107,7 +107,7 @@ describe('seasonKeyAction and the navigation', () => {
 });
 
 /**
- * Run anideck-ui-v6, defeito 6: as abas seguem o calendário na ordem que o operador pediu —
+ * Run anime-tracker-ui-v6, defeito 6: as abas seguem o calendário na ordem que o operador pediu —
  * passada, atual, próxima. A abertura continua na atual (`seasonWindowFor`/`useSeasonRing`), o que
  * muda é a posição na linha: «passadas» é a primeira e «próxima» a última.
  */

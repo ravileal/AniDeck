@@ -3107,7 +3107,7 @@ const paintBrowserFocusRing = (): void =>
 
 describe('<TvSeriesPage /> — o anel de foco', () => {
   /**
-   * Run anideck-ui-v6, defeito 1: o anel dos itens da série é o da marca (banda de 3 px
+   * Run anime-tracker-ui-v6, defeito 1: o anel dos itens da série é o da marca (banda de 3 px
    * `--tv-brand-grad` + glow rosa/âmbar), o mesmo da home e da temporada. O accent (teal) sai de
    * todo anel/borda de item focado — é o "verde fora do AniDeck" que o operador mediu na tela.
    */
@@ -3212,7 +3212,7 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
   });
 
   /**
-   * Revisão do F2 (run anideck-ui-v6): o estado **ativo** de um item também deixou o accent —
+   * Revisão do F2 (run anime-tracker-ui-v6): o estado **ativo** de um item também deixou o accent —
    * o chip da situação ativa veste o gradiente da marca com a tinta da página. O contraste é medido
    * nos dois stops do gradiente, com a fórmula do WCAG 2.1, para a tinta não ser escolhida no olho.
    */
@@ -3251,11 +3251,11 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
 });
 
 /**
- * Run anideck-ui-v7, defeito 1: the operator still saw teal on this screen — text, seals, the
+ * Run anime-tracker-ui-v7, defeito 1: the operator still saw teal on this screen — text, seals, the
  * primary action's dial and the wait rings. The accent left the whole sheet, so no state (focused,
  * busy, active, hover) can paint it; every one of them is the brand's pink→amber.
  */
-describe('<TvSeriesPage /> — o teal saiu da página da série (run anideck-ui-v7, defeito 1)', () => {
+describe('<TvSeriesPage /> — o teal saiu da página da série (run anime-tracker-ui-v7, defeito 1)', () => {
   it('a folha da série não cita o accent em lugar nenhum', () => {
     const source = seriesCss();
     expect(source.length).toBeGreaterThan(0);
@@ -3297,11 +3297,11 @@ describe('<TvSeriesPage /> — o teal saiu da página da série (run anideck-ui-
 });
 
 /**
- * Run anideck-ui-v7, defeito 5: the 3 px band had `border-radius` guessed instead of the
+ * Run anime-tracker-ui-v7, defeito 5: the 3 px band had `border-radius` guessed instead of the
  * button's own, and at every corner a sliver of the card's fill showed between the band and the page.
  * The invariant is the one the operator asked for: the ring's radius is the button's radius.
  */
-describe('<TvSeriesPage /> — o anel fecha no raio do botão (run anideck-ui-v7, defeito 5)', () => {
+describe('<TvSeriesPage /> — o anel fecha no raio do botão (run anime-tracker-ui-v7, defeito 5)', () => {
   it.each([
     ".tv-series-item[data-focused='true']::before",
     ".tv-series-chip[data-focused='true']::before",
@@ -3315,12 +3315,12 @@ describe('<TvSeriesPage /> — o anel fecha no raio do botão (run anideck-ui-v7
 });
 
 /**
- * Run anideck-ui-v7, defeito 8: `/tv/series/:id` painted no surface behind the bar (the shell
+ * Run anime-tracker-ui-v7, defeito 8: `/tv/series/:id` painted no surface behind the bar (the shell
  * already does not), but the art started *below* it, so the viewer read a flat strip of `--bg` as
  * "the bar has a background". The art is fixed to the viewport, like the preview's, and reaches the
  * first pixel; the bar itself stays transparent.
  */
-describe('<TvSeriesPage /> — a arte cobre a barra (run anideck-ui-v7, defeito 8)', () => {
+describe('<TvSeriesPage /> — a arte cobre a barra (run anime-tracker-ui-v7, defeito 8)', () => {
   it('o backdrop é fixo na viewport, não preso à área abaixo da barra', () => {
     const backdrop = cssRule('.tv-series-backdrop');
     expect(backdrop).toMatch(/position:\s*fixed/);
@@ -5251,7 +5251,7 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
   });
 
   it('o mesmo retry escreve sob StrictMode (o efeito de montagem não deixa o signal abortado)', async () => {
-    // Run anideck-ui-v4: `useEpisodeActions` aborted its one AbortController in the effect
+    // Run anime-tracker-ui-v4: `useEpisodeActions` aborted its one AbortController in the effect
     // cleanup, and StrictMode's mount → cleanup → mount left it aborted for the life of the screen:
     // OK on a failed row became a silent no-op (0 POST) in every dev build and in the browser
     // contract. The controller is now created by the effect itself.
@@ -6405,7 +6405,7 @@ describe('<TvSeriesPage /> — re-leitura da temporada no fim do download', () =
 });
 
 // ---------------------------------------------------------------------------
-// a barra acima da tela (run anideck-ui-v3)
+// a barra acima da tela (run anime-tracker-ui-v3)
 // ---------------------------------------------------------------------------
 
 /**
@@ -6467,7 +6467,7 @@ describe('<TvSeriesPage /> — a barra superior', () => {
     await waitFor(() => expect(document.activeElement).toBe(library));
 
     // DEPOIS: a barra tem o foco (primeiro item) e a tela guarda o stop de onde veio — sem pintar
-    // nenhum controle da tela enquanto a barra é dona do anel (run anideck-ui-v8, defeito 3).
+    // nenhum controle da tela enquanto a barra é dona do anel (run anime-tracker-ui-v8, defeito 3).
     expect(screen.getByRole('button', { name: 'Buscar' })).toBeTruthy();
     expect(ringCardId()).toBeNull();
     expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
@@ -6495,7 +6495,7 @@ describe('<TvSeriesPage /> — a barra superior', () => {
   });
 
   /**
-   * O seam da temporada (run anideck-ui-v6, defeito 4): no EP1 — a primeira linha da lista —
+   * O seam da temporada (run anime-tracker-ui-v6, defeito 4): no EP1 — a primeira linha da lista —
    * `↑` entrega o anel à barra, como a home faz na primeira fileira. Antes disto o mapa de stops
    * não tinha `up` na linha dos episódios e a tecla clampava no primeiro still; o controle remoto
    * só alcançava a barra pela seta de voltar.
@@ -6568,7 +6568,7 @@ describe('<TvSeriesPage /> — a barra superior', () => {
   });
 
   /**
-   * A navegação é dona das teclas que nascem nela (run anideck-ui-v6, achado da F2): com a
+   * A navegação é dona das teclas que nascem nela (run anime-tracker-ui-v6, achado da F2): com a
    * barra focada, `→` era engolido pela gramática da temporada (`useRowSubfocus.enterCorner` lia a
    * tecla sem a guarda `isInRail` que o `useRingKeys` já tinha): o item da barra não andava e o
    * canto «Excluir» do EP1 era armado **sem o foco visível na tela**, um segundo estado pintado que
@@ -6617,11 +6617,11 @@ describe('<TvSeriesPage /> — a barra superior', () => {
 });
 
 /**
- * Run anideck-ui-v8, defeito 3: a tela de detalhes consome o `ringOwner`. Com a barra dona do
+ * Run anime-tracker-ui-v8, defeito 3: a tela de detalhes consome o `ringOwner`. Com a barra dona do
  * anel, a lista de episódios, as chips e o voltar não pintam nada — o item do menu é o único
  * selecionado. A regra é do v7 (shelf-only) e passa a valer aqui também.
  */
-describe('o dono do anel na tela da série (run anideck-ui-v8, defeito 3)', () => {
+describe('o dono do anel na tela da série (run anime-tracker-ui-v8, defeito 3)', () => {
   it('com a barra dona do anel, nenhum controle da tela pinta seleção', async () => {
     renderPageWithBar();
     await waitFor(() =>

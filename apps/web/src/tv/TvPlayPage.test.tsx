@@ -272,7 +272,7 @@ describe('/tv/play — mounting the library', () => {
     expect(lastPlayerMount()).toBeNull();
     /*
      * A route with no answer has no series behind it, so the way out says «Voltar» and lands on the
-     * shelf (run anideck-ui-v6, defeito 10) — «Voltar para a série» named a destination the
+     * shelf (run anime-tracker-ui-v6, defeito 10) — «Voltar para a série» named a destination the
      * state never had.
      */
     expect(screen.getByRole('button', { name: 'Voltar' })).toBeTruthy();
@@ -360,12 +360,12 @@ describe('/tv/play — the way out', () => {
 });
 
 /**
- * Defeito 10 (run anideck-ui-v6): o Voltar devolve o viewer à tela de **origem**. O estado da
+ * Defeito 10 (run anime-tracker-ui-v6): o Voltar devolve o viewer à tela de **origem**. O estado da
  * rota carrega `returnTo` — `/tv` quando o play nasceu na home, `/tv/series/:id` quando nasceu na
  * página do anime — e o `readTvPlayState` sanea o campo: um estado sem ele (deep link, reload) ou
  * com um destino inventado cai no fallback seguro.
  */
-describe('/tv/play — a origem do play (run anideck-ui-v6, defeito 10)', () => {
+describe('/tv/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', () => {
   it('HOME → play → Escape → /tv, e nunca a página da série', async () => {
     renderPlay(playState({ returnTo: '/tv' }));
     await mounted();
@@ -771,7 +771,7 @@ describe('useTvPlayMount — a target the route cannot mount', () => {
 });
 
 /**
- * Defeitos 1 e 2 (run anideck-ui-v8): o slider é **limpo** e o preenchimento é o azul do
+ * Defeitos 1 e 2 (run anime-tracker-ui-v8): o slider é **limpo** e o preenchimento é o azul do
  * AniDeck.
  *
  * A folha do player é lida como escrita (jsdom não resolve `var()`), e o que ela prova é o contrato
@@ -831,7 +831,7 @@ const paintedColors = (value: string): Array<[number, number, number]> => {
 const chromatic = (value: string): Array<[number, number, number]> =>
   paintedColors(value).filter(([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) > 8);
 
-describe('/tv/play — slider limpo e fill azul (run anideck-ui-v8, defeitos 1 e 2)', () => {
+describe('/tv/play — slider limpo e fill azul (run anime-tracker-ui-v8, defeitos 1 e 2)', () => {
   it('a folha não pinta mais a banda/shadow colorido da marca em estado nenhum', () => {
     const source = playCss();
     expect(source).not.toBe('');

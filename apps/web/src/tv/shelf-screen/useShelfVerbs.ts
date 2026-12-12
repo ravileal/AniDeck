@@ -102,7 +102,7 @@ export function useShelfVerbs(options: ShelfVerbsOptions): ShelfVerbs {
     tvSearch.clear();
     /*
      * The term is cleared and the caret goes back to the field that owns it (run
-     * anideck-ui-v4): the press happened on the wall, but the viewer was searching, and
+     * anime-tracker-ui-v4): the press happened on the wall, but the viewer was searching, and
      * leaving the browser focus on a card made the first Escape look like it had closed the
      * search instead of emptying it.
      */

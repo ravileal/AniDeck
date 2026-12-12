@@ -47,7 +47,7 @@
 
 .tv-series-backdrop {
   /*
-   * Run anideck-ui-v7, defeito 8: `fixed`, like the preview's backdrop, so the art reaches the
+   * Run anime-tracker-ui-v7, defeito 8: `fixed`, like the preview's backdrop, so the art reaches the
    * first pixel of the viewport and the transparent bar is read over the art — not over a flat strip
    * of `--bg`. The route paints no surface of its own behind the bar.
    */
@@ -127,7 +127,7 @@
 }
 
 /*
- * The round way out wears the brand ring of the screen (run anideck-ui-v6, defeito 1): the
+ * The round way out wears the brand ring of the screen (run anime-tracker-ui-v6, defeito 1): the
  * same 3 px `--tv-brand-grad` band the focused episode uses, plus the pink/amber glow. The accent
  * (teal) border it had was the green edge the operator still saw on this screen.
  */
@@ -147,7 +147,7 @@
   inset: -3px;
   z-index: 3;
   padding: 3px;
-  /* Run anideck-ui-v7, defeito 5: the ring's radius is the button's, never a guessed one. */
+  /* Run anime-tracker-ui-v7, defeito 5: the ring's radius is the button's, never a guessed one. */
   border-radius: inherit;
   background: var(--tv-brand-grad);
   -webkit-mask:
@@ -174,7 +174,7 @@
 
 .tv-series-eyebrow {
   margin: 0;
-  /* Run anideck-ui-v7, defeito 1: the last teal text leaves the screen — the brand's pink. */
+  /* Run anime-tracker-ui-v7, defeito 1: the last teal text leaves the screen — the brand's pink. */
   color: var(--tv-brand-from);
   font-size: 20px;
   font-weight: 600;
@@ -236,7 +236,7 @@
   line-height: 1.2;
 }
 
-/* The score is a seal, not a state: run anideck-ui-v7, defeito 1 put it on the brand. */
+/* The score is a seal, not a state: run anime-tracker-ui-v7, defeito 1 put it on the brand. */
 .tv-series-score {
   padding: 6px 16px;
   border-radius: 999px;
@@ -291,7 +291,7 @@
 
 /*
  * The situation the api answered for: filled, so the screen never claims a state it does not have.
- * Since the F2 review (run anideck-ui-v6) the fill is the brand's, not the old accent green:
+ * Since the F2 review (run anime-tracker-ui-v6) the fill is the brand's, not the old accent green:
  * the active chip wears `--tv-brand-grad` with the page's ink, the same active treatment the run
  * gives a tab/item everywhere. Contrast measured on both stops: 5.9:1 on the pink end and 8.8:1 on
  * the amber, both above the 4.5:1 the 21 px text needs.
@@ -308,7 +308,7 @@
  * below, so nothing white can sit against the accent.
  */
 /*
- * The ring of a chip is the brand's, not the accent's (run anideck-ui-v6, defeito 1): the
+ * The ring of a chip is the brand's, not the accent's (run anime-tracker-ui-v6, defeito 1): the
  * reserved 3 px box stays transparent and the `--tv-brand-grad` band + glow paint the focus, the
  * same recipe the season's tabs and every focused card of the mode use. The white frame it used to
  * carry was already gone; the teal border was the green edge left behind.
@@ -427,7 +427,7 @@
   justify-content: space-between;
   gap: 16px;
   /*
-   * Room for the heading, and no more (run anideck-ui-v4): the 30 px title and this gap are
+   * Room for the heading, and no more (run anime-tracker-ui-v4): the 30 px title and this gap are
    * the whole 56 px the layout contract allows above the band (`tv-series-layout.spec.ts`), and the
    * band has to keep 85 % of the panel even with the bigger type — 10 px of gap plus the tighter
    * line below is what buys those pixels back without touching the approved heading size.
@@ -449,7 +449,7 @@
   padding: 4px 14px;
   border-radius: 999px;
   /*
-   * A caption, not a control (run anideck-ui-v3): the pill rests on the theme's own surface at
+   * A caption, not a control (run anime-tracker-ui-v3): the pill rests on the theme's own surface at
    * enough opacity to stay legible over any backdrop. At 45% black the art showed through and the
    * light text sat on a light patch — measured on the print over a bright still.
    */
@@ -564,9 +564,9 @@
 }
 
 /*
- * The same brand ring for an episode row (run anideck-ui-v5): the 3 px `--tv-brand-grad`
+ * The same brand ring for an episode row (run anime-tracker-ui-v5): the 3 px `--tv-brand-grad`
  * band covers the row's reserved border box, with the pink/amber glow the «Lançando recentemente»
- * stills wear. Run anideck-ui-v6 (defeito 1) dropped the accent border underneath it: the
+ * stills wear. Run anime-tracker-ui-v6 (defeito 1) dropped the accent border underneath it: the
  * teal edge was visible to the operator (and is what a computed `border-color` still answered), so
  * the row keeps only the brand band; no outline (killed above), no white frame.
  */
@@ -588,7 +588,7 @@
   z-index: 4;
   padding: 3px;
   /*
-   * Run anideck-ui-v7, defeito 5: `inherit` and not 17px. The pseudo's containing block is the
+   * Run anime-tracker-ui-v7, defeito 5: `inherit` and not 17px. The pseudo's containing block is the
    * card's padding box, so `inset:-3px` lands exactly on the border box: a 17px radius there was the
    * card's 14px plus three, and the extra curve left a 1px sliver of the card's own fill between the
    * band and the page at every corner. The ring's radius is the button's radius.
@@ -619,7 +619,7 @@
  * 64px of semi-transparent glass on the right of every still. `.tv-series-orb-ring` is the arc:
  * a `conic-gradient` whose first stop is `--tv-ring` percent of the brand and whose second fills the
  * rest with a faint track, masked into a 5px band so the middle reads as a dial and not a pie.
- * Run anideck-ui-v7, defeito 1: the arc is the brand's pink→amber, never the teal accent.
+ * Run anime-tracker-ui-v7, defeito 1: the arc is the brand's pink→amber, never the teal accent.
  */
 .tv-series-orb {
   --tv-ring: 0;
@@ -812,7 +812,7 @@
 
 /*
  * T85: the failure's `i`, in the same box as the other corners; its ring is the brand's (run
- * anideck-ui-v6, defeito 1) — `--tv-brand-from` + the pink/amber glow, never the teal accent.
+ * anime-tracker-ui-v6, defeito 1) — `--tv-brand-from` + the pink/amber glow, never the teal accent.
  */
 .tv-series-info-glyph {
   width: 24px;

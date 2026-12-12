@@ -71,7 +71,7 @@ describe('the ends of the transport row', () => {
 });
 
 /**
- * Defeito 7 (run anideck-ui-v6): as pílulas de ação do player («Pular abertura», «Próximo
+ * Defeito 7 (run anime-tracker-ui-v6): as pílulas de ação do player («Pular abertura», «Próximo
  * episódio») são o item acima do slider. O host passou a ler as pílulas pintadas e a entregar `↑` a
  * elas; antes, o clamp do host engolia a tecla e o viewer nunca alcançava a ação.
  */

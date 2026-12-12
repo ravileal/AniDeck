@@ -62,7 +62,7 @@ export function tvSearchTermOf(state: unknown): string {
 }
 
 /**
- * A search asked for from a screen that has **no wall** (run anideck-ui-v3).
+ * A search asked for from a screen that has **no wall** (run anime-tracker-ui-v3).
  *
  * «Buscar» is an item of the bar on every route, but the answers are painted by the shelf's wall —
  * which only `/tv` renders. Pressing `s` (or picking «Buscar») on `/tv/season`, `/tv/series/:id` or a
@@ -89,7 +89,7 @@ export function claimTvSearchRequest(): boolean {
 }
 
 /**
- * Drops a request nobody can answer (run anideck-ui-v3).
+ * Drops a request nobody can answer (run anime-tracker-ui-v3).
  *
  * A bar mounted on a screen with no wall — the series, a preview — calls this: a pending request is
  * the remains of a trip that did not reach `/tv`, and letting it live reopens the field on the next
@@ -100,7 +100,7 @@ export function discardTvSearchRequest(): void {
 }
 
 /**
- * Where the search was opened from (run anideck-ui-v6, defect 9).
+ * Where the search was opened from (run anime-tracker-ui-v6, defect 9).
  *
  * «Buscar» is an item of the bar on every route, but the answers live on `/tv`, so opening the
  * field from `/tv/season` (or a series, or a preview) is a trip to the wall. Voltar used to close

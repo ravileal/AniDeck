@@ -6,7 +6,7 @@ import { TvLoading } from '../TvLoading';
  *
  * They are one component because they are one decision — never two lines at once, and never an
  * "empty season" before the api has answered (T83 §1). The wait is the mode's one `TvLoading` block
- * (operator's correction 10, run anideck-ui-v5).
+ * (operator's correction 10, run anime-tracker-ui-v5).
  */
 export interface SeriesStatusProps {
   /** The api's refusal, in its own words; `null` when the read is fine. */

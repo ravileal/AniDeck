@@ -293,7 +293,7 @@ const PlayStateProbe = (): ReactElement => {
     state === null || state === undefined
       ? ''
       : `${String(state.seriesId)}:${String(state.episodeId)}:${state.playback?.hash ?? ''}`;
-  // The play's origin (run anideck-ui-v6, defeito 10): the route to return to on Esc.
+  // The play's origin (run anime-tracker-ui-v6, defeito 10): the route to return to on Esc.
   return (
     <>
       <span data-testid="play-state">{flat}</span>
@@ -1151,7 +1151,7 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     expect(row).toMatch(/overflow-x: auto/);
     /*
      * The row keeps the shelf's safe margin sideways and carries the vertical breathing room the
-     * focused glow needs (operator's correction 6, run anideck-ui-v5): 44px of glow and a 3px
+     * focused glow needs (operator's correction 6, run anime-tracker-ui-v5): 44px of glow and a 3px
      * ring cannot be cut at the top or the bottom of the line.
      */
     const blockPadding = /padding: (\d+)px var\(--tv-shelf-margin\)/.exec(row);
@@ -1880,7 +1880,7 @@ describe('<App /> in TV mode', () => {
 });
 
 /**
- * Defeito 4 (run anideck-ui-v8): na estante e na parede de resultados o anel, o zoom e a
+ * Defeito 4 (run anime-tracker-ui-v8): na estante e na parede de resultados o anel, o zoom e a
  * sombra pertencem **à capa**, não ao botão do card. A regra do v7 desenhava a banda na caixa do
  * `.tv-tile`, com o título e a linha de meta dentro do retângulo; o operador trocou a regra para
  * cards de anime. O card de EPISÓDIO 16:9 mantém o tratamento próprio (anel externo, abaixo no
@@ -1890,7 +1890,7 @@ describe('<App /> in TV mode', () => {
  * contrato de CSS usado nas outras regras do modo. A cor e a geometria reais são medidas no
  * Chromium, em `tests/tv-nav/v8-shelf.spec.ts`.
  */
-describe('/tv — o anel do card de anime veste a capa (run anideck-ui-v8, defeito 4)', () => {
+describe('/tv — o anel do card de anime veste a capa (run anime-tracker-ui-v8, defeito 4)', () => {
   const CARD = ".tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile)";
   const THUMB = `${CARD} .tv-tile-thumb`;
   const EPISODE_THUMB = ".tv-shelf .tv-episode-tile[data-focused='true'] .tv-tile-thumb";

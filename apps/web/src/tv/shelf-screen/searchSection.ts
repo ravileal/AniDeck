@@ -4,7 +4,7 @@ import type { TvHomeSection } from './types';
 
 /**
  * The wall a query paints in place of the shelves (T66 §2), and the cour the field opens on
- * (operator's correction 8, run anideck-ui-v5).
+ * (operator's correction 8, run anime-tracker-ui-v5).
  *
  * One section, the search's own: same heading style, same `tv-home-grid`, same tiles — so the ring,
  * the column measurement and the scroll pass need no second path. The note under the heading is the
@@ -56,7 +56,7 @@ function browseNoteOf(search: SearchState): string | undefined {
   return undefined;
 }
 
-/** The two ways out of a query that found nothing (run anideck-ui-v6, defect 11). */
+/** The two ways out of a query that found nothing (run anime-tracker-ui-v6, defect 11). */
 export const EMPTY_SEARCH_ACTIONS = [
   {
     id: 'empty:season',

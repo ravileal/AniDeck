@@ -18,7 +18,7 @@ import { createContext, useContext } from 'react';
 export type TvGridIntent = 'rail' | 'field';
 
 /**
- * Which subtree owns the ring right now (run anideck-ui-v7, operator's defect 4).
+ * Which subtree owns the ring right now (run anime-tracker-ui-v7, operator's defect 4).
  *
  * The screen paints **one** selected control: the card the ring is on, or the bar item it moved to.
  * A screen that kept painting its last card while the bar already carried the block of light showed

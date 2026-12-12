@@ -58,7 +58,7 @@ function openPlayerOn(
       seriesId: card.seriesId,
       episodeId,
       // The play was born on the home: Voltar returns here, not to the series page
-      // (run anideck-ui-v6, defeito 10). The card is already remembered by the caller,
+      // (run anime-tracker-ui-v6, defeito 10). The card is already remembered by the caller,
       // so the ring lands back on it.
       returnTo: '/tv',
     }),

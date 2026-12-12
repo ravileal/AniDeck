@@ -27,7 +27,7 @@ export interface TvPlayState {
   /** Episode whose progress the player reports; `null` when the row is not persisted. */
   episodeId: number | null;
   /**
-   * The screen the viewer came from (run anideck-ui-v6, defeito 10): `/tv` when the play was
+   * The screen the viewer came from (run anime-tracker-ui-v6, defeito 10): `/tv` when the play was
    * born on the home, `/tv/series/:id` when it was born on the series page. Esc/461 lands here.
    */
   returnTo: TvPlayReturn;
@@ -101,7 +101,7 @@ export function tvPlayReturnPath(seriesId: number | null): TvPlayReturn {
 }
 
 /**
- * The origin the route may return to (run anideck-ui-v6, defeito 10), validated.
+ * The origin the route may return to (run anime-tracker-ui-v6, defeito 10), validated.
  *
  * A router state is user-editable, so the field is read as data: only the shelf and the series the
  * answer carried are destinations. Anything else — a foreign host, another series, a missing field

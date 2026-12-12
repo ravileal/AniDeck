@@ -871,7 +871,7 @@ describe('the search lives in the bar and answers on the wall', () => {
   };
 
   /*
-   * Run anideck-ui-v6, defect 11: a query with no answer used to be a note and a wall with no
+   * Run anime-tracker-ui-v6, defect 11: a query with no answer used to be a note and a wall with no
    * stop — the caret stayed in the field and the remote had nowhere to go. The empty state is now a
    * row of two real actions, one key below the field, and OK opens the route of the focused one.
    */
@@ -932,7 +932,7 @@ describe('the search lives in the bar and answers on the wall', () => {
   });
 
   /*
-   * Run anideck-ui-v3: a busca pedida numa rota sem parede (série, lançamentos, preview) chega
+   * Run anime-tracker-ui-v3: a busca pedida numa rota sem parede (série, lançamentos, preview) chega
    * aqui como um pedido pendente. A barra que monta em /tv abre o campo uma vez, com o caret dentro.
    */
   it('abre o campo por um pedido vindo de outra rota, uma vez só', async () => {
@@ -977,7 +977,7 @@ describe('the search lives in the bar and answers on the wall', () => {
   });
 
   /*
-   * Run anideck-ui-v6, defect 9: «Buscar» from any route is a trip to the wall that paints the
+   * Run anime-tracker-ui-v6, defect 9: «Buscar» from any route is a trip to the wall that paints the
    * answers. Voltar closes the search and gives the route the viewer was browsing back — never
    * strands them on `/tv`.
    */
@@ -1055,7 +1055,7 @@ describe('the search lives in the bar and answers on the wall', () => {
 });
 
 // ---------------------------------------------------------------------------
-// a busca pedida na barra de uma rota sem parede (run anideck-ui-v3)
+// a busca pedida na barra de uma rota sem parede (run anime-tracker-ui-v3)
 // ---------------------------------------------------------------------------
 
 /**
@@ -1067,7 +1067,7 @@ describe('the search lives in the bar and answers on the wall', () => {
  * parede para pintar respostas). O primeiro teste é o fluxo real; o segundo prova que a série não
  * herda pedido nenhum.
  */
-describe('a busca pedida na barra (run anideck-ui-v3)', () => {
+describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
   const threeAnimes = [
     {
       anilistId: 101,
@@ -1149,7 +1149,7 @@ describe('a busca pedida na barra (run anideck-ui-v3)', () => {
 });
 
 /**
- * Operator's corrections 8, 9 and 10 (run anideck-ui-v5): the field opens on the cour instead
+ * Operator's corrections 8, 9 and 10 (run anime-tracker-ui-v5): the field opens on the cour instead
  * of an empty wall, carries an arrow back to the menu on its left, and every wait is the one
  * `TvLoading` block instead of a loose «Carregando…».
  */

@@ -6,7 +6,7 @@ import { openRoute, prepare, settleFocus } from './harness';
 import { SCREENS } from './screens';
 
 /**
- * Run anideck-ui-v8, FRENTE B — the operator's defects 3, 4 and 5 on the two screens of this
+ * Run anime-tracker-ui-v8, FRENTE B — the operator's defects 3, 4 and 5 on the two screens of this
  * frente, measured at 1920×1080: «Lançamentos» (`/tv/season`) and the series detail
  * (`/tv/series/:id`). The library and the search wall belong to FRENTE C and are measured by
  * `tests/tv-nav/v8-shelf.spec.ts`, never here.
@@ -31,7 +31,7 @@ const SERIES = SCREENS.find((screen) => screen.name === 'tv-series')!;
 /** The run's print directory: fixed by the manager's contract, overridable for a phase folder. */
 const OUT =
   process.env.V8_PRINTS_DIR ??
-  '/home/ravi/.local/state/nrv-orch/runs/anideck-ui-v8/prints/02-cards-rings';
+  '/home/ravi/.local/state/nrv-orch/runs/anime-tracker-ui-v8/prints/02-cards-rings';
 
 /** Writes the evidence of a state (JSON + 1920×1080 screenshot) before any assertion runs. */
 async function capture(page: Page, slug: string, measured: unknown): Promise<void> {

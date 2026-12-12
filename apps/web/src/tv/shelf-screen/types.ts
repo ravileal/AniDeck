@@ -84,7 +84,7 @@ export interface TvEmptyAction {
 }
 
 /**
- * The empty answer of a standing query (run anideck-ui-v6, defect 11).
+ * The empty answer of a standing query (run anime-tracker-ui-v6, defect 11).
  *
  * Zero results used to be a note under a heading and nothing else — a dead end for a remote. The
  * state now carries its own two actions as **values**, so the wall renders them without inventing a
@@ -110,7 +110,7 @@ export interface TvHomeSection {
   empty?: TvEmptyState;
   /**
    * The section is waiting for its cards: the mode's one `TvLoading` block is painted under the
-   * heading, with this label (operator's correction 10, run anideck-ui-v5). A section paints
+   * heading, with this label (operator's correction 10, run anime-tracker-ui-v5). A section paints
    * either this or `note`, never both.
    */
   loading?: string;
