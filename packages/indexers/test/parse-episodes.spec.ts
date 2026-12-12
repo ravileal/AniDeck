@@ -30,6 +30,12 @@ describe('detectEpisodes — pattern cascade', () => {
       [],
       null,
     ],
+    // SC-D2 (coverage report): the number after `Part` names the cour segment, not episode 1.
+    [
+      '[BlurayDesuYo] Shingeki no Kyojin (The Final Season) - Part 1 (BD 1920x1080 x264 10bit FLAC)',
+      [],
+      null,
+    ],
     // A trailing film word with no number of its own must not eat the TV range before it.
     ['[G] Show - 01 ~ 26 + Movie [BD 1080p]', Array.from({ length: 26 }, (_, i) => i + 1), null],
   ])('%s → %j', (title, episodes, version) => {

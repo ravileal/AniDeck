@@ -43,6 +43,15 @@ describe('isSeasonPack', () => {
     expect(isSeasonPack([5], '[G] Show S01')).toBe(false);
   });
 
+  it('treats an unnumbered cour segment as non-pack, not as a whole season (SC-D2)', () => {
+    expect(isSeasonPack([], '[G] Show (The Final Season) - Part 1')).toBe(false);
+    expect(isSeasonPack([], '[G] Show Season 2 Part 1')).toBe(false);
+    expect(isSeasonPack([], '[G] Show (The Final Season)')).toBe(false);
+    // A numbered final season still names the whole season it carries.
+    expect(isSeasonPack([], '[G] Show Final Season 4')).toBe(true);
+    expect(isSeasonPack([], '[G] Show S01 [1080p]')).toBe(true);
+  });
+
   it('treats an unnumbered title as a pack unless it names a film or special', () => {
     expect(isSeasonPack([], '[G] Show S01 [1080p]')).toBe(true);
     expect(isSeasonPack([], '[G] Show Movie')).toBe(false);

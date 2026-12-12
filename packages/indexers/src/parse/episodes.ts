@@ -60,7 +60,8 @@ export function scrubForEpisodes(title: string): string {
       .replace(/\b\d+\s*x\s*\d+\b/gi, ' ')
       .replace(/\b\d+\s*[- ]?\s*(?:bit|bits|ch|kbps|mbps|fps)\b/gi, ' ')
       .replace(/\b(?:h\s*\.?\s*26[45]|x\s*26[45]|avc|hevc\d*|av1)\b/gi, ' ')
-      .replace(/\b(?:volume|vol\.?)\s*\d+\b/gi, ' ')
+      // A volume/part/cour label's number names that segment, never an episode (SC-D2).
+      .replace(/\b(?:volume|vol\.?|part|cour)\s*\d+\b/gi, ' ')
       // A film's own number (`Movie 01`, `Movie 1`, `Filme 2`) names the film, not TV episode 1
       // (SC-D1 measured titles). The lookahead keeps `Movie 10bit` intact: there the digits belong
       // to the bit depth, and a film word with no number (`01 ~ 26 + Movie`) removes nothing.

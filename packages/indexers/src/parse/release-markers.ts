@@ -39,6 +39,12 @@ export const NON_SEASON_MARKER_RE = new RegExp(
 /** `batch`, `complete`, `全集`, `全12集`: the title says it carries a run. */
 const BATCH_MARKER_RE = /\b(?:batch|complete|全集|全\d+集)\b/i;
 
+/** `Part 1`/`Cour 2`: a numbered cour segment, shorter than the season it belongs to (SC-D2). */
+const PART_SEGMENT_RE = /\b(?:part|cour)\s*\d{1,4}\b/i;
+
+/** A digit-less `Final Season`: a specific last cour, not a numbered season a pack can claim. */
+const FINAL_SEASON_RE = /\bfinal\s+season\b/i;
+
 export function detectSeason(title: string): number | null {
   const seasonEpisode = /\bS(\d{1,2})\s*E(?:P)?\s*\d{1,4}/i.exec(title);
   if (seasonEpisode !== null) return captureNumber(seasonEpisode, 1);
@@ -78,11 +84,21 @@ export function isBatchRelease(title: string, episodes: readonly number[]): bool
  * 2. it names a season and no episode (`Show S01 [1080p]`),
  * 3. it names neither (`[BD_SUBS] [BD][1080p][PT-BR] Yagate Kimi ni Naru`).
  *
- * Cases 2 and 3 are one test — "no episode number, and nothing that names a film/special" — because
- * the absence of an episode is the signal and a season marker only confirms it. The marker guard is
- * what keeps a film (one file) from claiming every episode of a cour.
+ * Cases 2 and 3 are one test — "no episode number, and nothing that names a film/special/segment" —
+ * because the absence of an episode is the signal and a season marker only confirms it. The marker
+ * guard is what keeps a film or a `Part 1` cour segment from claiming every episode of a cour.
  */
+/**
+ * An unnumbered `Part 1` segment (or a digit-less `Final Season`) carries one cour, not the whole
+ * season, so absence of an episode number must not promote it to a pack (SC-D2). A numbered final
+ * season (`Final Season 4`) still names the season it carries.
+ */
+function namesCourSegment(title: string): boolean {
+  if (PART_SEGMENT_RE.test(title)) return true;
+  return FINAL_SEASON_RE.test(title) && detectSeason(title) === null;
+}
+
 export function isSeasonPack(episodes: readonly number[], title: string): boolean {
   if (episodes.length > 1 && episodes[0] === 1) return true;
-  return episodes.length === 0 && !NON_SEASON_MARKER_RE.test(title);
+  return episodes.length === 0 && !NON_SEASON_MARKER_RE.test(title) && !namesCourSegment(title);
 }
