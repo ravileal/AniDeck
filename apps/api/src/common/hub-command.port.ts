@@ -15,7 +15,7 @@
  */
 
 /** DI token; inject with `@Inject(HUB_COMMAND_PORT)`. */
-export const HUB_COMMAND_PORT = 'ANIME_TRACKER_HUB_COMMAND_PORT';
+export const HUB_COMMAND_PORT = 'ANIDECK_HUB_COMMAND_PORT';
 
 export interface HubCommandInput {
   /** Command name in the executor's `/scripts` directory, e.g. `torrent-health`. */

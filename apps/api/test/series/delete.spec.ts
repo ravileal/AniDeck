@@ -117,7 +117,7 @@ describe('DELETE /api/v1/series/:id', () => {
     const episodes = await db.episodes.listBySeries(1);
     const insideOne = join(libraryPath, 'Yagate Kimi ni Naru', 'S01E01.mkv');
     const insideTwo = join(libraryPath, 'Yagate Kimi ni Naru', 'S01E02.mkv');
-    const outsideDir = mkdtempSync(join(tmpdir(), 'anime-tracker-outside-'));
+    const outsideDir = mkdtempSync(join(tmpdir(), 'anideck-outside-'));
     const outside = join(outsideDir, 'S01E03.mkv');
     writeFile(insideOne);
     writeFile(insideTwo);

@@ -16,7 +16,7 @@ let dir: string;
 let context: DatabaseContext;
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'anime-tracker-settings-'));
+  dir = mkdtempSync(join(tmpdir(), 'anideck-settings-'));
   context = await openDatabase({ path: join(dir, 'test.db'), migrate: true });
 });
 

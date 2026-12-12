@@ -5,7 +5,7 @@
  * download clients and the files the row imported, and the subscribers own the importer and the
  * progress tick. `queue.providers.ts` wires each seam, so a port is injectable only where it is used.
  */
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';

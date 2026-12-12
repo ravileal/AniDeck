@@ -14,7 +14,7 @@ arquivo:
 
 ```bash
 cp /caminho/liveplay-player-0.2.0.tgz vendor/
-pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.2.0.tgz"
+pnpm add --filter @ravileal/anideck-web "file:../../vendor/liveplay-player-0.2.0.tgz"
 ```
 
 O nome do arquivo carrega a versão de propósito: o diff diz qual artefato está rodando, e dois

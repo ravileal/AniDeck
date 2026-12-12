@@ -1,6 +1,6 @@
 import { Controller, Inject } from '@nestjs/common';
-import { DeliveryVerifier, SubscriberController } from '@ravileal/anime-tracker-event-hub';
-import type { DeliveryMeta, SubscriberResult } from '@ravileal/anime-tracker-event-hub';
+import { DeliveryVerifier, SubscriberController } from '@ravileal/anideck-event-hub';
+import type { DeliveryMeta, SubscriberResult } from '@ravileal/anideck-event-hub';
 import type { DownloadCompletedPayload } from './importer.port.js';
 import { QueueService } from './queue.service.js';
 

@@ -1,5 +1,5 @@
 import { NotFoundException, type Logger } from '@nestjs/common';
-import { isLiveDownloadState, normaliseInfoHashOrNull } from '@ravileal/anime-tracker-domain';
+import { isLiveDownloadState, normaliseInfoHashOrNull } from '@ravileal/anideck-domain';
 import type { AppConfig } from '../config/config.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';

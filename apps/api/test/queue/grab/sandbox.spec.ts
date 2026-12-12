@@ -90,7 +90,7 @@ const readHubEvents = (keys: string[]): HubEventRow[] => {
 
 describe.skipIf(!ENABLED)('sandbox: POST /api/v1/queue against the real hub', () => {
   it('answers 202 then 200 and leaves exactly one event pair + one delivery', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'anime-tracker-grab-e2e-'));
+    const directory = mkdtempSync(join(tmpdir(), 'anideck-grab-e2e-'));
     const dbPath = join(directory, 'grab-e2e.db');
     process.env.DB_PATH = dbPath;
 

@@ -15,7 +15,7 @@ is not always the knob an operator sets.
 |---|---|---|
 | `API_PORT` | `8481` | `apps/api` listen port |
 | `API_HOST` | `0.0.0.0` | `apps/api` bind address |
-| `DB_PATH` | `./data/anime-tracker.db` | knex/better-sqlite3 file (dir is created if missing) |
+| `DB_PATH` | `./data/anideck.db` | knex/better-sqlite3 file (dir is created if missing) |
 | `SEASON_CACHE_PATH` | beside `DB_PATH` (`season-cache.json`) | file of the season listing cache (T63): per-window TTLs that must survive a restart; `:memory:` keeps it in the process |
 | `HUB_URL` | `http://127.0.0.1:8095` | event-hub client (sandbox: `http://hub:8095`) |
 | `TRANSMISSION_URL` | `http://127.0.0.1:9091/transmission/rpc` | Transmission RPC read by pack-file selection (sandbox: `http://transmission:9091/transmission/rpc`) |
@@ -952,7 +952,7 @@ vendor/liveplay-player-0.4.0.tgz     ← the artifact that ships (copied, never 
 apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.4.0.tgz"
 ```
 
-`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.4.0.tgz"` is the
+`pnpm add --filter @ravileal/anideck-web "file:../../vendor/liveplay-player-0.4.0.tgz"` is the
 only install step; the CSS is imported once, in `apps/web/src/main.tsx`, for its side effect.
 
 **Updating the player UI is dropping a new tarball in `vendor/`** (new file name, new version in the
@@ -1392,7 +1392,7 @@ download id, and a key without it would make the hub drop all but the first even
 {"download_id":"<uuid>","info_hash":"abc...","episodes":[4]}        // adds those episodes (T19.3)
 
 // airing.scan (hub activity `airing-scan`, every 30 min; consumed by the webhook subscriber
-// `anime-tracker-airing` at http://api:8481/api/v1/events/airing.scan)
+// `anideck-airing` at http://api:8481/api/v1/events/airing.scan)
 {"reason":"schedule"}
 
 // subtitle.status (produced by the translator, one event per file it handled; consumed by the

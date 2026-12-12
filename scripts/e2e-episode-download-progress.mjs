@@ -21,10 +21,11 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const playwrightPath =
-  process.env.E2E_PLAYWRIGHT_PATH ??
-  '/home/ravi/projects/anime-tracker/node_modules/.pnpm/playwright@1.65.2/node_modules/playwright';
-const { chromium } = require(playwrightPath);
+// Resolved from this checkout: `@playwright/test` re-exports `chromium`, so the script runs
+// inside a worktree without the absolute path of another checkout. E2E_PLAYWRIGHT_PATH still
+// wins for a one-off run against a different install.
+const playwrightModule = process.env.E2E_PLAYWRIGHT_PATH ?? '@playwright/test';
+const { chromium } = require(playwrightModule);
 
 const API = process.env.E2E_API_URL ?? 'http://anime2.ravipc-cachy.local';
 const CONTAINER = process.env.E2E_CONTAINER ?? 'anime2-anime-tracker';

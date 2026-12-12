@@ -3,13 +3,13 @@ import {
   halveWeightFor,
   mergeScoreProfile,
   weightFor,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type {
   AttributeSet,
   RawRelease,
   ReleaseDescription,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import { describe, expect, it } from 'vitest';
 import {
   applyPageEvidence,

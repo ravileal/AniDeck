@@ -1,6 +1,6 @@
 /**
  * Shared HTTP layer for the indexer adapters: 15 s timeout per request, one retry on 5xx/network
- * errors (never on 4xx — a 404 will still be a 404), fixed `User-Agent: anime-tracker/0.1`, and
+ * errors (never on 4xx — a 404 will still be a 404), fixed `User-Agent: anideck/0.1`, and
  * every failure normalised into `IndexerUnavailableError`.
  *
  * Kept as its own module (both adapters need identical behaviour) and deliberately dependency
@@ -11,7 +11,7 @@ import type { FetchLike, HttpResponseLike, IndexerLogger } from './http-types.js
 
 export type { FetchLike, FetchLikeInit, HttpResponseLike, IndexerLogger } from './http-types.js';
 
-export const INDEXER_USER_AGENT = 'anime-tracker/0.1';
+export const INDEXER_USER_AGENT = 'anideck/0.1';
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const DEFAULT_RETRIES = 1;
 

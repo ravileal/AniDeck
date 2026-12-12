@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { IndexerUnavailableError, NYAA_BROWSE_PAGE_LIMIT } from '@ravileal/anime-tracker-indexers';
-import type { IndexerAdapter, RawRelease, TitleQuery } from '@ravileal/anime-tracker-indexers';
+import { IndexerUnavailableError, NYAA_BROWSE_PAGE_LIMIT } from '@ravileal/anideck-indexers';
+import type { IndexerAdapter, RawRelease, TitleQuery } from '@ravileal/anideck-indexers';
 import { MAX_ALIAS_QUERIES, createReleaseSearchPort } from './releases.providers.js';
 
 /**

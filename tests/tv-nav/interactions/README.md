@@ -94,7 +94,7 @@ diff is generic — it walks whatever the file holds — so a field cannot fall 
 because nobody remembered to compare it.
 
 One reason the OK suite clears `sessionStorage` before each measurement, and the Voltar journeys do
-not: OK on a shelf card is what *writes* the focus memory (`anime-tracker:tv-focus:shelf`), so a
+not: OK on a shelf card is what *writes* the focus memory (`anideck:tv-focus:shelf`), so a
 second measurement would open on the card the previous one left and replay its approach path from the
 wrong stop. In the journeys the memory is the thing under test, so it stays.
 

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../config/config.js';
 import type { PlayerPort } from '../player/player.port.js';

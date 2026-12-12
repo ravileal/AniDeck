@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RawRelease } from '@ravileal/anime-tracker-indexers';
+import type { RawRelease } from '@ravileal/anideck-indexers';
 import {
   dedupeReleases,
   keepForEpisode,

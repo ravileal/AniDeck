@@ -1,4 +1,4 @@
-import { normalizeTitle } from '@ravileal/anime-tracker-indexers';
+import { normalizeTitle } from '@ravileal/anideck-indexers';
 
 /**
  * Identity of a series the tracker adopted from disk without AniList answering for it.

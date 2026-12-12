@@ -67,7 +67,7 @@ describe('AniListClient.search', () => {
     expect(call?.url).toBe(ANILIST_ENDPOINT);
     expect(call?.init.method).toBe('POST');
     expect(call?.init.headers['content-type']).toBe('application/json');
-    expect(call?.init.headers['user-agent']).toMatch(/^anime-tracker\//);
+    expect(call?.init.headers['user-agent']).toMatch(/^anideck\//);
     expect(operationOf(call!)).toBe('SearchAnime');
     // T42: the client sends the derivable title window (three tokens), not the raw text.
     expect(variablesOf(call!)).toEqual({ search: 'yagate kimi ni', perPage: 7 });

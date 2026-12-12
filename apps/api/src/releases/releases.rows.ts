@@ -1,10 +1,10 @@
-import { scoreWithContext, withFileCoverage } from '@ravileal/anime-tracker-indexers';
+import { scoreWithContext, withFileCoverage } from '@ravileal/anideck-indexers';
 import type {
   ParsedRelease,
   RawRelease,
   ReleaseContext,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type { NewRelease, ParsedReleaseData, Series } from '../db/types.js';
 import type { SecondLevelRow } from '../scoring/second-level.js';
 import { keepForEpisode } from './releases.query.js';

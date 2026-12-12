@@ -31,7 +31,7 @@ HUB_URL="http://${HUB_BIND}:${HUB_PORT}"
 
 echo "== services =="
 # `docker ps` (not `compose ps`) so the status column carries the healthcheck verdict.
-docker ps --filter "label=com.docker.compose.project=anime-sandbox" \
+docker ps --filter "label=com.docker.compose.project=anideck-sandbox" \
 	--format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 
 echo
@@ -41,8 +41,8 @@ PLEX_PORT=$(env_get PLEX_PORT 8497)
 PLEX_SECTION=$(env_get PLEX_SECTION anime2)
 plex_url="http://127.0.0.1:${PLEX_PORT}"
 plex_state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-	anime-sandbox-plex 2>/dev/null || true)
-echo "container: anime-sandbox-plex ${plex_state:-absent} (${PLEX_BIND}:${PLEX_PORT})"
+	anideck-sandbox-plex 2>/dev/null || true)
+echo "container: anideck-sandbox-plex ${plex_state:-absent} (${PLEX_BIND}:${PLEX_PORT})"
 # /identity is public; /library/sections is not, so an unclaimed or unlinked server still reports
 # its claim state here and the section line says why it could not be read.
 identity=$(curl -fsS --max-time 3 "$plex_url/identity" 2>/dev/null || true)
@@ -83,11 +83,11 @@ PLAYER_BIND=$(env_get PLAYER_BIND 0.0.0.0)
 PLAYER_PORT=$(env_get PLAYER_PORT 8498)
 PLAYER_PUBLIC_URL=$(env_get PLAYER_PUBLIC_URL "http://127.0.0.1:$PLAYER_PORT")
 player_state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-	anime-sandbox-player 2>/dev/null || true)
-echo "container: anime-sandbox-player ${player_state:-absent} (${PLAYER_BIND}:${PLAYER_PORT})"
+	anideck-sandbox-player 2>/dev/null || true)
+echo "container: anideck-sandbox-player ${player_state:-absent} (${PLAYER_BIND}:${PLAYER_PORT})"
 # Which release is up: the image tag the container was created from (registry release or the local
 # `liveplay:source` build) plus what /health reports — they should name the same version.
-player_image=$(docker inspect -f '{{.Config.Image}}' anime-sandbox-player 2>/dev/null || true)
+player_image=$(docker inspect -f '{{.Config.Image}}' anideck-sandbox-player 2>/dev/null || true)
 echo "image: ${player_image:-absent}"
 echo "url: $PLAYER_PUBLIC_URL"
 player_health=$(curl -fsS --max-time 3 "$PLAYER_PUBLIC_URL/api/health" 2>/dev/null || true)

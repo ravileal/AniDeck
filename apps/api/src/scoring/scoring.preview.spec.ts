@@ -3,14 +3,14 @@ import {
   mergeScoreProfile,
   parseRelease,
   scoreWithContext,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type {
   ParsedRelease,
   RawRelease,
   ReleaseDescription,
   ReleaseVerdict,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import { describe, expect, it } from 'vitest';
 import type { Release } from '../db/types.js';
 import { selectBestReleaseForEpisode } from '../series/series.selection.js';

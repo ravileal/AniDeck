@@ -12,7 +12,7 @@ import type {
   ReleaseDescription,
   ScoredRelease,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type { Release } from '../db/types.js';
 import { providesEpisode } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';

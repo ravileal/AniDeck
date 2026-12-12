@@ -30,8 +30,8 @@
  * has. The T5.1 executor accepts either field and fails when both are absent.
  */
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
-import type { AppTopic, PublishResult } from '@ravileal/anime-tracker-event-hub';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
+import type { AppTopic, PublishResult } from '@ravileal/anideck-event-hub';
 import type { QueueItem, QueueState, Release } from '../db/types.js';
 import type { CreateGrabDto } from './dto/grab.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';

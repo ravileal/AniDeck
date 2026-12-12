@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { signPayload } from '@ravileal/event-hub';
-import type { AppTopic, PublishOptions, PublishResult } from '@ravileal/anime-tracker-event-hub';
+import type { AppTopic, PublishOptions, PublishResult } from '@ravileal/anideck-event-hub';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImporterTestApp } from './helpers.js';

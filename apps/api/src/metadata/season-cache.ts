@@ -36,7 +36,7 @@ export type { ExpiryStamp, SeasonWindowKind } from './season-cache.windows.js';
 
 /**
  * Default store path when neither `SEASON_CACHE_PATH` nor `DB_PATH` says otherwise: beside the
- * database, relative to the process cwd, like `./data/anime-tracker.db`.
+ * database, relative to the process cwd, like `./data/anideck.db`.
  */
 export const DEFAULT_SEASON_CACHE_PATH = './data/season-cache.json';
 

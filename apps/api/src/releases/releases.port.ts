@@ -1,4 +1,4 @@
-import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
+import type { IndexerId, RawRelease } from '@ravileal/anideck-indexers';
 
 /**
  * The release search port (task T9.1): the input the service builds, the per-indexer outcome and

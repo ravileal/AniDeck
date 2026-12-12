@@ -1,4 +1,4 @@
-# gitleaks configuration for anime-tracker.
+# gitleaks configuration for AniDeck.
 #
 # The default rule set stays in force: [extend] useDefault = true. This file
 # exists only to silence findings that were read one by one and are not live
@@ -6,7 +6,7 @@
 # narrowed twice — by the path it may fire in and by the exact matched text — so
 # a different value in the same file, or the same text anywhere else, is still
 # reported.
-title = "anime-tracker secrets policy"
+title = "anideck secrets policy"
 
 [extend]
 useDefault = true

@@ -11,13 +11,13 @@ import {
   firstMatchingSeederTier,
   seederTierLabel,
   seederWeightKey,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type {
   AttributeSet,
   ScoringWeights,
   SeederTierRule,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type { Release } from '../db/types.js';
 import type { ScoringAttributeGroup, ScoringAttributeValue } from '../series/series.scoring.dto.js';
 import { ALIASED_SET_IDS, isRecord } from './scoring.profile-patch.js';

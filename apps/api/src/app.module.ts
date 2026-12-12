@@ -1,6 +1,6 @@
 import { Module, RequestMethod } from '@nestjs/common';
 import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
-import { EventHubModule } from '@ravileal/anime-tracker-event-hub';
+import { EventHubModule } from '@ravileal/anideck-event-hub';
 import { AiringModule } from './airing/airing.module.js';
 import { HubCommandClient } from './common/hub-command.client.js';
 import { HUB_COMMAND_PORT } from './common/hub-command.port.js';

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/download.progress.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/download.progress.v1.schema.json",
   "title": "download.progress v1",
   "description": "Snapshot produced by the hub command `anime-download-progress` on every tick while the topic has a consumer, relayed to the browser over SSE. Join `torrents[].info_hash` (lower-case) against the queue row's hash. `status` is Transmission's own state number (4 downloading, 3 download-wait, 2 checking, 1 check-wait, 5/6 seeding); `percent` is 0..100. The hub command is not in this repo, so every documented torrent field is required here -- this schema is the only place that producer is pinned.",
   "type": "object",

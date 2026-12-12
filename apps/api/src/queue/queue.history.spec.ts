@@ -10,7 +10,7 @@ const noClock = {
 } as unknown as TorrentWatchdogClock;
 import type { QueueRepository } from '../db/ports.js';
 import type { DownloadSwap, QueueItemWithContext } from '../db/types.js';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { ImporterPort } from './importer.port.js';
 import type { TransmissionPort } from './transmission.port.js';
 import { QueueEventService } from './queue.events.js';

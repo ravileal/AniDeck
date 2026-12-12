@@ -1,6 +1,6 @@
 import type { Knex } from 'knex';
-import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
-import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { validateScoreProfile } from '@ravileal/anideck-indexers';
+import type { SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import { createKnexClient } from './client.js';
 import { ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
 import { createMigrationSource } from './migrations/index.js';

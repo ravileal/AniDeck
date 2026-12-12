@@ -1,4 +1,4 @@
-import type { IndexerId } from '@ravileal/anime-tracker-indexers';
+import type { IndexerId } from '@ravileal/anideck-indexers';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsInt, Min } from 'class-validator';
 import request from 'supertest';

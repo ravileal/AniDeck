@@ -1,4 +1,4 @@
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import { TERMINAL_QUEUE_STATES } from '../db/types.js';
 import type { QueueItemWithContext } from '../db/types.js';
 import type { RemovalDeps } from './series.removal.deps.js';

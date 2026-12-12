@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { mergeScoreProfile } from '@ravileal/anideck-indexers';
 import { EPISODE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import { ReleaseDescriptionsService } from '../releases/release-descriptions.service.js';

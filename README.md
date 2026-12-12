@@ -1,4 +1,4 @@
-# anime-tracker
+# AniDeck
 
 Self-hosted anime library manager: the anime-only successor to the Sonarr flow. AniList
 provides the metadata, Nyaa and TokyoTosho provide RSS releases, the app publishes a download
@@ -135,7 +135,7 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 |---|---|---|
 | `API_PORT` | `8481` | api listen port |
 | `API_HOST` | `0.0.0.0` | api bind address |
-| `DB_PATH` | `./data/anime-tracker.db` | knex/better-sqlite3 file (directory created if missing) |
+| `DB_PATH` | `./data/anideck.db` | knex/better-sqlite3 file (directory created if missing) |
 | `HUB_URL` | `http://127.0.0.1:8095` | hub client and `/health` probe (sandbox: `http://hub:8095`) |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |

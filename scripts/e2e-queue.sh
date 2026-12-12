@@ -101,7 +101,7 @@ SEED_URL="http://127.0.0.1:$SEED_PORT/transmission/rpc"
 API_URL="http://127.0.0.1:$API_PORT"
 HUB_URL="http://127.0.0.1:$HUB_PORT"
 TRACKER_PEERS_URL="http://127.0.0.1:$TRACKER_PORT/announce?__peers__"
-API_DB="$RUN_DIR/data/anime-tracker.db"
+API_DB="$RUN_DIR/data/anideck.db"
 RPC="$REPO_ROOT/tests/queue-e2e/transmission_rpc.py"
 SPEC_ENV=(QUEUE_E2E_SERIES_ID=1 QUEUE_E2E_WAITING=2,3 QUEUE_E2E_DOWNLOADING=1)
 

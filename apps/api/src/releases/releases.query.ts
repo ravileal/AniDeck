@@ -1,9 +1,5 @@
-import {
-  filterTitleAliases,
-  mergeScoreProfile,
-  namesSeries,
-} from '@ravileal/anime-tracker-indexers';
-import type { RawRelease, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { filterTitleAliases, mergeScoreProfile, namesSeries } from '@ravileal/anideck-indexers';
+import type { RawRelease, SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import type { Series } from '../db/types.js';
 import { resolveProfile } from '../scoring/scoring.attributes.js';
 import { parsedProvidesEpisode } from '../series/series.selection.js';

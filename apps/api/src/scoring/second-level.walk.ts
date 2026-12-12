@@ -8,8 +8,8 @@
  * could still pass it, change the ranking?" and buys exactly those pages. One function, injected
  * reader, so a test never touches the network and the refresh and both previews cannot drift apart.
  */
-import { attributeSetById, attributeSource, weightFor } from '@ravileal/anime-tracker-indexers';
-import type { ReleaseDescription } from '@ravileal/anime-tracker-indexers';
+import { attributeSetById, attributeSource, weightFor } from '@ravileal/anideck-indexers';
+import type { ReleaseDescription } from '@ravileal/anideck-indexers';
 import { isDeadRelease } from '../series/series.selection.js';
 import { applyPageEvidence, selectableOfRow } from './second-level.evidence.js';
 import { MULTI_SWEEP_PAGE_LIMIT } from './second-level.types.js';

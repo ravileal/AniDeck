@@ -29,7 +29,7 @@
 # real download would add minutes and prove nothing about naming.
 #
 # Requirements: docker, ffmpeg, ffprobe, sqlite3, python3, curl, and the api
-# image (default anime-tracker-api:local; override SMOKE_API_IMAGE).
+# image (default anideck-api:local; override SMOKE_API_IMAGE).
 #
 # Usage: bash scripts/e2e-inplace.sh [--keep] [--image TAG] [--root DIR]
 #                                    [--skip-jellyfin]
@@ -39,7 +39,7 @@ set -euo pipefail
 ORIGINAL_PWD=$PWD
 KEEP=0
 SKIP_JELLYFIN=0
-IMAGE=${SMOKE_API_IMAGE:-anime-tracker-api:local}
+IMAGE=${SMOKE_API_IMAGE:-anideck-api:local}
 ROOT=${SMOKE_ROOT:-${TMPDIR:-/tmp}/anime-stack-smoke}
 
 usage() {
@@ -75,7 +75,7 @@ INPLACE_RAW='[Erai-raws] Stack Smoke Inplace - 01 (1920x1080 V_MPEG4 ISO AVC) [D
 INPLACE_HASH='1111111111111111111111111111111111111111'
 COPY_HASH='2222222222222222222222222222222222222222'
 
-DB="$ROOT/db/anime-tracker.db"
+DB="$ROOT/db/anideck.db"
 COPY_LIBRARY="$ROOT/library"
 INPLACE_LIBRARY="$ROOT/library-inplace"
 MEDIA_LINKS="$ROOT/media-links"
@@ -155,7 +155,7 @@ start_api() { # <inplace 0|1> <library path inside /smoke>
 	docker rm -f "$API_NAME" >/dev/null 2>&1 || true
 	local args=(
 		-e API_PORT=8481 -e API_HOST=0.0.0.0
-		-e DB_PATH=/smoke/db/anime-tracker.db
+		-e DB_PATH=/smoke/db/anideck.db
 		-e "LIBRARY_PATH=$library" -e DOWNLOADS_PATH=/smoke/downloads
 		-e WEB_DIST=/web -e IMPORT_MODE=copy
 		-e LOG_LEVEL=warn -e HUB_SUBSCRIBER_SECRET=

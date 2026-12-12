@@ -5,7 +5,7 @@
  * list. That page is **decoration**, never evidence: it feeds these helpers and never
  * `parseRelease`, so a file name can never move a subtitle class or a verdict.
  */
-import type { ReleaseDescription } from '@ravileal/anime-tracker-indexers';
+import type { ReleaseDescription } from '@ravileal/anideck-indexers';
 import type { Release } from '../db/types.js';
 
 /** The release page the row opens; the stored `guid` and nothing else (never invented). */

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/stream-frame.v1.json",
+  "$id": "https://anideck.local/contracts/hub/stream-frame.v1.json",
   "title": "Event-hub GET /stream — SSE frames (v1)",
   "description": "One SSE frame of the hub's live feed (src/api.rs, stream_live). The stream is live only: no replay, no retry, no storage. `event: ready` opens the connection, `event: message` carries one published sample with `id` = seq, `event: lag` reports how many messages a slow reader lost, and the keep-alive is the SSE comment line `: ping` every 15 s (no data, so no frame reaches the reader). A sample is the object `{topic,seq,received_em,payload}`; `received_em` is RFC 3339 with milliseconds and a `Z`, `seq` is a per-process counter (ordering inside one connection only), and `payload` is whatever the producer published. A malformed sample must be dropped by the reader, never rendered.",
   "oneOf": [{ "$ref": "#/$defs/message" }, { "$ref": "#/$defs/ready" }, { "$ref": "#/$defs/lag" }],

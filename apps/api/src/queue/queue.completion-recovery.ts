@@ -7,7 +7,7 @@
  * that is already done. It is not a second watchdog: no strikes, no swaps, no clock, no hub event —
  * only `QueueEventService.complete()`, the same domain work the watchdog calls.
  */
-import { IMPORT_ELIGIBLE_STATES } from '@ravileal/anime-tracker-domain';
+import { IMPORT_ELIGIBLE_STATES } from '@ravileal/anideck-domain';
 import type { AppConfig } from '../config/config.js';
 import type { QueueItem } from '../db/types.js';
 import { isBadHealth } from './dto/torrent-health.dto.js';

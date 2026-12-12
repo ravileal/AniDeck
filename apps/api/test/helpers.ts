@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { ConsoleLogger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { rawBodyOptions } from '@ravileal/anime-tracker-event-hub';
+import { rawBodyOptions } from '@ravileal/anideck-event-hub';
 import { AppModule } from '../src/app.module.js';
 import { enableCors } from '../src/common/cors.js';
 import { createValidationPipe } from '../src/common/validation.js';
@@ -72,7 +72,7 @@ export const createTestApp = async (options: TestAppOptions = {}): Promise<TestA
 
 /** Creates a throwaway directory shaped like a built Vite app (`index.html` + hashed asset). */
 export const makeWebDist = (): string => {
-  const directory = mkdtempSync(join(tmpdir(), 'anime-tracker-web-'));
+  const directory = mkdtempSync(join(tmpdir(), 'anideck-web-'));
   writeFileSync(
     join(directory, 'index.html'),
     '<!doctype html><html><body><div id="root"></div></body></html>',
@@ -85,4 +85,4 @@ export const makeWebDist = (): string => {
 
 /** Path to a directory that is guaranteed not to contain a build. */
 export const missingWebDist = (): string =>
-  join(tmpdir(), `anime-tracker-web-missing-${process.pid}-${Date.now()}`);
+  join(tmpdir(), `anideck-web-missing-${process.pid}-${Date.now()}`);

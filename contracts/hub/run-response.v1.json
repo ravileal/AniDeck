@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/run-response.v1.json",
+  "$id": "https://anideck.local/contracts/hub/run-response.v1.json",
   "title": "Event-hub POST /run — 200 body (v1)",
   "description": "The synchronous command answer of the event-hub (src/api.rs, run_command). Pinned here because the api is the client: apps/api/src/common/hub-command.envelope.ts reads this exact object and turns every violation into a HubCommandError. `command` and `stderr` are on the wire but not on the port (HubCommandResult) — they are still required here, so a hub that stops sending them breaks the contract instead of the reader. `exit_code` is null exactly when the container was killed (a timeout is a 200 with timed_out:true, not an error); `result` is stdout parsed by the hub when it is an object or an array, and null otherwise (text, number, empty or invalid JSON). stderr is the last 2000 characters of the stream.",
   "type": "object",

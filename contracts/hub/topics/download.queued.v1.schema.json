@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/download.queued.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/download.queued.v1.schema.json",
   "title": "download.queued v1",
   "description": "Published by the api when a release is accepted (POST /api/v1/queue) and republished when a row is retried; consumed by the executor's `transmission-add`. `dir` is present only with ANIME_INPLACE=1 and is the folder the client must write into. `narrow_to_episodes` is true when only the files naming `episodes` may be downloaded. Additive versioning: a new optional field is legal (unknown fields are allowed here); renaming a required one is not.",
   "type": "object",

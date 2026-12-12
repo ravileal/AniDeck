@@ -9,7 +9,7 @@ substituem o CI: o CI roda o gate completo (`scripts/gate.sh`), que agora inclui
 |---|---|---|
 | manual | `pnpm quality` | métricas do ESLint + duplicação do jscpd + ciclos do dependency-cruiser, comparadas com as baselines |
 | manual | `node scripts/contract-drift.mjs --strict` | deriva de contrato (DTO, rotas, call sites) contra `contracts-drift-baseline.json` |
-| manual | `node --test scripts/*.test.mjs` | os próprios medidores (`check-player-contract`, `contract-drift`, `change-coupling`) |
+| manual | `node --test scripts/*.test.mjs` | os próprios medidores (`check-player-contract`, `contract-drift`, `change-coupling`, `sandbox-env`) |
 | manual | `pnpm visual` | contrato visual das telas (Playwright + Chromium), comparado com `tests/visual/baseline.json` |
 | manual | `pnpm tv-nav` | navegação por setas do modo TV num Chromium real, comparada com `tests/tv-nav/graph/<tela>.json` |
 | manual | `VISUAL=1 pnpm run gate` | o gate completo **com** os dois contratos de browser, quando o Chromium está instalado |

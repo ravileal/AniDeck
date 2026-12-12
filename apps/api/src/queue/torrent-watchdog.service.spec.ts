@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';

@@ -12,13 +12,13 @@ import {
   parseRelease,
   scoreWithContext,
   weightFor,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type {
   ParsedRelease,
   RawRelease,
   ReleaseDescription,
   ScoredRelease,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import { compareReleases } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
 import type { SecondLevelEvidence, SecondLevelRow } from './second-level.types.js';

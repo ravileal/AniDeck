@@ -5,8 +5,8 @@
  * learns about it. Only an explicit `episodes` can extend: a season grab is still answered as-is,
  * and a request that names nothing new writes nothing and publishes nothing.
  */
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
-import type { AppTopic, PublishResult } from '@ravileal/anime-tracker-event-hub';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
+import type { AppTopic, PublishResult } from '@ravileal/anideck-event-hub';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem, Release } from '../db/types.js';
 import type { DownloadEpisodesSelectedPayload } from './dto/grab.events.js';

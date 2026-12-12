@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 
 /** Default from docs/contracts.md §Runtime configuration. */
-export const DEFAULT_DB_PATH = './data/anime-tracker.db';
+export const DEFAULT_DB_PATH = './data/anideck.db';
 
 export type DbClientKind = 'better-sqlite3' | 'libsql';
 

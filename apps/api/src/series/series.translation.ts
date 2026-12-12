@@ -14,7 +14,7 @@ import { fetchWithTrace } from '../common/trace-fetch.js';
  */
 
 /** DI token; inject with `@Inject(TRANSLATOR_CLIENT)`. */
-export const TRANSLATOR_CLIENT = Symbol('ANIME_TRACKER_TRANSLATOR_CLIENT');
+export const TRANSLATOR_CLIENT = Symbol('ANIDECK_TRANSLATOR_CLIENT');
 
 /** Budget of one translation call. A 2 000-character synopsis is well under the model's latency. */
 export const TRANSLATOR_TIMEOUT_MS = 30_000;

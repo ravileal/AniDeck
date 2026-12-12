@@ -6,9 +6,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
 import type { DownloadFilesSelectedPayload } from './dto/grab.events.js';

@@ -8,7 +8,7 @@
  */
 
 /** DI token; inject with `@Inject(TRANSMISSION_PORT)`. */
-export const TRANSMISSION_PORT = 'ANIME_TRACKER_TRANSMISSION_PORT';
+export const TRANSMISSION_PORT = 'ANIDECK_TRANSMISSION_PORT';
 
 /**
  * One file of a torrent. `wanted` comes from `fileStats`, which Transmission keeps index-aligned

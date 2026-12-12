@@ -10,7 +10,7 @@ import type { QueueItem } from '../db/types.js';
  */
 
 /** DI token; `AppModule` binds the stub here and T6.2 swaps the binding for the real service. */
-export const IMPORT_PORT = 'ANIME_TRACKER_IMPORT_PORT';
+export const IMPORT_PORT = 'ANIDECK_IMPORT_PORT';
 
 /**
  * Hub payload of `download.completed` (docs/contracts.md §Hub event payloads), produced by the

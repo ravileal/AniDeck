@@ -2,10 +2,10 @@
 #
 # api image (task T1.3). Built from the **repository root** so the pnpm workspace resolves:
 #
-#   docker build -f apps/api/Dockerfile -t anime-tracker-api:local .
+#   docker build -f apps/api/Dockerfile -t anideck-api:local .
 #
 # The context matters: the api imports the workspace packages
-# (`@ravileal/anime-tracker-{domain,indexers,event-hub}`), so the build needs pnpm-workspace.yaml,
+# (`@ravileal/anideck-{domain,indexers,event-hub}`), so the build needs pnpm-workspace.yaml,
 # the lockfile and those package sources, and the same context produces the web bundle.
 #
 # Single ingress: the api is the only HTTP server. The Vite build of apps/web is baked into this
@@ -51,15 +51,15 @@ RUN pnpm install --frozen-lockfile
 # compiled from the repo root with the same `--rootDir ../..` override the `build` target in
 # apps/api/project.json and `api:typecheck` use. Output lands under `dist/apps/api/src`, which is
 # the path the runtime CMD below mirrors.
-RUN pnpm --filter @ravileal/anime-tracker-domain exec tsc -p tsconfig.json
-RUN pnpm --filter @ravileal/anime-tracker-indexers exec tsc -p tsconfig.json
-RUN pnpm --filter @ravileal/anime-tracker-event-hub exec tsc -p tsconfig.json
-RUN pnpm --filter @ravileal/anime-tracker-api exec tsc -p tsconfig.json --rootDir ../..
-RUN pnpm --filter @ravileal/anime-tracker-web exec vite build
+RUN pnpm --filter @ravileal/anideck-domain exec tsc -p tsconfig.json
+RUN pnpm --filter @ravileal/anideck-indexers exec tsc -p tsconfig.json
+RUN pnpm --filter @ravileal/anideck-event-hub exec tsc -p tsconfig.json
+RUN pnpm --filter @ravileal/anideck-api exec tsc -p tsconfig.json --rootDir ../..
+RUN pnpm --filter @ravileal/anideck-web exec vite build
 
 # Self-contained production tree: prod deps only, workspace links replaced by real directories.
 # `--legacy` is required because the workspace does not set inject-workspace-packages.
-RUN pnpm --filter @ravileal/anime-tracker-api deploy --prod --legacy /deploy
+RUN pnpm --filter @ravileal/anideck-api deploy --prod --legacy /deploy
 
 FROM node:26-slim AS runtime
 
@@ -68,7 +68,7 @@ ARG APP_VERSION=0.0.0
 ENV NODE_ENV=production \
     API_PORT=8481 \
     API_HOST=0.0.0.0 \
-    DB_PATH=/data/anime-tracker.db \
+    DB_PATH=/data/anideck.db \
     WEB_DIST=/web \
     LIBRARY_PATH=/animes \
     DOWNLOADS_PATH=/downloads \

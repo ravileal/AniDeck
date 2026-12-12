@@ -14,8 +14,8 @@
  *   (`packFileForEpisode`). It never reaches `parseRelease`, so a file name can never move a
  *   subtitle class or a verdict.
  */
-import { withFileCoverage } from '@ravileal/anime-tracker-indexers';
-import type { ReleaseDescription, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { withFileCoverage } from '@ravileal/anideck-indexers';
+import type { ReleaseDescription, SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import type { Release } from '../db/types.js';
 import {
   compareReleases,

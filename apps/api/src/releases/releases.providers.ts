@@ -1,6 +1,6 @@
 import type { Provider } from '@nestjs/common';
-import { getIndexers } from '@ravileal/anime-tracker-indexers';
-import type { IndexerAdapter, RawRelease } from '@ravileal/anime-tracker-indexers';
+import { getIndexers } from '@ravileal/anideck-indexers';
+import type { IndexerAdapter, RawRelease } from '@ravileal/anideck-indexers';
 import { searchRequestOf } from './releases.requests.js';
 import type {
   ReleaseSearchInput,
@@ -21,7 +21,7 @@ import { CONFIGURED_INDEXERS } from '../config/config.controller.js';
  */
 
 /** DI token for the release search port (never inject an adapter class: vitest cannot emit types). */
-export const RELEASES_SEARCH_PORT = Symbol('ANIME_TRACKER_RELEASES_SEARCH_PORT');
+export const RELEASES_SEARCH_PORT = Symbol('ANIDECK_RELEASES_SEARCH_PORT');
 
 /**
  * Plan §6 / T17.1: up to three titles per indexer per search — every one of them is asked and the

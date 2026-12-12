@@ -1,5 +1,5 @@
-import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
-import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type { SeriesScoreProfile } from '@ravileal/anideck-indexers';
+import { validateScoreProfile } from '@ravileal/anideck-indexers';
 import { fromBooleanFlag, parseStringArray } from '../codec.js';
 import type { Series } from '../types.js';
 import { withDefault } from './row-values.js';

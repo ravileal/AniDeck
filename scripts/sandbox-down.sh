@@ -26,5 +26,5 @@ log "docker compose down (state preserved)"
 "${COMPOSE[@]}" down --remove-orphans
 
 log "containers:"
-docker ps -a --filter "label=com.docker.compose.project=anime-sandbox" --format '  {{.Names}}\t{{.Status}}' || true
+docker ps -a --filter "label=com.docker.compose.project=anideck-sandbox" --format '  {{.Names}}\t{{.Status}}' || true
 log "kept: $SANDBOX_DIR/data and /mnt/hdd/anime-tracker-sandbox"

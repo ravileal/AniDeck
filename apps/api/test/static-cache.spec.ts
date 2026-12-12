@@ -26,7 +26,7 @@ let app: INestApplication;
 let webDist: string;
 
 beforeAll(async () => {
-  webDist = mkdtempSync(join(tmpdir(), 'anime-tracker-static-cache-'));
+  webDist = mkdtempSync(join(tmpdir(), 'anideck-static-cache-'));
   writeFileSync(
     join(webDist, 'index.html'),
     '<!doctype html><html><body><div id="root"></div></body></html>',

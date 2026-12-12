@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/subtitle.status.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/subtitle.status.v1.schema.json",
   "title": "subtitle.status v1",
   "description": "Produced by the translator, one event per file it handled, consumed by POST /api/v1/events/subtitle.status. The api keys on `status` plus the file (`file`, or the translator mount's `path`), so one of those two is required; `seconds` and `reason` are informational, and `tvdb_id` is the series anchor the trace correlates on (`null` when the translator could not resolve it from the path). The producer's `eventType` alias is legal because unknown fields are allowed.",
   "type": "object",

@@ -1,6 +1,6 @@
 import type { Logger } from '@nestjs/common';
-import { descriptionIndexerFor } from '@ravileal/anime-tracker-indexers';
-import type { ReleaseDescription } from '@ravileal/anime-tracker-indexers';
+import { descriptionIndexerFor } from '@ravileal/anideck-indexers';
+import type { ReleaseDescription } from '@ravileal/anideck-indexers';
 import type {
   DescriptionCandidate,
   ReleaseDescriptionFetcher,

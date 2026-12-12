@@ -1446,7 +1446,7 @@ describe('<TvSeriesPage /> — the screen', () => {
 
   it('ignores a subtitle preference stored by the old chip and never rewrites it', async () => {
     // A viewer who had turned the automatic subtitle off under 0.3.11 has this key on the device.
-    window.localStorage.setItem('anime-tracker:tv-subtitle-auto', 'off');
+    window.localStorage.setItem('anideck:tv-subtitle-auto', 'off');
     renderPage();
 
     const region = await episodesRegion();
@@ -1472,7 +1472,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(state.playback.subtitle.state).toBe('live');
     expect(state.playback.hash).toBe(HASH);
     expect('translate' in state).toBe(false);
-    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBe('off');
+    expect(window.localStorage.getItem('anideck:tv-subtitle-auto')).toBe('off');
   });
 
   it('walks the season with ↑↓ and the chips with ←→', async () => {
@@ -1592,7 +1592,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     ).toEqual(['situation:downloading', 'situation:monitoring', 'situation:paused']);
     // The chip that toggled the automatic subtitle is gone with the preference it stored.
     expect(document.querySelector('[data-chip-id="subtitle"]')).toBeNull();
-    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBeNull();
+    expect(window.localStorage.getItem('anideck:tv-subtitle-auto')).toBeNull();
 
     // The last chip still hands the ring over to the season, and the player opens with the
     // answer's own verdict and no subtitle option.
@@ -1607,7 +1607,7 @@ describe('<TvSeriesPage /> — the screen', () => {
       return received as TvPlayState;
     });
     expect('translate' in state).toBe(false);
-    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBeNull();
+    expect(window.localStorage.getItem('anideck:tv-subtitle-auto')).toBeNull();
   });
 
   it("never reads the player's session: the subtitle is the file's, not a capability toggle", async () => {

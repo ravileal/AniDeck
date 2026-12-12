@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isGrabActiveState } from '@ravileal/anime-tracker-domain';
+import { isGrabActiveState } from '@ravileal/anideck-domain';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ParsedReleaseData } from '../../src/db/types.js';

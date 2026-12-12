@@ -1859,7 +1859,7 @@ describe('<App /> in TV mode', () => {
 
     expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
     expect(document.querySelector('.ui-app-header')).toBeNull();
-    expect(screen.queryByText('anime-tracker')).toBeNull();
+    expect(screen.queryByText('AniDeck')).toBeNull();
     expect(screen.queryByText('Sua estante')).toBeNull();
     await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
   });
@@ -1874,7 +1874,7 @@ describe('<App /> in TV mode', () => {
     // desktop library keeps its bar because it lives somewhere else.
     expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
     expect(document.querySelector('.ui-app-header')).toBeNull();
-    expect(screen.queryByText('anime-tracker')).toBeNull();
+    expect(screen.queryByText('AniDeck')).toBeNull();
     await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
   });
 });

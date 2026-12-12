@@ -1,6 +1,6 @@
 # Sandbox stack (task T0.2)
 
-An isolated, bootable copy of the anime-tracker runtime: the **real** event hub
+An isolated, bootable copy of the AniDeck runtime: the **real** event hub
 (`ghcr.io/ravileal/event-hub:1.4.0`) plus a **real**
 Transmission, on ports and paths that touch nothing else on this box. `api` and `web`
 exist only as commented placeholders — they are built in later phases (P1/P7).
@@ -33,7 +33,7 @@ Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex)
 | hub DB + backups | `infra/sandbox/data/hub/` (git-ignored) |
 | transmission config | `infra/sandbox/data/transmission/` (git-ignored) |
 | jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
-| player HLS scratch | named volume `anime-sandbox-player-hls` → `/tmp/hls` (disposable: `docker volume rm`) |
+| player HLS scratch | named volume `anideck-sandbox-player-hls` → `/tmp/hls` (disposable: `docker volume rm`) |
 | downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` → `/downloads` in the container, `download-dir = /downloads/anime` |
 | library | `/mnt/hdd/anime-tracker-sandbox/animes` → `/animes` |
 
@@ -110,7 +110,7 @@ file by `torrent_action`: `keep` deselects just that file and leaves the pack ru
 `remove` drops the torrent (`delete-local-data: false`, so the library copy is never
 touched); a payload without `info_hash`, like Sonarr's `EpisodeFileDelete`, is a no-op and
 exits 0.
-`anime-tracker-api` on
+`anideck-api` on
 `download.completed` — `kind: webhook` to
 `http://api:8481/api/v1/events/download.completed`, with the sandbox-only secret
 `sandbox-secret` (the hub does not interpolate env; prod uses its own secret via `.env`).

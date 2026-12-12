@@ -1,5 +1,5 @@
 import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type { SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import { SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { SeriesRepository } from '../db/ports.js';
 import type { Series } from '../db/types.js';
