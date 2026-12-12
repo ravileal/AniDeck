@@ -122,7 +122,7 @@
       "statements": 6
     },
     "apps/api/src/common/hub-activity.client.ts": {
-      "lines": 45,
+      "lines": 46,
       "functionLines": 17,
       "complexity": 5,
       "cognitive": 5,
@@ -147,7 +147,7 @@
       "statements": 9
     },
     "apps/api/src/common/hub-command.client.ts": {
-      "lines": 85,
+      "lines": 86,
       "functionLines": 14,
       "complexity": 6,
       "cognitive": 4,
@@ -206,6 +206,31 @@
       "depth": 3,
       "params": 1,
       "statements": 13
+    },
+    "apps/api/src/common/trace-fetch.ts": {
+      "lines": 22,
+      "functionLines": 7,
+      "complexity": 6,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 2,
+      "statements": 5
+    },
+    "apps/api/src/common/trace-propagation.spec.ts": {
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 11
+    },
+    "apps/api/src/common/trace.middleware.ts": {
+      "lines": 16,
+      "functionLines": 9,
+      "complexity": 3,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 3,
+      "statements": 6
     },
     "apps/api/src/common/validation.ts": {
       "lines": 22,
@@ -1112,7 +1137,7 @@
       "statements": 9
     },
     "apps/api/src/health.controller.ts": {
-      "lines": 91,
+      "lines": 92,
       "functionLines": 18,
       "complexity": 4,
       "cognitive": 2,
@@ -1449,13 +1474,13 @@
       "statements": 6
     },
     "apps/api/src/main.ts": {
-      "lines": 52,
-      "functionLines": 23,
+      "lines": 54,
+      "functionLines": 24,
       "complexity": 2,
       "cognitive": 1,
       "depth": 0,
       "params": 1,
-      "statements": 8
+      "statements": 9
     },
     "apps/api/src/metadata/cache.ts": {
       "lines": 129,
@@ -1717,7 +1742,7 @@
       "statements": 11
     },
     "apps/api/src/player/player.client.ts": {
-      "lines": 292,
+      "lines": 293,
       "functionLines": 22,
       "complexity": 5,
       "cognitive": 6,
@@ -2257,7 +2282,7 @@
       "statements": 3
     },
     "apps/api/src/queue/queue.events.ts": {
-      "lines": 209,
+      "lines": 210,
       "functionLines": 42,
       "complexity": 9,
       "cognitive": 11,
@@ -2423,7 +2448,7 @@
       "statements": 20
     },
     "apps/api/src/queue/queue.stream.service.ts": {
-      "lines": 296,
+      "lines": 297,
       "functionLines": 18,
       "complexity": 6,
       "cognitive": 9,
@@ -2598,7 +2623,7 @@
       "statements": 7
     },
     "apps/api/src/queue/transmission.rpc.ts": {
-      "lines": 100,
+      "lines": 101,
       "functionLines": 36,
       "complexity": 8,
       "cognitive": 6,
@@ -3623,7 +3648,7 @@
       "statements": 9
     },
     "apps/api/src/series/series.translation.ts": {
-      "lines": 119,
+      "lines": 120,
       "functionLines": 19,
       "complexity": 7,
       "cognitive": 8,
@@ -3648,6 +3673,15 @@
       "depth": 1,
       "params": 3,
       "statements": 7
+    },
+    "apps/api/src/trace/trace-context.ts": {
+      "lines": 16,
+      "functionLines": 3,
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 1
     },
     "apps/api/src/tvdiag.controller.spec.ts": {
       "complexity": 1,
@@ -9660,8 +9694,8 @@
     "keyVersion": 2,
     "percentage": 0.259,
     "clones": 18,
-    "lines": 89551,
-    "tokens": 497809,
+    "lines": 89615,
+    "tokens": 498166,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
