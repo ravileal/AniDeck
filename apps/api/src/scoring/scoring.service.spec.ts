@@ -119,7 +119,7 @@ describe('GET /api/v1/scoring', () => {
     expect(dto.attributes.find((group) => group.key === 'subs')?.values[0]).toMatchObject({
       value: 'ptbr',
       key: 'subsPtbr',
-      weight: 30,
+      weight: 46,
     });
   });
 });
@@ -134,7 +134,7 @@ describe('PATCH /api/v1/scoring', () => {
     expect(patchedDto.source).toBe('global');
     expect(patchedDto.stored).toBe(true);
     expect(patchedDto.profile.weights.subsEng).toBe(25);
-    expect(patchedDto.profile.weights.subsPtbr).toBe(30);
+    expect(patchedDto.profile.weights.subsPtbr).toBe(46);
 
     const read = await getScoring(app).expect(200);
     const dto = read.body as ScoringDto;
@@ -565,8 +565,8 @@ describe('T14.1 preview with a description criterion', () => {
     expect(dto.rows[0]?.reasons).toContain('subsDesc:ptbr');
     // The page is what makes the row PT-BR twice over (T17.2, requirement 2): the criterion the user
     // wrote is worth 12, and the class the title left on `unknown` is settled by the page at the full
-    // ptbr weight (30) instead of paying 0 for "the title says nothing".
-    expect(dto.rows[0]?.score).toBe(score + 12 + 30);
+    // ptbr weight (46) instead of paying 0 for "the title says nothing".
+    expect(dto.rows[0]?.score).toBe(score + 12 + 46);
   });
 
   it('reads the page for a description criterion the subtitle class cannot ask for (T17.2)', async () => {

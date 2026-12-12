@@ -273,9 +273,11 @@ describe('walkSecondLevel: the walk orders itself around the leader', () => {
   });
 
   it('cuts on the ceiling before buying a page that cannot reach the leader', async () => {
-    const multi = row(MULTI_S50, 'a', 50); // 75 → 62 after its page
-    // 37 (eng, one seeder): even the best subtitle class it could be promoted to (24 more, the
-    // distance from `eng` to `ptbr`) ends at 61, below the halved 62 — so the page is not bought.
+    const multi = row('[Group] Show - 01 [2160p][BD][AV1][Multi-Sub]', 'a', 50); // 91 → 78 after its page
+    // 37 (eng, one seeder): even the best subtitle class it could be promoted to (40 more, the
+    // distance from `eng` to `ptbr` at the widened gap) ends at 77, below the halved 78 — so the
+    // page is not bought. The leader carries the top resolution/source/codec signals so this
+    // ceiling arithmetic survives the ptbr weight the D3 gap widening raised.
     const eng = row(ENG_S1, 'b', 1);
 
     const { readPage, asked } = scripted({ a: page('a', NO_PTBR) });
@@ -287,7 +289,7 @@ describe('walkSecondLevel: the walk orders itself around the leader', () => {
       evidence: EVIDENCE,
     });
 
-    expect(maxPossibleGain(eng, EVIDENCE)).toBe(24);
+    expect(maxPossibleGain(eng, EVIDENCE)).toBe(40);
     expect(asked).toEqual(['a']);
     expect(walk.stoppedBy).toBe('ceiling');
     expect(walk.rows.find((entry) => entry.key === 'b')?.evidenced).toBe(false);
