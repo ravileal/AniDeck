@@ -20,6 +20,7 @@ import type {
 } from './queue.stream.frames.js';
 import { QueueChangeNotifier } from './queue.change.notifier.js';
 import { QueueService } from './queue.service.js';
+import { fetchWithTrace } from '../common/trace-fetch.js';
 
 export {
   QUEUE_STREAM_BACKOFF_MS,
@@ -244,7 +245,7 @@ export class QueueStreamService {
 
   /** Opens the hub's SSE stream; a non-2xx answer or a missing body is a failed attempt. */
   private async openStream(signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-    const response = await fetch(
+    const response = await fetchWithTrace(
       `${this.hubUrl}/stream?topic=${encodeURIComponent(QUEUE_STREAM_TOPIC)}`,
       { signal, headers: { accept: 'text/event-stream' } },
     );

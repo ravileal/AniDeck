@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { PlayerUnreachableError } from './player.port.js';
+import { fetchWithTrace } from '../common/trace-fetch.js';
 import { probeFailure } from './player.failures.js';
 import type {
   LiveTranslation,
@@ -191,7 +192,7 @@ export class PlayerClient implements PlayerPort {
       ...((init.headers as Record<string, string> | undefined) ?? {}),
     };
     if (this.token !== '') headers['x-player-token'] = this.token;
-    return fetch(`${this.url}${path}`, {
+    return fetchWithTrace(`${this.url}${path}`, {
       ...init,
       headers,
       signal: AbortSignal.timeout(timeoutMs),

@@ -3,6 +3,7 @@ import { APP_CONFIG } from './config/config.module.js';
 import type { AppConfig } from './config/config.js';
 import { DATABASE_CONTEXT } from './db/nest.providers.js';
 import type { DatabaseContext } from './db/index.js';
+import { fetchWithTrace } from './common/trace-fetch.js';
 
 /**
  * `GET /health` (docs/contracts.md): always 200, reports the dependencies instead of failing.
@@ -45,7 +46,7 @@ export const probeHub = async (
 ): Promise<HealthState> => {
   const url = `${hubUrl.replace(/\/+$/, '')}/health`;
   try {
-    const response = await fetch(url, {
+    const response = await fetchWithTrace(url, {
       signal: AbortSignal.timeout(timeoutMs),
       headers: { accept: 'application/json' },
     });

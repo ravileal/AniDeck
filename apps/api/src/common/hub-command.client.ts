@@ -4,6 +4,7 @@ import type { AppConfig } from '../config/config.js';
 import { HubCommandError } from './hub-command.port.js';
 import type { HubCommandInput, HubCommandPort, HubCommandResult } from './hub-command.port.js';
 import { toHubCommandResult } from './hub-command.envelope.js';
+import { fetchWithTrace } from './trace-fetch.js';
 
 /**
  * HTTP adapter for the hub's synchronous `POST /run` (T28.3, contract frozen by T28.1).
@@ -44,7 +45,7 @@ export class HubCommandClient implements HubCommandPort {
 
   /** The one request; the timeout signal is what turns a hung hub into a typed failure. */
   private post(input: HubCommandInput): Promise<Response> {
-    return fetch(`${this.baseUrl}/run`, {
+    return fetchWithTrace(`${this.baseUrl}/run`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

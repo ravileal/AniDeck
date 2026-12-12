@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import type { HubActivityPort } from './hub-activity.port.js';
+import { fetchWithTrace } from './trace-fetch.js';
 
 /**
  * HTTP adapter for the hub's `POST /activities/:slug/pause|resume` (T28.5).
@@ -29,7 +30,7 @@ export class HubActivityClient implements HubActivityPort {
     const action = active ? 'resume' : 'pause';
     const url = `${this.baseUrl}/activities/${encodeURIComponent(slug)}/${action}`;
     try {
-      const response = await fetch(url, {
+      const response = await fetchWithTrace(url, {
         method: 'POST',
         signal: AbortSignal.timeout(HUB_ACTIVITY_TIMEOUT_MS),
       });
