@@ -111,8 +111,8 @@ cascateia — nunca um fallback paralelo em CSS de tela.
 a partir do JSON e do inventário, e contém: um swatch por token canônico (6), um swatch com nome e
 valor por token da `extendedPalette` (68) e um frame por primitiva verificada (32). O print
 `docs/design-system/design-system.png` mede 3328×3424 px (lado maior ≥ 1600 px, medido por PIL).
-`check-figcraft.mjs` abre o `document.json` dentro do `.figcraft` e exige os 74 nomes e as 32
-primitivas; existência de um zip não vazio não é evidência suficiente. Nada disso entra no bundle:
+`check-figcraft.mjs` abre o `document.json` dentro do `.figcraft` e exige todos os nomes do JSON
+(hoje 6 + 72 = 78) e as 32 primitivas; existência de um zip não vazio não é evidência suficiente. Nada disso entra no bundle:
 os nomes dos artefatos não aparecem em `routes.tsx` nem em `vite.config.*`.
 
 ## Verificações manuais fora do gate
@@ -148,6 +148,14 @@ via `figcraft-cli run`/`--out`.
   desta conversão. A duplicação `theme.css` ↔ JSON da `extendedPalette` está coberta pelo guard do
   `check-tokens.mjs`; esses literais do kit seguem como dívida registrada em
   `docs/design-system/proposta.md`, sem edição nesta task.
+- **Rebuild do FigCraft bloqueado por drift de tokens (fora do rename):** o `document.json` e o
+  print versionados foram regerados nesta branch com figcraft para o título `AniDeck`, mas o
+  `build-figcraft.sh` completo não roda: `design-tokens.json` tem 72 tokens na `extendedPalette`
+  enquanto o script fixa 68 (`Error: expected 68 extended tokens, got 72`), o `check-tokens.mjs`
+  acusa `extended token inesperado --tv-brand-blue` e o `check-figcraft.mjs` acusa ausentes
+  `--tv-brand-from`, `--tv-brand-to`, `--tv-brand-cyan`, `--tv-brand-grad`. O drift é anterior a
+  este rename (o artefato em HEAD já não tinha os quatro tokens). Consolidação e rebuild completo:
+  `Ctrl-9` em `TODO.md`.
 - **`VISUAL=1`:** seis specs `tv-nav` pré-existentes falham por ratchet de interação, inclusive em
   HEAD limpo. A conversão encerra com a baseline intocada e `pnpm visual` verde; `VISUAL=1` fica
   como item aberto, com waiver em `docs/TODO.md`, no plano e no spec. Os testes `tv-nav` não foram
