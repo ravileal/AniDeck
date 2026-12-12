@@ -6829,22 +6829,22 @@
       "statements": 12
     },
     "apps/web/src/tv/components/TvRailSearch.tsx": {
-      "lines": 269,
-      "functionLines": 189,
-      "complexity": 25,
-      "cognitive": 24,
+      "lines": 277,
+      "functionLines": 197,
+      "complexity": 28,
+      "cognitive": 26,
       "depth": 2,
       "params": 1,
-      "statements": 44
+      "statements": 49
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 420,
-      "functionLines": 321,
+      "lines": 436,
+      "functionLines": 337,
       "complexity": 5,
       "cognitive": 3,
       "depth": 1,
       "params": 2,
-      "statements": 33
+      "statements": 36
     },
     "apps/web/src/tv/components/tv-rail/railItems.tsx": {
       "lines": 90,
@@ -8299,8 +8299,8 @@
       "statements": 8
     },
     "apps/web/src/tv/shelf-screen/SectionShell.tsx": {
-      "lines": 124,
-      "functionLines": 94,
+      "lines": 140,
+      "functionLines": 108,
       "complexity": 13,
       "cognitive": 7,
       "depth": 1,
@@ -8615,8 +8615,8 @@
       "statements": 9
     },
     "apps/web/src/tv/shelf-screen/useShelfCards.ts": {
-      "lines": 84,
-      "functionLines": 31,
+      "lines": 105,
+      "functionLines": 52,
       "complexity": 10,
       "cognitive": 8,
       "depth": 1,
@@ -8669,13 +8669,13 @@
       "statements": 5
     },
     "apps/web/src/tv/shelf-screen/useShelfMoves.ts": {
-      "lines": 159,
-      "functionLines": 122,
-      "complexity": 11,
-      "cognitive": 10,
-      "depth": 2,
+      "lines": 166,
+      "functionLines": 128,
+      "complexity": 13,
+      "cognitive": 15,
+      "depth": 3,
       "params": 3,
-      "statements": 17
+      "statements": 20
     },
     "apps/web/src/tv/shelf-screen/useShelfPlay.ts": {
       "lines": 183,
@@ -8839,7 +8839,7 @@
       "statements": 2
     },
     "apps/web/src/tv/tvStage.ts": {
-      "lines": 72,
+      "lines": 78,
       "functionLines": 3,
       "complexity": 1,
       "cognitive": 0,
@@ -8848,13 +8848,13 @@
       "statements": 1
     },
     "apps/web/src/tv/tvStageProvider.tsx": {
-      "lines": 66,
-      "functionLines": 48,
+      "lines": 86,
+      "functionLines": 68,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 11
+      "statements": 13
     },
     "apps/web/src/tv/useSearchAnswers.ts": {
       "lines": 73,

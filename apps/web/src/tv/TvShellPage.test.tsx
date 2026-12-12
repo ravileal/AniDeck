@@ -763,7 +763,7 @@ describe('the top bar replaces the rail', () => {
     );
   });
 
-  it('scrolls only the shelf scroller to «Biblioteca» — never the document', async () => {
+  it('«Biblioteca» on /tv moves nothing — the shelf keeps its legitimate position (S54)', async () => {
     stubApi();
     renderShell();
     await waitFor(() => expect(cards()).toHaveLength(7));
@@ -787,10 +787,11 @@ describe('the top bar replaces the rail', () => {
 
       // Native scrollIntoView scrolls every scrollable ancestor — on a phone browser, where
       // the document is taller than the visible viewport, that includes the document itself:
-      // the shell slides up and the menu goes off-screen with the page stuck at the top. The
-      // pick must move only the shelf's own scroller.
+      // the shell slides up and the menu goes off-screen with the page stuck at the top. And
+      // pinning the library section to the top threw the page up past the banner (S54 item 5):
+      // on `/tv` the pick is the screen itself, so the scroller does not move at all.
       expect(intoView).not.toHaveBeenCalled();
-      expect(scrollTopSets).toBeGreaterThan(0);
+      expect(scrollTopSets).toBe(0);
     } finally {
       delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
     }
@@ -1343,7 +1344,8 @@ describe('the open field: the cour first, the arrow back, one loading', () => {
 
     fireEvent.click(back);
     await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' }));
+    // S54 item 2: voltar lands on the search item, not the route's destination.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Buscar' }));
 
     // Reopened: ← at the start of the input reaches the arrow, and Enter on it goes back too.
     fireEvent.keyDown(window, { key: 's' });
@@ -1355,7 +1357,7 @@ describe('the open field: the cour first, the arrow back, one loading', () => {
 
     fireEvent.keyDown(arrow, { key: 'Enter' });
     await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Buscar' }));
   });
 
   it('paints the one loading block while the library has not answered — never a loose line', () => {
@@ -1371,6 +1373,193 @@ describe('the open field: the cour first, the arrow back, one loading', () => {
     expect(loading?.getAttribute('role')).toBe('status');
     expect(loading?.textContent).toContain('Carregando');
     expect(home.querySelector('.tv-home-status')).toBeNull();
+  });
+});
+
+/**
+ * S54 (run anideck-topmenu-busca, Frente B): leaving the search, by the operator's rules.
+ *
+ * Item 2: in the search, ONLY the back arrow («Voltar ao menu») or Backspace on an empty field
+ * returns to the menu — and the ring lands on the search item («Buscar»), never on Biblioteca.
+ * Item 3: the search is its own screen: picking «Biblioteca» while it owns the wall goes back to
+ * the library (today the pick is a no-op: the section anchor is absent from the search wall and
+ * the shell, already on `/tv`, does not navigate — the search is read as the library itself).
+ */
+describe('S54: só voltar/backspace volta ao menu, e Biblioteca sai da busca', () => {
+  const anime = {
+    anilistId: 101573,
+    malId: null,
+    titleRomaji: 'Bleach',
+    titleEnglish: null,
+    titleNative: null,
+    synonyms: [],
+    format: 'TV',
+    year: 2004,
+    episodesTotal: 366,
+    status: 'FINISHED',
+    coverImage: 'https://img.invalid/bleach.jpg',
+    bannerImage: null,
+    airDates: {},
+    relations: [],
+    genres: [],
+    description: null,
+    studios: [],
+    averageScore: null,
+  };
+  const threeAnimes = [
+    { ...anime, anilistId: 101 },
+    { ...anime, anilistId: 202, titleRomaji: 'Bleach TYBW' },
+    { ...anime, anilistId: 303, titleRomaji: 'Bleach Movie' },
+  ];
+
+  const barItem = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+  it('item 2: a seta voltar devolve o foco ao item de busca, não a Biblioteca', async () => {
+    stubApi(7, threeAnimes);
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+
+    // ANTES: o campo abriu pela tecla `s` (sem item de origem) e a parede é a de resultados.
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy(),
+    );
+    expect(document.activeElement).toBe(field());
+    expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull();
+
+    // DURANTE: só a seta voltar fecha o campo e devolve o menu.
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao menu' }));
+
+    // DEPOIS: menu de volta, anel no item de busca; a consulta continua (voltar ≠ limpar).
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    expect(document.activeElement).toBe(barItem('Buscar'));
+    expect(document.activeElement).not.toBe(barItem('Biblioteca'));
+    expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy();
+  });
+
+  it('item 2: Backspace com termo não sai; com campo vazio volta ao menu com foco na busca', async () => {
+    stubApi(7, threeAnimes);
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+
+    // ANTES (negativo): Backspace com termo não sai — o campo é o lugar de digitar.
+    fireEvent.keyDown(field(), { key: 'Backspace' });
+    expect(screen.getByRole('searchbox')).toBeTruthy();
+    expect(document.activeElement).toBe(field());
+
+    // DURANTE: campo limpo (Escape limpa, não fecha) e Backspace sobre o vazio.
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(field().value).toBe('');
+    expect(document.activeElement).toBe(field());
+    fireEvent.keyDown(field(), { key: 'Backspace' });
+
+    // DEPOIS: o menu volta com o anel no item de busca.
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    expect(document.activeElement).toBe(barItem('Buscar'));
+    expect(document.activeElement).not.toBe(barItem('Biblioteca'));
+  });
+
+  it('item 2: ↑ no topo da parede de resultados NÃO volta ao menu — volta ao campo', async () => {
+    stubApi(7, threeAnimes);
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards()[0]);
+
+    // DURANTE: ↑ na primeira linha da busca.
+    fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'ArrowUp' });
+
+    // DEPOIS: o caret volta ao campo; nenhum item do menu aparece nem recebe o anel.
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+    expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Biblioteca' })).toBeNull();
+    expect(document.querySelector('[data-tv-card][data-focused="true"]')).toBeNull();
+  });
+
+  it('item 2: com o campo fechado e a busca no lugar, ↑ NÃO volta ao menu (só voltar/backspace)', async () => {
+    stubApi(7, threeAnimes);
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+
+    // O campo fecha pela seta: termo continua, a parede é a da busca, o anel está no menu.
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao menu' }));
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+
+    // ↓ do menu devolve o anel à primeira resposta.
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(cards()[0]));
+
+    // DURANTE: ↑ na primeira linha da busca, com o campo já fechado.
+    fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'ArrowUp' });
+
+    // DEPOIS: ninguém foi ao menu — o anel segue na resposta, nenhum item da barra o segura.
+    expect(document.activeElement).toBe(cards()[0]);
+    expect(document.activeElement).not.toBe(barItem('Biblioteca'));
+    expect(cardId()).toBe('search:101');
+  });
+
+  it('item 3: clicar em Biblioteca com a busca no lugar volta para a biblioteca', async () => {
+    stubApi(7, threeAnimes);
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy(),
+    );
+    // O estado morto de hoje: a seta fechou o campo, o termo continua e o menu já voltou.
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao menu' }));
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    expect(document.getElementById('tv-section-library')).toBeNull();
+
+    // DURANTE: Biblioteca na barra.
+    fireEvent.click(barItem('Biblioteca'));
+
+    // DEPOIS: a biblioteca é a tela — resultados fora, seção library presente, sem campo.
+    await waitFor(() => expect(document.getElementById('tv-section-library')).not.toBeNull());
+    expect(screen.queryByRole('heading', { name: 'Resultados para “ble”' })).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(
+      cards().filter((card) => card.getAttribute('data-card-id')?.startsWith('library:')),
+    ).toHaveLength(7);
+  });
+
+  it('item 3: a ação Biblioteca do estado vazio sem resultados também sai da busca', async () => {
+    stubApi(7, []); // a busca não responde nada
+    renderShell();
+    await waitFor(() => expect(cards()).toHaveLength(7));
+
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'zzz' } });
+    await waitFor(() => expect(screen.getByText('Nenhum resultado para «zzz».')).toBeTruthy());
+    const actions = (): HTMLElement[] =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-tv-empty-action]'));
+    expect(actions()).toHaveLength(2);
+
+    // DURANTE: ↓ ao par de ações, → até Biblioteca, Enter.
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    fireEvent.keyDown(actions()[0] as HTMLElement, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(actions()[1]);
+    fireEvent.keyDown(actions()[1] as HTMLElement, { key: 'Enter' });
+
+    // DEPOIS: a biblioteca voltou; o «nenhum resultado» e a parede da busca saíram.
+    await waitFor(() => expect(document.getElementById('tv-section-library')).not.toBeNull());
+    expect(screen.queryByText('Nenhum resultado para «zzz».')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Resultados para “zzz”' })).toBeNull();
   });
 });
 

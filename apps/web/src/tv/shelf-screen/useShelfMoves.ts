@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { focusTvSearchField } from '../focus/dom';
 import type { TvStage } from '../tvStage';
 import { enterIndex, inlineIndex, lineIndex, stopOf } from './stops';
 import type { FlatStop } from './stops';
@@ -106,6 +107,12 @@ export function useShelfMoves(options: ShelfMovesOptions): ShelfMoves {
       }
 
       if (direction < 0 && here.section === 0 && stage.hasRail) {
+        /* S54 item 2: ↑ on the search wall is not a way to the menu — it gives the caret back
+         * to the field (a no-op with the field closed), never a hand-over to the bar. */
+        if (section.id === 'search') {
+          if (focusTvSearchField()) stage.claimRing('field');
+          return;
+        }
         handOver(here.section, here.index);
         return;
       }

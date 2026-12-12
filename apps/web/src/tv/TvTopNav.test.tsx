@@ -204,7 +204,7 @@ describe('the field’s arrow gives the ring back to the menu (defect 6)', () =>
     await waitFor(() => expect(document.querySelector('[data-tv-topnav-field]')).not.toBeNull());
   };
 
-  it('lands on the destination of the route when the field was opened with `s`', async () => {
+  it('lands on «Buscar» when the field was opened with `s` (S54, item 2)', async () => {
     renderBar('/tv');
     await openFieldWithKey();
 
@@ -212,13 +212,14 @@ describe('the field’s arrow gives the ring back to the menu (defect 6)', () =>
     expect(document.activeElement?.getAttribute('role')).toBe('searchbox');
     expect(paintedCurrent()).toBe(0);
 
-    // DEPOIS: the arrow closes the box and the ring goes to «Biblioteca», the screen's item —
-    // never parked on the first item by accident, and never left blurred on the wall.
+    // DEPOIS: the arrow closes the box and the ring goes to «Buscar» — back from the search
+    // lands where the viewer was searching (operator, run anideck-topmenu-busca), whichever
+    // key opened the field. Supersedes the v7 landing on the route's destination.
     fireEvent.click(document.querySelector('.tv-rail-search-back') as HTMLElement);
-    await waitFor(() => expect(document.activeElement).toBe(item('library')));
+    await waitFor(() => expect(document.activeElement).toBe(item('search')));
     expect(document.querySelector('[data-tv-topnav-field]')).toBeNull();
-    // NEGATIVO: «Buscar» is not the landing when the viewer did not press it.
-    expect(document.activeElement).not.toBe(item('search'));
+    // NEGATIVO: «Biblioteca» is not the landing any more.
+    expect(document.activeElement).not.toBe(item('library'));
   });
 
   it('lands on «Buscar» when that is the item the viewer pressed', async () => {

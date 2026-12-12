@@ -5,7 +5,6 @@ import { TvShelfPage } from './TvShelfPage';
 import { TvTopNav } from './components/TvTopNav';
 import { TvSplash } from './TvSplash';
 import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './components/TvRail';
-import { scrollSectionTarget } from './sectionScroll';
 import { TvSearchProvider } from './tvSearch';
 import { TvStageProvider } from './tvStageProvider';
 
@@ -84,9 +83,9 @@ export function useTvReady(): () => void {
  * The `/tv` route: rail on the left, the screen on the right, splash over both. The shelf reports
  * its first answer through `onReady`, which is the only signal the splash needs.
  *
- * `pickSection` is "go to this part of the library": from `/tv/season` the anchor does not exist, so
- * the bar's Biblioteca item first comes back to `/tv` (keeping the query string) and the shelf opens
- * at the top.
+ * `pickSection` is "go home to the library": from `/tv/season` the bar's Biblioteca item first
+ * comes back to `/tv` (keeping the query string); already on `/tv` it does not scroll — the
+ * shelf's remembered position is the legitimate one (S54, items 3/5).
  */
 export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const [ready, setReady] = useState(false);
@@ -94,13 +93,9 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const pickSection = useCallback(
-    (id: string): void => {
-      const target = document.getElementById(`tv-section-${id}`);
-      if (target === null) {
-        if (pathname !== '/tv') navigate({ pathname: '/tv', search });
-        return;
-      }
-      scrollSectionTarget(target);
+    (_id: string): void => {
+      /* On `/tv` the pick is the screen itself: no navigation, no scroll (S54 items 3/5). */
+      if (pathname !== '/tv') navigate({ pathname: '/tv', search });
     },
     [navigate, pathname, search],
   );

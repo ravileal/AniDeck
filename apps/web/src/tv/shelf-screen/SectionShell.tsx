@@ -1,5 +1,7 @@
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useTvStage } from '../tvStage';
+import { useTvSearch } from '../tvSearch';
 import { TvLoading } from '../TvLoading';
 import { ShelfRowFrame } from './ShelfRowFrame';
 import './searchEmpty.css';
@@ -40,6 +42,20 @@ export function SectionShell(props: SectionShellProps): ReactElement {
   } = props;
   const navigate = useNavigate();
   const { search } = useLocation();
+  const tvSearch = useTvSearch();
+  const stage = useTvStage();
+
+  /* «Biblioteca» here leaves the search (S54 item 3), not a route: clear, un-browse, and ask
+   * the bar to close its field; every other action is a route, as before. */
+  const activateAction = (action: HTMLElement): void => {
+    if (action.getAttribute('data-action-id') === 'empty:library') {
+      tvSearch.clear();
+      tvSearch.setBrowsing(false);
+      stage.closeField();
+      return;
+    }
+    navigate({ pathname: action.getAttribute('data-to') ?? '/tv', search });
+  };
 
   const onEmptyKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement | null;
@@ -71,7 +87,7 @@ export function SectionShell(props: SectionShellProps): ReactElement {
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      navigate({ pathname: action.getAttribute('data-to') ?? '/tv', search });
+      activateAction(action);
     }
   };
 
@@ -101,7 +117,7 @@ export function SectionShell(props: SectionShellProps): ReactElement {
                 data-tv-empty-action
                 data-action-id={action.id}
                 data-to={action.to}
-                onClick={() => navigate({ pathname: action.to, search })}
+                onClick={(event) => activateAction(event.currentTarget)}
               >
                 <span className="tv-empty-action-label">{action.label}</span>
                 <span className="tv-empty-action-description">{action.description}</span>

@@ -53,6 +53,27 @@ export interface ShelfScrollOptions {
 /** Focus the ring's card and scroll the page the exact delta that fits it inside the band. */
 export function useShelfScroll(options: ShelfScrollOptions): void {
   const { focusedId, sectionsKey, cardElements, scroller } = options;
+  const wasSearching = useRef(false);
+  const preSearchScrollTop = useRef<number | null>(null);
+
+  /* S54 item 5: leaving the search restores the scroll position it took over — remember it when
+   * the search wall appears (`search:` heads the key), put it back when the shelves return. */
+  useEffect(() => {
+    const searching = sectionsKey.startsWith('search:');
+    const page = scroller.current;
+    if (searching && !wasSearching.current && page !== null) {
+      preSearchScrollTop.current = page.scrollTop;
+    }
+    if (
+      !searching &&
+      wasSearching.current &&
+      page !== null &&
+      preSearchScrollTop.current !== null
+    ) {
+      page.scrollTop = preSearchScrollTop.current;
+    }
+    wasSearching.current = searching;
+  }, [sectionsKey, scroller]);
 
   useEffect(() => {
     if (focusedId === null) return;

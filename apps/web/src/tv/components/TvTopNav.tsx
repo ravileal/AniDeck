@@ -102,7 +102,8 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const { pathname, search } = useLocation();
   const stage = useTvStage();
   const claimRing = stage.claimRing;
-  const { setBrowsing } = useTvSearch();
+  const tvSearch = useTvSearch();
+  const { setBrowsing } = tvSearch;
   const [fieldOpen, setFieldOpen] = useState(false);
   /**
    * The bar item that carries the ring, mirrored from the DOM focus (run anime-tracker-ui-v6,
@@ -122,6 +123,8 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const openedFrom = useRef<string | null>(null);
   /** The last `railToken` this bar answered, so one hand-over is one landing. */
   const answeredRail = useRef(0);
+  /** The last close-field token answered (S54): the wall asked, the bar closes once. */
+  const answeredCloseField = useRef(0);
 
   /*
    * The wall paints the cour while the field is open and empty (operator's correction 8, run
@@ -268,18 +271,15 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   }, [claimRing, currentIndex, focusItem, navigate, pathname, search]);
 
   /**
-   * The arrow of the expanded field: the menu comes back and takes the ring, on the item the viewer
-   * pressed — «Buscar» when the field was opened from it, else the destination of the route
-   * (operator's v7 defect 6). Leaving the search never strands the viewer on the wall with nothing
-   * selected, and never parks the ring on the first item regardless of where they were.
+   * The field's arrow: the menu returns with the ring on «Buscar» (S54 item 2, superseding the
+   * v7 landing on the route's item) — back from the search lands where the viewer was searching.
    */
   const backToMenu = useCallback((): void => {
-    const target = openedFrom.current;
     openedFrom.current = null;
-    returnToItem.current = target ?? current;
+    returnToItem.current = 'search';
     setFieldOpen(false);
     claimRing('bar');
-  }, [claimRing, current]);
+  }, [claimRing]);
 
   /*
    * The way in: a grid handed the ring to the rail (`stage.enterRail`), and the bar — which is the
@@ -320,6 +320,15 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
       ?.focus({ preventScroll: true });
   }, [fieldOpen]);
 
+  /* The wall asked to close the field (S54 item 3): same landing as Escape — back to the wall. */
+  useEffect(() => {
+    if (stage.closeFieldToken === answeredCloseField.current) return;
+    answeredCloseField.current = stage.closeFieldToken;
+    if (stage.closeFieldToken === 0 || !fieldOpen) return;
+    returnToWall.current = true;
+    setFieldOpen(false);
+  }, [fieldOpen, stage.closeFieldToken]);
+
   const activate = useCallback(
     (id: string): void => {
       if (id === 'search') {
@@ -336,9 +345,16 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
         navigate({ pathname: '/tv/season', search });
         return;
       }
+      /* S54 item 3: «Biblioteca» while the search owns the wall leaves the search — clear +
+       * close, and the shelf's own restore puts the library back as it was. */
+      if (tvSearch.active || tvSearch.browse) {
+        tvSearch.clear();
+        setFieldOpen(false);
+        return;
+      }
       onPick('library');
     },
-    [claimRing, navigate, onPick, openSearch, search],
+    [claimRing, navigate, onPick, openSearch, search, tvSearch],
   );
 
   const onNavKeyDown = useTopNavRemote({

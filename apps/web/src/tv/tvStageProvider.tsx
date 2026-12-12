@@ -21,6 +21,7 @@ export function TvStageProvider({ children }: { children: ReactNode }): ReactEle
   const [gridToken, setGridToken] = useState(0);
   const [gridIntent, setGridIntent] = useState<TvGridIntent>('rail');
   const [ringOwner, setRingOwner] = useState<TvRingOwner>('grid');
+  const [closeFieldToken, setCloseFieldToken] = useState(0);
   const entryLine = useRef(0);
 
   const claimRing = useCallback((owner: TvRingOwner): void => {
@@ -45,6 +46,12 @@ export function TvStageProvider({ children }: { children: ReactNode }): ReactEle
     setGridToken((current) => current + 1);
   }, []);
 
+  /* The wall asks the bar to close the field (S54): the grid takes the ring back and bumps. */
+  const closeField = useCallback((): void => {
+    setRingOwner('grid');
+    setCloseFieldToken((current) => current + 1);
+  }, []);
+
   /* `entryLine` is read when a counter moves, which is the render that carries it. */
   const value = useMemo<TvStage>(
     () => ({
@@ -54,12 +61,25 @@ export function TvStageProvider({ children }: { children: ReactNode }): ReactEle
       enterRail,
       leaveRail,
       takeRing,
+      closeField,
+      closeFieldToken,
       railToken,
       gridToken,
       gridIntent,
       entryLine: entryLine.current,
     }),
-    [claimRing, enterRail, gridIntent, gridToken, leaveRail, railToken, ringOwner, takeRing],
+    [
+      claimRing,
+      closeField,
+      closeFieldToken,
+      enterRail,
+      gridIntent,
+      gridToken,
+      leaveRail,
+      railToken,
+      ringOwner,
+      takeRing,
+    ],
   );
 
   return <TvStageContext.Provider value={value}>{children}</TvStageContext.Provider>;
