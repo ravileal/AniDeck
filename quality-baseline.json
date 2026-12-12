@@ -784,13 +784,13 @@
       "statements": 7
     },
     "apps/api/src/db/repositories/release.repository.ts": {
-      "lines": 187,
+      "lines": 190,
       "functionLines": 28,
       "complexity": 8,
       "cognitive": 7,
       "depth": 2,
       "params": 2,
-      "statements": 8
+      "statements": 9
     },
     "apps/api/src/db/repositories/series.repository.spec.ts": {
       "complexity": 7,
@@ -3596,11 +3596,11 @@
       "complexity": 2,
       "cognitive": 1,
       "depth": 1,
-      "params": 2,
+      "params": 4,
       "statements": 13
     },
     "apps/api/src/series/series.selection.ts": {
-      "lines": 197,
+      "lines": 221,
       "functionLines": 17,
       "complexity": 8,
       "cognitive": 6,
