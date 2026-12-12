@@ -88,7 +88,7 @@ services:
       - --executor-image
       - ${HUB_EXECUTOR_IMAGE:-hub-executor:local}
       - --executor-network
-      - ${HUB_EXECUTOR_NETWORK:-anideck-sandbox-net}
+      - ${SANDBOX_NETWORK:-anideck-sandbox-net}
       - --executor-env
       - TRANSMISSION_URL
       - --executor-env

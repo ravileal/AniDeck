@@ -37,7 +37,8 @@ Fora do escopo desta branch. O que ficou aberto, com o dono e a prova de conclus
 - [ ] Ctrl-5: renomear o diretório `~/projects/anime-tracker` e a worktree quando o deploy já apontar para o nome novo — prova: `git status` limpo e scripts sem path absoluto.
 - [ ] Ctrl-6 (P3): decidir sobre o id webOS `com.ravileal.animetracker` (identidade externa instalada na TV) — prova: pacote reinstalado e `ares-launch` funcionando.
 - [x] Ctrl-7 (P3): rebuild dos artefatos do design system com o nome AniDeck — feito no fix round 1 (`F1.3`).
-- [ ] Ctrl-9: consolidar o drift de tokens do design system (JSON 72 x pin 68 do `build-figcraft.sh`, `check-tokens` acusando `--tv-brand-blue`, `check-figcraft` sem os 4 tokens de marca) e rodar o rebuild completo do FigCraft — prova: `build-figcraft.sh`, `check-tokens.mjs` e `check-figcraft.mjs` verdes.
+- [ ] Ctrl-9: consolidar o drift de tokens do design system (JSON 72 x pin 68 do `build-figcraft.sh`, `check-tokens` acusando `--tv-brand-blue`, `check-figcraft` sem os 4 tokens de marca) e rodar o rebuild completo do FigCraft — prova: `build-figcraft.sh`, `check-tokens.mjs` e `check-figcraft.mjs` verdes, incluindo o `thumbnail.png` embutido no `.figcraft` sem a marca antiga.
+- [ ] Ctrl-10: corrida de layout nos specs visuais `library-layers`/`season-card-text` sob carga (flake pré-existente ao rename: falha diferente por rodada, passa isolado) — prova: `pnpm visual` verde em 2 rodadas seguidas.
 - [ ] Ctrl-8 (P3): recapturar fixtures com `User-Agent: anideck/0.1` na próxima coleta; as notas antigas ficam como histórico — prova: README da fixture atualizado na coleta.
 
 - [done] S1: action contract types (events/result/context/ports/intent shape) + unit tests
