@@ -4,6 +4,7 @@ import { currentSeasonWindow, fetchSeries } from '../../api/series';
 import { useApi } from '../../state/useApi';
 import type { AnimeMetadataDTO } from '../../api/types';
 import { useTvReady } from '../TvShellPage';
+import { useTvPageHistory } from '../tvPageHistory';
 import type { SeasonViewProps } from './SeasonView';
 import { TV_SEASON_STOP_ROWS } from './seasonStopMap';
 import { useSeasonRingLoad, useSeasonSentinel } from './useSeasonLazyList';
@@ -122,9 +123,11 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
     [navigate, search],
   );
 
+  /* S57: Voltar unwinds the visit stack (the shelf when reached from it); deep link falls back to it. */
+  const history = useTvPageHistory();
   const leaveForShelf = useCallback((): void => {
-    navigate({ pathname: '/tv', search });
-  }, [navigate, search]);
+    navigate(history.popReturn(`/tv${search}`));
+  }, [history, navigate, search]);
 
   /* --- the ring -------------------------------------------------------------- */
 

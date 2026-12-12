@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AnimePreviewDTO } from '../api/types';
 import { previewMeta, previewTitle, TvPreviewPage } from './TvPreviewPage';
+import { TvPageHistoryProvider } from './tvPageHistory';
 
 /**
  * T46 §3 — the TV preview.
@@ -168,6 +169,55 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
     press('Escape');
     expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  /*
+   * S57 (run anideck-busca-voltar, Frente D): a preview opened from «Lançamentos» returns
+   * there on Voltar — the page actually visited — not to the fixed shelf.
+   */
+  it('S57: o back devolve o preview à temporada quando foi acessado dela', async () => {
+    stubFetch(preview, 7);
+    function IrParaPreview(): ReactElement {
+      const navigate = useNavigate();
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            navigate({ pathname: `/tv/anilist/${preview.anilistId}`, search: '?tv=1' })
+          }
+        >
+          ir ao preview
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route path="/tv" element={<div>estante</div>} />
+            <Route
+              path="/tv/season"
+              element={
+                <div>
+                  temporada <IrParaPreview />
+                </div>
+              }
+            />
+            <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
+            <Route path="/tv/series/:id" element={<LocationProbe />} />
+          </Routes>
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    // ANTES: na temporada; DURANTE: abre o preview e aperta o voltar real do controle (461).
+    fireEvent.click(screen.getByRole('button', { name: 'ir ao preview' }));
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+    fireEvent.keyDown(window, { key: 'Unidentified', keyCode: 461 });
+
+    // DEPOIS: a temporada acessada, não a estante fixa.
+    expect(await screen.findByText(/temporada/)).toBeTruthy();
+    expect(screen.queryByText('estante')).toBeNull();
   });
 
   it('gives the search back when Voltar reopens the shelf it came from', async () => {

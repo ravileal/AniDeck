@@ -11,6 +11,7 @@ import {
   requestTvSearch,
 } from '../tvSearchReturn';
 import { useTvSearch } from '../tvSearch';
+import { useTvPageHistory } from '../tvPageHistory';
 import { LaunchIcon, LibraryIcon, SearchIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
 import { useTopNavRemote } from './useTopNavRemote';
@@ -103,6 +104,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const stage = useTvStage();
   const claimRing = stage.claimRing;
   const tvSearch = useTvSearch();
+  const { popReturn } = useTvPageHistory();
   const { setBrowsing } = tvSearch;
   const [fieldOpen, setFieldOpen] = useState(false);
   /**
@@ -260,7 +262,8 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     claimRing('grid');
     const origin = claimSearchOrigin();
     if (origin !== null && origin !== `${pathname}${search}`) {
-      navigate(origin);
+      /* S57: returning to the origin pops the search trip off the visit stack, same landing. */
+      navigate(popReturn(origin));
       return;
     }
     /*
@@ -268,7 +271,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
      * owns the ring), so the landing is the effect below, not a selector read now.
      */
     returnToWall.current = true;
-  }, [claimRing, currentIndex, focusItem, navigate, pathname, search]);
+  }, [claimRing, currentIndex, focusItem, navigate, pathname, popReturn, search]);
 
   /**
    * The field's arrow: the menu returns with the ring on «Buscar» (S54 item 2, superseding the

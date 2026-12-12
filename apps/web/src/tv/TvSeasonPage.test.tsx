@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
@@ -19,6 +19,7 @@ import {
   windowKey,
 } from './TvSeasonPage';
 import { TvShellPage } from './TvShellPage';
+import { TvPageHistoryProvider } from './tvPageHistory';
 import { NO_STAGE, TvStageContext } from './tvStage';
 import { moveOnStopMap } from './useTvFocus';
 
@@ -912,6 +913,52 @@ describe('<TvSeasonPage /> — the remote', () => {
     await waitFor(() => expect(tiles()).toHaveLength(2));
     press('Unidentified', 461);
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+  });
+
+  /*
+   * S57 (run anideck-busca-voltar, Frente D): «Lançamentos» reached from the shelf returns
+   * to the shelf on Voltar — the visited page below it in the stack (guard: the fixed
+   * destination already landed there; the stack must keep landing there).
+   */
+  it('S57: voltar devolve a temporada à estante de onde foi acessada', async () => {
+    stubApi({ pages: { 'FALL:2026': () => ({ entries: cour(2), hasNext: false }) } });
+    function IrParaTemporada(): ReactElement {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate({ pathname: '/tv/season', search: '?tv=1' })}>
+          ir à temporada
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/tv?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route
+              path="/tv"
+              element={
+                <div>
+                  estante <IrParaTemporada />
+                </div>
+              }
+            />
+            <Route path="/tv/season" element={<TvSeasonPage gridColumns={2} />} />
+          </Routes>
+          <LocationProbe />
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    // ANTES: na estante; DURANTE: abre a temporada e aperta o voltar do controle.
+    fireEvent.click(screen.getByRole('button', { name: 'ir à temporada' }));
+    await waitFor(() => expect(tiles()).toHaveLength(2));
+    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1');
+    press('Unidentified', 461);
+
+    // DEPOIS: a estante acessada, sem temporada montada.
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1'));
+    expect(screen.getByText(/estante/)).toBeTruthy();
+    expect(tiles()).toHaveLength(0);
   });
 });
 

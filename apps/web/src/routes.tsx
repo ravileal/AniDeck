@@ -9,6 +9,7 @@ import { ScoringPage } from './pages/ScoringPage';
 import { SeasonPage } from './pages/SeasonPage';
 import { SeriesPage } from './pages/SeriesPage';
 import { TvDetailShell } from './tv/TvDetailShell';
+import { TvPageHistoryProvider } from './tv/tvPageHistory';
 import { TvPlayPage } from './tv/TvPlayPage';
 import { TvPreviewPage } from './tv/TvPreviewPage';
 import { TvSeasonPage } from './tv/TvSeasonPage';
@@ -57,30 +58,33 @@ const TV_SERIES = (
 
 export function AppRoutes(): ReactElement {
   return (
-    <Routes>
-      <Route path="/" element={<LibraryPage />} />
-      <Route path="/series/:id" element={<SeriesPage />} />
-      <Route path="/series/:id/scoring" element={<ScoringPage />} />
-      <Route path="/season" element={<SeasonPage />} />
-      <Route path="/scoring" element={<ScoringGlobalPage />} />
-      <Route path="/anilist/:anilistId" element={<AnimePreviewPage />} />
-      <Route path="/queue" element={<QueuePage />} />
-      <Route path="/tv" element={<TvShellPage />} />
-      {/* «Lançamentos» (T51 §3): the cour itself, inside the shell that owns the rail. */}
-      <Route
-        path="/tv/season"
-        element={
-          <TvShellPage>
-            <TvSeasonPage />
-          </TvShellPage>
-        }
-      />
-      {/* The TV's preview (T46 §3) and series screen (T37/F3): the rail over a full-bleed page. */}
-      <Route path="/tv/anilist/:anilistId" element={TV_PREVIEW} />
-      <Route path="/tv/series/:id" element={TV_SERIES} />
-      {/* The player (T38): a route, not an overlay, so the series screen unmounts under it. */}
-      <Route path="/tv/play" element={<TvPlayPage />} />
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+    /* S57: the TV session's visit stack lives above the routes — one record, every screen. */
+    <TvPageHistoryProvider>
+      <Routes>
+        <Route path="/" element={<LibraryPage />} />
+        <Route path="/series/:id" element={<SeriesPage />} />
+        <Route path="/series/:id/scoring" element={<ScoringPage />} />
+        <Route path="/season" element={<SeasonPage />} />
+        <Route path="/scoring" element={<ScoringGlobalPage />} />
+        <Route path="/anilist/:anilistId" element={<AnimePreviewPage />} />
+        <Route path="/queue" element={<QueuePage />} />
+        <Route path="/tv" element={<TvShellPage />} />
+        {/* «Lançamentos» (T51 §3): the cour itself, inside the shell that owns the rail. */}
+        <Route
+          path="/tv/season"
+          element={
+            <TvShellPage>
+              <TvSeasonPage />
+            </TvShellPage>
+          }
+        />
+        {/* The TV's preview (T46 §3) and series screen (T37/F3): the rail over a full-bleed page. */}
+        <Route path="/tv/anilist/:anilistId" element={TV_PREVIEW} />
+        <Route path="/tv/series/:id" element={TV_SERIES} />
+        {/* The player (T38): a route, not an overlay, so the series screen unmounts under it. */}
+        <Route path="/tv/play" element={<TvPlayPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </TvPageHistoryProvider>
   );
 }

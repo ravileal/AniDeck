@@ -3,6 +3,7 @@ import type { MutableRefObject } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { focusTvSearchField } from '../focus/dom';
 import { searchReturnOf } from '../tvSearchReturn';
+import { useTvPageHistory } from '../tvPageHistory';
 import { TV_SHELF_FOCUS, tvFocusMemory } from '../tvFocusMemory';
 import type { TvSearch } from '../tvSearch';
 import type { TvHomeCard, TvHomeSection } from './types';
@@ -38,7 +39,10 @@ export interface ShelfVerbsOptions {
 export interface ShelfVerbs {
   /** OK on a card at `(section, index)` of what is painted. */
   activateAt: (section: number, index: number) => void;
-  /** Escape / 461: clears a standing query; with nothing to clear it does nothing. */
+  /**
+   * Escape / 461: clears a standing query first (the search is undone before any page); with
+   * nothing to clear, unwinds to the page visited before the shelf, or stays on a deep link.
+   */
   back: () => void;
   /** The watch-and-wait overlay while an episode is queued/preparing, or why it failed. */
   pendingPlay: { message: string; error: boolean } | null;
@@ -46,6 +50,7 @@ export interface ShelfVerbs {
 
 export function useShelfVerbs(options: ShelfVerbsOptions): ShelfVerbs {
   const { view, tvSearch, search, navigate, steered } = options;
+  const history = useTvPageHistory();
   const opening = useRef(false);
   const { pendingPlay, playEpisode } = useShelfPlay(navigate);
 
@@ -98,7 +103,12 @@ export function useShelfVerbs(options: ShelfVerbsOptions): ShelfVerbs {
   );
 
   const back = useCallback((): void => {
-    if (!tvSearch.active) return;
+    if (!tvSearch.active) {
+      /* S57: nothing of the search to undo — unwind to the page visited before the shelf. */
+      const target = history.popPrevious();
+      if (target !== null) navigate(target);
+      return;
+    }
     tvSearch.clear();
     /*
      * The term is cleared and the caret goes back to the field that owns it (run
@@ -107,7 +117,7 @@ export function useShelfVerbs(options: ShelfVerbsOptions): ShelfVerbs {
      * search instead of emptying it.
      */
     focusTvSearchField();
-  }, [tvSearch]);
+  }, [history, navigate, tvSearch]);
 
   return { activateAt, back, pendingPlay };
 }

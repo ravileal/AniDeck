@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StrictMode } from 'react';
 import type { ReactElement } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   resetTvSplashForTests,
@@ -15,9 +15,11 @@ import {
   TvSplash,
 } from './TvShellPage';
 import { TvShelfPage } from './TvShelfPage';
+import { TvPreviewPage } from './TvPreviewPage';
 import { TvTopNav } from './components/TvTopNav';
 import { TvStageProvider } from './tvStageProvider';
 import { claimTvSearchRequest, requestTvSearch } from './tvSearchReturn';
+import { TvPageHistoryProvider } from './tvPageHistory';
 
 /**
  * The shell of the TV mode: the opening frame and the **top bar**.
@@ -1663,6 +1665,159 @@ describe('S56: voltar do remoto fecha a busca igual à seta, com foco em Buscar'
     expect(document.activeElement).toBe(field());
     expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy();
+  });
+});
+
+/**
+ * S57 (run anideck-busca-voltar, Frente D): on the shelf itself, Voltar with no query to
+ * clear unwinds to the page visited before the shelf — «Biblioteca» clicked from
+ * «Lançamentos» is a visit, and one back press undoes it. With a query standing, the shelf
+ * back verb still clears the query first (above); the stack is only asked when there is
+ * nothing of the search left to undo.
+ */
+describe('S57: voltar na estante sem busca desempilha para a página anterior', () => {
+  function IrParaEstante(): ReactElement {
+    const navigate = useNavigate();
+    return (
+      <button type="button" onClick={() => navigate({ pathname: '/tv', search: '?tv=1' })}>
+        ir à estante
+      </button>
+    );
+  }
+
+  it('temporada → estante → Escape num cartão volta à temporada', async () => {
+    stubApi(7);
+    render(
+      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route
+              path="/tv/season"
+              element={
+                <div>
+                  temporada <IrParaEstante />
+                </div>
+              }
+            />
+            <Route path="/tv" element={<TvShellPage />} />
+          </Routes>
+          <LocationProbe />
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    // ANTES: na temporada; DURANTE: chega à estante (Biblioteca) e aperta voltar num cartão.
+    fireEvent.click(screen.getByRole('button', { name: 'ir à estante' }));
+    await waitFor(() => expect(cards()).toHaveLength(7));
+    expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+    expect(screen.queryByText(/temporada/)).toBeNull();
+    fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Escape' });
+
+    // DEPOIS: a temporada acessada antes da estante; a parede da estante saiu.
+    await waitFor(() =>
+      expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1'),
+    );
+    expect(screen.getByText(/temporada/)).toBeTruthy();
+    expect(cards()).toHaveLength(0);
+  });
+
+  /*
+   * Relay Frente E (ids 113-115): shelf → busca → resultado (preview) → voltar → voltar
+   * undoes in access order without skipping the search restore: the first back pops the
+   * preview page and the shelf reopens the standing search (term in the router state, the
+   * preview's composed landing); the second back clears that query on the shelf — no page
+   * changes underneath it.
+   */
+  it('busca → preview → voltar restaura a busca; o voltar seguinte limpa a query sem trocar de página', async () => {
+    const anime = {
+      anilistId: 101,
+      malId: null,
+      titleRomaji: 'Bleach',
+      titleEnglish: null,
+      titleNative: null,
+      synonyms: [],
+      format: 'TV',
+      year: 2004,
+      episodesTotal: 366,
+      status: 'FINISHED',
+      coverImage: 'https://img.invalid/bleach.jpg',
+      bannerImage: null,
+      airDates: {},
+      relations: [],
+      genres: [],
+      description: null,
+      studios: [],
+      averageScore: null,
+    };
+    const searchRows = [
+      { ...anime, anilistId: 101 },
+      { ...anime, anilistId: 202, titleRomaji: 'Bleach TYBW' },
+      { ...anime, anilistId: 303, titleRomaji: 'Bleach Movie' },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('/api/v1/metadata/search'))
+          return Promise.resolve(jsonResponse(searchRows));
+        if (url.startsWith('/api/v1/metadata/anilist/'))
+          return Promise.resolve(
+            jsonResponse({
+              ...anime,
+              trackedSeriesId: null,
+            }),
+          );
+        if (/^\/api\/v1\/series\/\d+\/episodes$/.test(url))
+          return Promise.resolve(jsonResponse([]));
+        if (url.startsWith('/api/v1/series'))
+          return Promise.resolve(
+            jsonResponse(Array.from({ length: 7 }, (_, index) => librarySeries(index + 1))),
+          );
+        return Promise.resolve(jsonResponse([]));
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/tv?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route path="/tv" element={<TvShellPage />} />
+            <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
+          </Routes>
+          <LocationProbe />
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    // ANTES: estante; abre a busca, digita e desce às respostas.
+    await waitFor(() => expect(cards()).toHaveLength(7));
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards()[0]);
+
+    // DURANTE: OK abre o resultado (preview); o voltar do controle sai dele.
+    fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Enter' });
+    await screen.findByRole('heading', { name: 'Bleach' });
+    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101?tv=1');
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    // DEPOIS (1º voltar): a estante de novo COM a busca restaurada — termo e respostas,
+    // campo fechado e menu de volta; nenhuma página pulada.
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1'));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy(),
+    );
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Buscar' })).toBeTruthy();
+
+    // DEPOIS (2º voltar): Escape no cartão limpa a query na estante — mesma página.
+    fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Resultados para “ble”' })).toBeNull(),
+    );
+    expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+    expect(document.getElementById('tv-section-library')).not.toBeNull();
   });
 });
 

@@ -10,6 +10,7 @@ import { useSeasonRefresh } from './series-screen/useSeasonRefresh';
 import { useSeriesRemoval } from './series-screen/useSeriesRemoval';
 import { useSeriesScreen } from './series-screen/useSeriesScreen';
 import { useSeriesSituation } from './series-screen/useSeriesSituation';
+import { useTvPageHistory } from './tvPageHistory';
 import './tvSeries.css';
 
 /**
@@ -39,17 +40,20 @@ export function TvSeriesPage(): ReactElement {
   const { id } = useParams<{ id: string }>();
   const seriesId = Number(id);
   const navigate = useNavigate();
+  const history = useTvPageHistory();
 
   /**
-   * The screen's one way out (S2, pedido 2): the round button, Escape and the webOS back key all land
-   * on the shelf.
+   * The screen's one way out (S2, pedido 2): the round button, Escape and the webOS back key all
+   * leave the screen. S57: they unwind the session's visit stack — the page actually visited
+   * before this one (shelf, season, preview…), not a fixed destination.
    *
-   * `navigate('/tv')` and not `history.back()`: the library is a *route* of this app, and a viewer who
-   * arrived from a deep link (or from the player) has no history entry that leads there.
+   * Not `history.back()`: the library is a *route* of this app, and a viewer who arrived from a
+   * deep link (or from the player) has no browser entry that leads there. The stack's fallback
+   * keeps that promise: with only this page recorded, the shelf is still the way out.
    */
   const leaveToLibrary = useCallback((): void => {
-    navigate('/tv');
-  }, [navigate]);
+    navigate(history.popReturn('/tv'));
+  }, [history, navigate]);
 
   /**
    * The season and every answer: one hook, one truth (onda 3). `episodes` is already in display

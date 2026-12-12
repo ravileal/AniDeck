@@ -6551,8 +6551,8 @@
       "statements": 12
     },
     "apps/web/src/routes.tsx": {
-      "lines": 86,
-      "functionLines": 29,
+      "lines": 90,
+      "functionLines": 32,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -6667,13 +6667,13 @@
       "statements": 18
     },
     "apps/web/src/tv/TvPlayPage.tsx": {
-      "lines": 165,
-      "functionLines": 120,
+      "lines": 169,
+      "functionLines": 123,
       "complexity": 11,
       "cognitive": 2,
       "depth": 1,
       "params": 1,
-      "statements": 19
+      "statements": 20
     },
     "apps/web/src/tv/TvPreviewPage.test.tsx": {
       "complexity": 7,
@@ -6731,13 +6731,13 @@
       "statements": 39
     },
     "apps/web/src/tv/TvSeriesPage.tsx": {
-      "lines": 186,
-      "functionLines": 126,
+      "lines": 190,
+      "functionLines": 129,
       "complexity": 3,
       "cognitive": 2,
       "depth": 0,
       "params": 0,
-      "statements": 19
+      "statements": 20
     },
     "apps/web/src/tv/TvShelfPage.test.tsx": {
       "complexity": 22,
@@ -6838,13 +6838,13 @@
       "statements": 54
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 436,
-      "functionLines": 337,
+      "lines": 439,
+      "functionLines": 339,
       "complexity": 5,
       "cognitive": 3,
       "depth": 1,
       "params": 2,
-      "statements": 36
+      "statements": 37
     },
     "apps/web/src/tv/components/tv-rail/railItems.tsx": {
       "lines": 90,
@@ -7793,13 +7793,13 @@
       "statements": 4
     },
     "apps/web/src/tv/preview-screen/usePreviewLeave.ts": {
-      "lines": 21,
-      "functionLines": 8,
+      "lines": 23,
+      "functionLines": 9,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
       "params": 0,
-      "statements": 3
+      "statements": 4
     },
     "apps/web/src/tv/season-screen/SeasonFoot.tsx": {
       "lines": 49,
@@ -7926,13 +7926,13 @@
       "statements": 11
     },
     "apps/web/src/tv/season-screen/useSeasonScreen.ts": {
-      "lines": 192,
-      "functionLines": 152,
+      "lines": 195,
+      "functionLines": 154,
       "complexity": 7,
       "cognitive": 3,
       "depth": 1,
       "params": 1,
-      "statements": 34
+      "statements": 35
     },
     "apps/web/src/tv/season-screen/useSeasonScrollMemory.ts": {
       "lines": 71,
@@ -8705,11 +8705,11 @@
       "statements": 3
     },
     "apps/web/src/tv/shelf-screen/useShelfVerbs.ts": {
-      "lines": 113,
-      "functionLines": 67,
+      "lines": 123,
+      "functionLines": 73,
       "complexity": 4,
-      "cognitive": 2,
-      "depth": 1,
+      "cognitive": 3,
+      "depth": 2,
       "params": 2,
       "statements": 9
     },

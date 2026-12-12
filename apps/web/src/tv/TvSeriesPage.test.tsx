@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { StrictMode } from 'react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -18,6 +18,7 @@ import { DELETE_ARM_MS, episodeRow, seriesChips, TvSeriesPage } from './TvSeries
 import { TvTopNav } from './components/TvTopNav';
 import { NO_STAGE, TvStageContext } from './tvStage';
 import { TvStageProvider } from './tvStageProvider';
+import { TvPageHistoryProvider } from './tvPageHistory';
 import { upcomingNote } from './episode/copy';
 import {
   episodeOrb,
@@ -1373,6 +1374,113 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     press('Unidentified', 461);
     expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  /*
+   * S57 (run anideck-busca-voltar, Frente D): Voltar unwinds the pages actually visited in
+   * this session. The series screen reached from «Lançamentos» returns there — never the
+   * fixed shelf — while one reached from the shelf still returns to the shelf.
+   */
+  it('S57: Escape devolve a série à temporada quando ela foi acessada da temporada', async () => {
+    const series = detail();
+    stubFetch({
+      [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+    });
+    function IrParaSerie(): ReactElement {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(`/tv/series/${series.id}`)}>
+          ir à série
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route
+              path="/tv"
+              element={
+                <p>
+                  estante <IrParaSerie />
+                </p>
+              }
+            />
+            <Route
+              path="/tv/season"
+              element={
+                <p>
+                  temporada <IrParaSerie />
+                </p>
+              }
+            />
+            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+            <Route path="/tv/play" element={<PlayProbe />} />
+          </Routes>
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    // ANTES: na temporada; DURANTE: abre a série; o Escape é o voltar do controle.
+    fireEvent.click(screen.getByRole('button', { name: 'ir à série' }));
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    press('Escape');
+
+    // DEPOIS: a temporada acessada, não a estante fixa.
+    expect(await screen.findByText(/temporada/)).toBeTruthy();
+    expect(screen.queryByText(/estante/)).toBeNull();
+  });
+
+  it('S57: Escape devolve a série à estante quando ela foi acessada da estante', async () => {
+    const series = detail();
+    stubFetch({
+      [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+    });
+    function IrParaSerie(): ReactElement {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(`/tv/series/${series.id}`)}>
+          ir à série
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/tv?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route
+              path="/tv"
+              element={
+                <p>
+                  estante <IrParaSerie />
+                </p>
+              }
+            />
+            <Route
+              path="/tv/season"
+              element={
+                <p>
+                  temporada <IrParaSerie />
+                </p>
+              }
+            />
+            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+            <Route path="/tv/play" element={<PlayProbe />} />
+          </Routes>
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'ir à série' }));
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    press('Unidentified', 461);
+
+    expect(await screen.findByText(/estante/)).toBeTruthy();
+    expect(screen.queryByText(/temporada/)).toBeNull();
   });
 
   it('opens /tv/play inside the app with the torrent target and the PT-BR verdict, with no translate flag', async () => {
