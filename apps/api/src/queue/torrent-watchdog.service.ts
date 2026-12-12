@@ -256,18 +256,26 @@ export class TorrentWatchdogService implements OnModuleInit {
     }
 
     const swapped = await this.swaps.swap(current, health);
-    if (swapped === null) {
-      // No usable/healthier candidate: keep this torrent and keep probing it next cycle. The
-      // strike cycle restarts so the candidate search re-runs only after another full threshold
-      // of bad verdicts instead of on every tick.
-      await this.queue.updateHealth(current.id, {
-        verdict: health.verdict,
-        checkedAt: now.toISOString(),
-        details: { ...health },
-        strikes: 0,
-      });
-      return 'probed';
-    }
+    if (swapped === null) return this.keepProbing(current, health, now);
     return 'swap';
+  }
+
+  /**
+   * No usable/healthier candidate (S56): keep this torrent and keep probing it next cycle. The
+   * strike cycle restarts so the candidate search re-runs only after another full threshold of
+   * bad verdicts instead of on every tick.
+   */
+  private async keepProbing(
+    current: QueueItem,
+    health: TorrentHealth,
+    now: Date,
+  ): Promise<Judgement> {
+    await this.queue.updateHealth(current.id, {
+      verdict: health.verdict,
+      checkedAt: now.toISOString(),
+      details: { ...health },
+      strikes: 0,
+    });
+    return 'probed';
   }
 }

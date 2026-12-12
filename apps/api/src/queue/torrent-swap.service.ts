@@ -200,23 +200,35 @@ const choose = (
   const ordered = [...new Set(episodes)].sort((left, right) => left - right);
 
   for (const episode of ordered) {
-    // The single selection rule still ranks; this loop only walks past winners that do not beat
-    // the current torrent's health (S56), never re-scoring them here.
-    const rejected = new Set<number>();
-    for (;;) {
-      const pool = usable.filter((release) => !rejected.has(release.id));
-      const selected = selectBestReleaseForEpisode(pool, episode);
-      if (selected === null) break;
-      const release = pool.find((row) => row.id === selected.id);
-      if (release === undefined) break;
-      if (beatsCurrentHealth(release, health)) {
-        const covered = ordered.filter((number) => providesEpisode(release, number));
-        return { release, episodes: covered.length === 0 ? [episode] : covered };
-      }
-      rejected.add(release.id);
-    }
+    const release = bestForEpisode(usable, episode, health);
+    if (release === null) continue;
+    const covered = ordered.filter((number) => providesEpisode(release, number));
+    return { release, episodes: covered.length === 0 ? [episode] : covered };
   }
   return null;
+};
+
+/**
+ * The best release for one episode that also beats the current torrent's health (S56).
+ *
+ * The single selection rule still ranks; this walk only passes over winners that do not beat
+ * the current health, never re-scoring them here.
+ */
+const bestForEpisode = (
+  usable: readonly ReleaseDto[],
+  episode: number,
+  health: TorrentHealth,
+): ReleaseDto | null => {
+  const rejected = new Set<number>();
+  for (;;) {
+    const pool = usable.filter((release) => !rejected.has(release.id));
+    const selected = selectBestReleaseForEpisode(pool, episode);
+    if (selected === null) return null;
+    const release = pool.find((row) => row.id === selected.id);
+    if (release === undefined) return null;
+    if (beatsCurrentHealth(release, health)) return release;
+    rejected.add(release.id);
+  }
 };
 
 /** Seeds the current torrent's trackers actually reported; `null` when no tracker answered (`-1`). */
@@ -234,13 +246,7 @@ const knownTrackerSeeds = (health: TorrentHealth): number | null => {
  * known positive count when no tracker answered; an unknown feed count never proves it).
  */
 const beatsCurrentHealth = (release: ReleaseDto, health: TorrentHealth): boolean => {
-  if (
-    health.verdict === 'no_peers' ||
-    health.verdict === 'missing' ||
-    health.verdict === 'stopped'
-  ) {
-    return true;
-  }
+  if (['no_peers', 'missing', 'stopped'].includes(health.verdict)) return true;
   if (release.seeders === null) return false;
   const known = knownTrackerSeeds(health);
   return known === null ? release.seeders > 0 : release.seeders > known;
