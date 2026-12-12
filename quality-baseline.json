@@ -6747,10 +6747,10 @@
       "statements": 35
     },
     "apps/web/src/tv/TvShelfPage.tsx": {
-      "lines": 333,
-      "functionLines": 167,
-      "complexity": 17,
-      "cognitive": 5,
+      "lines": 336,
+      "functionLines": 169,
+      "complexity": 16,
+      "cognitive": 4,
       "depth": 2,
       "params": 1,
       "statements": 32
@@ -7839,8 +7839,8 @@
     },
     "apps/web/src/tv/season-screen/SeasonView.tsx": {
       "lines": 137,
-      "functionLines": 93,
-      "complexity": 16,
+      "functionLines": 92,
+      "complexity": 11,
       "cognitive": 10,
       "depth": 0,
       "params": 2,
@@ -7888,6 +7888,15 @@
       "depth": 2,
       "params": 2,
       "statements": 10
+    },
+    "apps/web/src/tv/season-screen/usePosterBackdrop.ts": {
+      "lines": 19,
+      "functionLines": 10,
+      "complexity": 6,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 4
     },
     "apps/web/src/tv/season-screen/useSeasonLazyList.ts": {
       "lines": 72,
@@ -8586,6 +8595,15 @@
       "depth": 2,
       "params": 2,
       "statements": 16
+    },
+    "apps/web/src/tv/shelf-screen/useShelfBackdrop.ts": {
+      "lines": 19,
+      "functionLines": 9,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 3
     },
     "apps/web/src/tv/shelf-screen/useShelfBand.ts": {
       "lines": 64,
@@ -9703,8 +9721,8 @@
     "keyVersion": 2,
     "percentage": 0.271,
     "clones": 19,
-    "lines": 89656,
-    "tokens": 498849,
+    "lines": 89697,
+    "tokens": 499016,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

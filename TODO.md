@@ -703,3 +703,11 @@ Pedido: o menu do topo não deve ter background escuro em nenhum momento; ao mov
 - [done] S52.1: testes — prova: RED nos dois testes de backdrop (2 failed/85 passed: arte apagava na barra); GREEN após a correção (131/131 nos três arquivos, incl. caso novo com shell completo em `TvShellPage.test.tsx`)
 - [done] S52.2: correção — prova: estante deriva a arte de `paintedId ?? focusedId`; temporada persiste o último poster em `usePosterBackdrop` (foco nas abas/barra não apaga); qualidade verde sem inflar baseline
 - [done] S52.3: gate + commit/push + deploy — prova: `GATE: PASS`; ao vivo no anime2 com foco na barra: backdrop visível/opacidade 1 nas duas telas (antes `false`/0), print `/tmp/opencode/bar-backdrop-shelf.png` com a arte desfocada atrás do menu
+
+## S53 — Run anideck-topmenu-busca, Frente A (executor-1): itens 1 e 4
+
+Pedido do operador (run anideck-topmenu-busca): (1) o menu do topo nunca com background escuro — com foco no menu, atrás fica a arte AniDeck desfocada com blur (verificar antes o commit 571761b/S52; so reimplementar o que ainda estiver errado); (4) ao entrar na biblioteca, o titulo nao pode ficar cortado atras do menu do topo.
+
+- [done] S53.1: verificacao item 1 tela a tela (estante, temporada, serie, busca) sem foco/com foco/saindo do menu — prova: estante+temporada OK pelo 571761b; serie/preview tem arte estatica atras da barra; lacuna na busca provada por RED (backdrop `data-visible=false` com o campo aberto, 1 failed em `TvShellPage.test.tsx`) e corrigida persistindo a ultima arte pintada (`shelf-screen/useShelfBackdrop.ts`, mesmo padrao de `usePosterBackdrop`); GREEN depois: backdrop 2/2 e `TvShellPage+TvShelfPage+TvSeasonPage` 132/132
+- [done] S53.2: item 4 medido em Chromium na entrada da biblioteca (bbox do 1o titulo vs base do topnav) — prova: nenhuma entrada reproduziu o corte (direta, via Biblioteca da temporada, stop lembrado, volta da serie, saida da busca: titulo a 100px, menu ate 88px, `scrollTop` 0; 1280x720 idem); contrato pinado em `tests/tv-nav/top-inset.spec.ts` (5/5), sem mudanca de producao
+- [done] S53.3: correcoes minimas + GREEN, suite relevante verde, commit — prova: numeros antes/depois por item reportados ao manager no canal do run anideck-topmenu-busca

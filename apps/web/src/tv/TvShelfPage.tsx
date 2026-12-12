@@ -14,6 +14,7 @@ import { flatStops } from './shelf-screen/stops';
 import type { ShelfId, TvHomeSection } from './shelf-screen/types';
 import type { TvEpisode, TvSeriesSummary } from './tvSeriesApi';
 import { useRailReturn } from './shelf-screen/useRailReturn';
+import { useShelfBackdrop } from './shelf-screen/useShelfBackdrop';
 import { useShelfBand } from './shelf-screen/useShelfBand';
 import { useShelfCards } from './shelf-screen/useShelfCards';
 import { useShelfScrollPasses } from './shelf-screen/useShelfScrollPasses';
@@ -292,7 +293,9 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   const backdropCard =
     view.flatMap((section) => section.cards).find((card) => card.id === (paintedId ?? focusedId)) ??
     null;
-  const backdropArt = backdropCard?.wide ?? backdropCard?.cover ?? null;
+  // Persisted (item 1): while the search owns the wall the lookup above misses — the ring's stop
+  // is a shelf card and the view is the answers — and the art must not clear behind the bar.
+  const backdropArt = useShelfBackdrop(backdropCard?.wide ?? backdropCard?.cover ?? null);
 
   return (
     <>
