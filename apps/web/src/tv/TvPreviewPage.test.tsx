@@ -497,3 +497,30 @@ describe('S61-A preview paint contract (css)', () => {
     expect(section).toMatch(/\.tv-preview-body \{\s*flex-direction:\s*column/);
   });
 });
+
+describe('S62 preview framing contract (css)', () => {
+  it('centres the poster+info group on wide panels via auto margins on a shrink-to-fit body', () => {
+    const body = previewRule('.tv-preview-body');
+
+    // POSITIVO: o corpo encolhe ao grupo e as margens automáticas dividem a área útil igual
+    // dos dois lados — na horizontal e na vertical, dentro do contêiner flex do preview.
+    expect(body).toMatch(/margin:\s*auto/);
+    expect(body).toMatch(/width:\s*fit-content/);
+    expect(body).toMatch(/max-width:\s*100%/);
+    // NEGATIVO: o corpo não ocupa mais a largura toda encostado à esquerda.
+    expect(body).not.toMatch(/(?<!max-)width:\s*100%/);
+    // GUARDA: o tamanho aprovado do poster não muda com o enquadramento.
+    expect(previewRule('.tv-preview-poster')).toMatch(/width:\s*360px/);
+  });
+
+  it('centres the stacked column on narrow panels without resizing the poster', () => {
+    const source = previewCss();
+    const section = source.slice(source.indexOf('.tv-preview {'));
+    const media = section.slice(section.indexOf('@media (max-width: 760px)'));
+
+    // POSITIVO: a pilha empilhada centraliza cada item na horizontal (poster incluso).
+    expect(media).toMatch(/\.tv-preview-body \{[^}]*align-items:\s*center/);
+    // GUARDA: o tamanho aprovado do poster móvel não muda.
+    expect(media).toMatch(/\.tv-preview-poster \{[^}]*width:\s*min\(320px,\s*80vw\)/);
+  });
+});

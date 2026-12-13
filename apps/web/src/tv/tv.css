@@ -1435,8 +1435,17 @@
   z-index: 1;
   display: flex;
   gap: 40px;
-  width: 100%;
+  /*
+   * S62: the body shrinks to the poster+info group and its auto margins split the usable area
+   * equally on every side — horizontally, and vertically below the header (the S52 backdrop
+   * still paints behind everything). Auto margins are the safe centering: when the group is
+   * taller or wider than the area they resolve to 0, so the top stays reachable by scroll
+   * instead of clipped.
+   */
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
+  margin: auto;
   align-items: flex-start;
 }
 
@@ -1598,6 +1607,8 @@
   .tv-preview-body {
     flex-direction: column;
     gap: 28px;
+    /* S62: the stacked column centres each item — poster included — on the same axis. */
+    align-items: center;
   }
 
   .tv-preview-poster {
