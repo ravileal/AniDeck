@@ -1858,7 +1858,7 @@
       "statements": 19
     },
     "apps/api/src/player/player.resolver.ts": {
-      "lines": 281,
+      "lines": 291,
       "functionLines": 40,
       "complexity": 10,
       "cognitive": 8,
@@ -1967,23 +1967,23 @@
       "statements": 5
     },
     "apps/api/src/player/thumb.ts": {
-      "lines": 112,
-      "functionLines": 15,
-      "complexity": 5,
-      "cognitive": 5,
+      "lines": 132,
+      "functionLines": 25,
+      "complexity": 10,
+      "cognitive": 13,
       "depth": 2,
       "params": 5,
-      "statements": 7
+      "statements": 12
     },
     "apps/api/src/progress/episode-list.enricher.spec.ts": {
       "complexity": 6,
       "cognitive": 2,
       "depth": 1,
       "params": 2,
-      "statements": 9
+      "statements": 10
     },
     "apps/api/src/progress/episode-list.enricher.ts": {
-      "lines": 144,
+      "lines": 147,
       "functionLines": 39,
       "complexity": 8,
       "cognitive": 3,
@@ -2008,6 +2008,15 @@
       "depth": 1,
       "params": 2,
       "statements": 8
+    },
+    "apps/api/src/progress/pack944.fixture.ts": {
+      "lines": 329,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
     },
     "apps/api/src/progress/player-auth.ts": {
       "lines": 34,
@@ -2040,7 +2049,7 @@
       "complexity": 2,
       "cognitive": 0,
       "depth": 1,
-      "params": 1,
+      "params": 2,
       "statements": 13
     },
     "apps/api/src/queue/download-completed.controller.ts": {
@@ -9744,10 +9753,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.214,
+    "percentage": 0.213,
     "clones": 16,
-    "lines": 90866,
-    "tokens": 508088,
+    "lines": 91228,
+    "tokens": 509272,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
