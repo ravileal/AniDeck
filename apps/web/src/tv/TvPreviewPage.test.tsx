@@ -164,6 +164,20 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/7'));
   });
 
+  it('← from an action reaches the Voltar pill and → from the pill returns to the first action (S67)', async () => {
+    renderPreview();
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+
+    press('ArrowLeft');
+    await waitFor(() =>
+      expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(true),
+    );
+
+    press('ArrowRight');
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+  });
+
   it('opens the TV series when the entry is already tracked, and never posts', async () => {
     const { calls } = renderPreview({ ...preview, trackedSeriesId: 9 });
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });

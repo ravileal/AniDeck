@@ -4817,13 +4817,13 @@
       "statements": 1
     },
     "apps/web/src/pages/components/anime-preview/actions.ts": {
-      "lines": 95,
-      "functionLines": 41,
+      "lines": 82,
+      "functionLines": 29,
       "complexity": 3,
       "cognitive": 2,
       "depth": 1,
       "params": 2,
-      "statements": 6
+      "statements": 5
     },
     "apps/web/src/pages/components/anime-preview/useAddToLibrary.ts": {
       "lines": 53,
@@ -6683,13 +6683,13 @@
       "statements": 15
     },
     "apps/web/src/tv/TvPreviewPage.tsx": {
-      "lines": 131,
-      "functionLines": 86,
+      "lines": 135,
+      "functionLines": 89,
       "complexity": 16,
       "cognitive": 7,
       "depth": 0,
       "params": 1,
-      "statements": 18
+      "statements": 20
     },
     "apps/web/src/tv/TvRailEdge.test.tsx": {
       "complexity": 1,
@@ -6763,11 +6763,11 @@
       "statements": 23
     },
     "apps/web/src/tv/TvShellPage.tsx": {
-      "lines": 139,
-      "functionLines": 49,
+      "lines": 134,
+      "functionLines": 45,
       "complexity": 3,
-      "cognitive": 3,
-      "depth": 2,
+      "cognitive": 1,
+      "depth": 1,
       "params": 1,
       "statements": 6
     },
@@ -7801,6 +7801,15 @@
       "params": 0,
       "statements": 4
     },
+    "apps/web/src/tv/preview-screen/usePreviewSeams.ts": {
+      "lines": 61,
+      "functionLines": 44,
+      "complexity": 11,
+      "cognitive": 8,
+      "depth": 1,
+      "params": 3,
+      "statements": 17
+    },
     "apps/web/src/tv/season-screen/SeasonFoot.tsx": {
       "lines": 49,
       "functionLines": 29,
@@ -8301,7 +8310,7 @@
     "apps/web/src/tv/shelf-screen/SectionShell.tsx": {
       "lines": 140,
       "functionLines": 108,
-      "complexity": 13,
+      "complexity": 12,
       "cognitive": 7,
       "depth": 1,
       "params": 1,
@@ -8762,6 +8771,22 @@
       "depth": 1,
       "params": 1,
       "statements": 6
+    },
+    "apps/web/src/tv/tvPageHistory.test.tsx": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 8
+    },
+    "apps/web/src/tv/tvPageHistory.tsx": {
+      "lines": 85,
+      "functionLines": 31,
+      "complexity": 3,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 1,
+      "statements": 8
     },
     "apps/web/src/tv/tvPlayState.ts": {
       "lines": 127,
@@ -9456,7 +9481,7 @@
       "statements": 15
     },
     "packages/indexers/src/score.ts": {
-      "lines": 120,
+      "lines": 119,
       "functionLines": 6,
       "complexity": 2,
       "cognitive": 1,
@@ -9719,10 +9744,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.269,
-    "clones": 19,
-    "lines": 90338,
-    "tokens": 504546,
+    "percentage": 0.214,
+    "clones": 16,
+    "lines": 90707,
+    "tokens": 507362,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -9733,10 +9758,10 @@
       },
       {
         "key": "04d3270d8b5de88e",
-        "tokens": 108,
+        "tokens": 103,
         "lines": 16,
-        "instances": 3,
-        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:215-230"
+        "instances": 2,
+        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:310-325"
       },
       {
         "key": "0aeede65f13d13a4",
@@ -9795,13 +9820,6 @@
         "where": "apps/web/src/tv/shelf-screen/EpisodeRow.tsx:41-53 <-> apps/web/src/tv/shelf-screen/ShelfSection.tsx:47-59"
       },
       {
-        "key": "bb5ba9bf470f2fde",
-        "tokens": 79,
-        "lines": 12,
-        "instances": 2,
-        "where": "apps/web/src/tv/tvNav.css:219-230 <-> apps/web/src/tv/tvNav.css:339-350"
-      },
-      {
         "key": "c3f9c4ccc426e6b2",
         "tokens": 87,
         "lines": 16,
@@ -9814,13 +9832,6 @@
         "lines": 13,
         "instances": 2,
         "where": "apps/web/src/tv/tvSeason.css:159-171 <-> apps/web/src/tv/tvSeries.css:148-160"
-      },
-      {
-        "key": "e01b828b6642c64c",
-        "tokens": 132,
-        "lines": 21,
-        "instances": 2,
-        "where": "apps/web/src/tv/tvNav.css:272-292 <-> apps/web/src/tv/tvNav.css:330-350"
       },
       {
         "key": "ffdf500907022d36",

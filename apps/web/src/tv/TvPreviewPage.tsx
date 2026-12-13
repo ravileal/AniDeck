@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { fetchAnimePreview } from '../api/series';
@@ -8,6 +8,7 @@ import { previewActions } from '../pages/components/anime-preview/actions';
 import { useApi } from '../state/useApi';
 import { useAddToLibrary } from '../pages/components/anime-preview/useAddToLibrary';
 import { usePreviewLeave } from './preview-screen/usePreviewLeave';
+import { usePreviewSeams } from './preview-screen/usePreviewSeams';
 import { useTvFocus } from './useTvFocus';
 import {
   PreviewActions,
@@ -88,6 +89,9 @@ export function TvPreviewPage(): ReactElement {
     onBack: leave,
   });
 
+  const sectionRef = useRef<HTMLElement | null>(null);
+  usePreviewSeams(ring, stops.length, sectionRef);
+
   const title = previewTitle(entry);
   const cover = entry?.coverImage ?? null;
   // The blurred art behind everything is the entry's own banner when AniList has one,
@@ -97,7 +101,7 @@ export function TvPreviewPage(): ReactElement {
   const description = entry?.description?.trim() ?? '';
 
   return (
-    <section className="tv-preview" aria-label="Prévia do anime" data-tv-preview>
+    <section className="tv-preview" aria-label="Prévia do anime" data-tv-preview ref={sectionRef}>
       <PreviewBackdrop cover={backdropArt} />
 
       <PreviewBackPill ring={ring} onLeave={leave} />

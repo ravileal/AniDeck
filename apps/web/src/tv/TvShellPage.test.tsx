@@ -15,6 +15,7 @@ import {
   TvSplash,
 } from './TvShellPage';
 import { TvShelfPage } from './TvShelfPage';
+import { TvDetailShell } from './TvDetailShell';
 import { TvPreviewPage } from './TvPreviewPage';
 import { TvTopNav } from './components/TvTopNav';
 import { TvStageProvider } from './tvStageProvider';
@@ -907,6 +908,89 @@ describe('the bar’s remote (←/→ walk, ↓ hands the wall back)', () => {
     fireEvent.keyDown(library, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(cards()[0]);
     expect(cardId()).toBe('library:series:1');
+  });
+
+  it('lands on the preview Voltar pill coming down from the menu, and back up from the pill (S67)', async () => {
+    const dto = {
+      anilistId: 101573,
+      malId: null,
+      titleRomaji: 'Bleach',
+      titleEnglish: null,
+      titleNative: null,
+      synonyms: [],
+      format: 'TV',
+      year: 2004,
+      episodesTotal: 366,
+      status: 'FINISHED',
+      coverImage: 'https://img.invalid/bleach.jpg',
+      bannerImage: null,
+      airDates: {},
+      relations: [],
+      genres: [],
+      description: null,
+      studios: [],
+      averageScore: null,
+      trackedSeriesId: null,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('/api/v1/metadata/search')) return Promise.resolve(jsonResponse([dto]));
+        if (url.startsWith('/api/v1/metadata/anilist/')) return Promise.resolve(jsonResponse(dto));
+        if (/^\/api\/v1\/series\/\d+\/episodes$/.test(url))
+          return Promise.resolve(jsonResponse([]));
+        if (url.startsWith('/api/v1/series'))
+          return Promise.resolve(
+            jsonResponse(Array.from({ length: 7 }, (_, index) => librarySeries(index + 1))),
+          );
+        return Promise.resolve(jsonResponse([]));
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/tv?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route path="/tv" element={<TvShellPage />} />
+            <Route
+              path="/tv/anilist/:anilistId"
+              element={
+                <TvDetailShell>
+                  <TvPreviewPage />
+                </TvDetailShell>
+              }
+            />
+            <Route path="/tv/series/:id" element={<LocationProbe />} />
+          </Routes>
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(cards()).toHaveLength(7));
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards()[0]);
+    fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Enter' });
+    await screen.findByRole('heading', { name: 'Bleach' });
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+
+    // ↑ da primeira ação sobe à pill; ↑ da pill entrega o anel ao menu.
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });
+    await waitFor(() =>
+      expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(true),
+    );
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' })),
+    );
+
+    // ↓ do menu pousa na pill Voltar — não na primeira ação.
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+    await waitFor(() =>
+      expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(true),
+    );
   });
 });
 
