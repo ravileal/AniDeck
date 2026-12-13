@@ -13,6 +13,7 @@ import type { PlayerPort, PlayerTorrent } from '../player/player.port.js';
 import type { EpisodeDto } from '../series/series.dto.js';
 import { toEpisodeDto } from '../series/series.mapper.js';
 import { EpisodeListEnricher } from './episode-list.enricher.js';
+import { PACK944_FILES } from './pack944.fixture.js';
 
 /**
  * T37 F5 — `progress` and `thumbUrl` on the episode list.
@@ -231,6 +232,38 @@ describe('EpisodeListEnricher', () => {
     expect(enriched[0]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/0?token=tok&t=30');
     // The second episode names a torrent the player does not carry and has no file: nothing to show.
     expect(enriched[1]?.thumbUrl).toBeNull();
+  });
+
+  it('names the asked episode file in the pack944 fixture, not the largest (checklist C13)', async () => {
+    // Sem arquivo importado (seed null): nao ha source_path, e a thumb de cada episodio tem de
+    // sair do arquivo que o numero do episodio nomeia no pack — nunca do maior (indice 59/ep. 60).
+    const { seriesId, rows } = await seed(null);
+    player.torrents = [
+      {
+        hash: 'hash123',
+        name: 'Fullmetal pack944',
+        percentDone: 0.4,
+        files: PACK944_FILES.map((file) => ({ ...file, bytesCompleted: 0 })),
+      },
+    ];
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row) =>
+        dto(row, {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: 'HASH123',
+          phase: 'downloading',
+          prepareError: null,
+          lastError: null,
+          jumpedAt: null,
+        }),
+      ),
+    );
+
+    expect(enriched[0]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/0?token=tok&t=30');
+    expect(enriched[1]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/1?token=tok&t=30');
   });
 
   it('answers null when the episode has nothing playable', async () => {
