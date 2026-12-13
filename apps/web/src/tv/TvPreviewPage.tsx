@@ -11,6 +11,7 @@ import { usePreviewLeave } from './preview-screen/usePreviewLeave';
 import { useTvFocus } from './useTvFocus';
 import {
   PreviewActions,
+  PreviewBackPill,
   PreviewBackdrop,
   PreviewNotices,
   PreviewPoster,
@@ -32,9 +33,11 @@ export { previewMeta, previewTitle } from './preview-screen/previewParts';
  *
  * - it speaks the same three add modes the desktop preview (T42) does, with the same labels and the
  *   same required choice — no automatic "monitor + sweep the backlog");
- * - adding lands on `/tv/series/:id` (the TV series screen), and "back" is always the shelf, never
- *   the browser's `history.back()` (a deep link does not have and which may lead anywhere);
- * - the focus ring is the usual one: OK activates the stop, Escape/461 climbs to the shelf.
+ * - adding lands on `/tv/series/:id` (the TV series screen), and leaving is the `Voltar` pill
+ *   above the group (S64) running the same leave verb `usePreviewLeave` always ran — never the
+ *   browser's `history.back()` (a deep link does not have and which may lead anywhere);
+ * - the focus ring is the usual one: OK activates the stop, Escape/461 climbs to the shelf. The
+ *   pill is its first card, but the ring still starts on the first action (`initial` below).
  *
  * The stops themselves are `previewActions` (the desktop preview's own vocabulary); this screen only
  * composes them. Everything it paints — the backdrop, the poster, the notices, the buttons and the
@@ -68,16 +71,19 @@ export function TvPreviewPage(): ReactElement {
   );
 
   const stops = useMemo<PreviewStop[]>(
-    () => previewActions(entry, { adding, onLeave: leave, onOpen: openSeries, onAdd: startAdd }),
-    [adding, entry, leave, openSeries, startAdd],
+    () => previewActions(entry, { adding, onOpen: openSeries, onAdd: startAdd }),
+    [adding, entry, openSeries, startAdd],
   );
 
+  /* S64: index 0 is the Voltar pill; the actions follow at 1..n, and the ring still starts on
+   * the first action (`initial` is recomputed as the stops load — see useRingState). */
   const ring = useTvFocus({
-    rows: [stops.length],
+    rows: [stops.length + 1],
     columns: 1,
-    map: previewStopMap(stops.length),
+    map: previewStopMap(stops.length + 1),
+    initial: { row: 0, index: 1 },
     onActivate: (focus) => {
-      stops[focus.index]?.run?.();
+      (focus.index === 0 ? leave : stops[focus.index - 1]?.run)?.();
     },
     onBack: leave,
   });
@@ -94,26 +100,30 @@ export function TvPreviewPage(): ReactElement {
     <section className="tv-preview" aria-label="Prévia do anime" data-tv-preview>
       <PreviewBackdrop cover={backdropArt} />
 
-      <div className="tv-preview-body">
-        <PreviewPoster cover={cover} title={title} />
+      <div className="tv-preview-stack">
+        <PreviewBackPill ring={ring} onLeave={leave} />
 
-        <div className="tv-preview-info">
-          <p className="tv-preview-eyebrow">
-            AniList #{Number.isFinite(anilistId) ? anilistId : '—'}
-          </p>
-          <h1 className="tv-preview-title" data-tv-preview-title>
-            {title}
-          </h1>
-          {meta === '' ? null : <p className="tv-preview-meta">{meta}</p>}
-          {description === '' ? null : <p className="tv-preview-synopsis">{description}</p>}
+        <div className="tv-preview-body">
+          <PreviewPoster cover={cover} title={title} />
 
-          <PreviewNotices
-            loading={preview.loading}
-            error={preview.error === null ? null : preview.error.message}
-            addError={addError === null ? null : addError.message}
-          />
+          <div className="tv-preview-info">
+            <p className="tv-preview-eyebrow">
+              AniList #{Number.isFinite(anilistId) ? anilistId : '—'}
+            </p>
+            <h1 className="tv-preview-title" data-tv-preview-title>
+              {title}
+            </h1>
+            {meta === '' ? null : <p className="tv-preview-meta">{meta}</p>}
+            {description === '' ? null : <p className="tv-preview-synopsis">{description}</p>}
 
-          <PreviewActions stops={stops} adding={adding} ring={ring} />
+            <PreviewNotices
+              loading={preview.loading}
+              error={preview.error === null ? null : preview.error.message}
+              addError={addError === null ? null : addError.message}
+            />
+
+            <PreviewActions stops={stops} adding={adding} ring={ring} indexOffset={1} />
+          </div>
         </div>
       </div>
     </section>

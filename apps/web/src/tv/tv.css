@@ -1430,23 +1430,66 @@
     linear-gradient(0deg, var(--tv-abyss-74) 0%, var(--tv-clear) 55%);
 }
 
+/*
+ * S64: the stack (Voltar pill + poster/info group) is what S62 centred — it shrinks to its
+ * widest child and its auto margins split the usable area equally on every side, horizontally
+ * and vertically below the header (the S52 backdrop still paints behind everything). Auto
+ * margins are the safe centering: when the stack is taller or wider than the area they
+ * resolve to 0, so the top stays reachable by scroll instead of clipped.
+ */
+.tv-preview-stack {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin: auto;
+}
+
 .tv-preview-body {
   position: relative;
   z-index: 1;
   display: flex;
   gap: 40px;
-  /*
-   * S62: the body shrinks to the poster+info group and its auto margins split the usable area
-   * equally on every side — horizontally, and vertically below the header (the S52 backdrop
-   * still paints behind everything). Auto margins are the safe centering: when the group is
-   * taller or wider than the area they resolve to 0, so the top stays reachable by scroll
-   * instead of clipped.
-   */
   width: fit-content;
   max-width: 100%;
   min-width: 0;
-  margin: auto;
   align-items: flex-start;
+}
+
+/* The way out (S64): the same glass family as the action cards, in a pill at the group's
+   top-left corner. Focused it wears the actions' coral ring and glow, verbatim. */
+.tv-preview-voltar-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 10px;
+  padding: 14px 22px;
+  border: 1px solid var(--tv-light-22);
+  border-radius: 999px;
+  background: rgb(8 17 28 / 62%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: var(--text);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.tv-preview-voltar-glyph {
+  display: inline-flex;
+  align-items: center;
+  font-size: 22px;
+  line-height: 1;
 }
 
 .tv-preview-poster {
@@ -1552,7 +1595,9 @@
   outline: none;
 }
 
-.tv-preview-action[data-focused='true'] {
+/* S64: the pill shares the actions' focused paint verbatim — one rule, two selectors. */
+.tv-preview-action[data-focused='true'],
+.tv-preview-voltar-pill[data-focused='true'] {
   border-color: var(--tv-brand-from);
   background: rgb(8 17 28 / 78%);
   box-shadow:

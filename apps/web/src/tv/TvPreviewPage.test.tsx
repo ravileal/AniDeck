@@ -128,7 +128,7 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     renderPreview();
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
-    fireEvent.click(screen.getByRole('button', { name: /Voltar para a estante/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
     expect(await screen.findByText('estante')).toBeTruthy();
   });
 
@@ -150,7 +150,13 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     const { calls } = renderPreview();
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
-    // The ring starts on "back"; ↓ reaches the first add mode, OK posts it.
+    // S64: o anel nasce na primeira ação restante (não na pill); ↑ sobe à pill, ↓ volta, OK posta.
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+    expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(false);
+    press('ArrowUp');
+    await waitFor(() =>
+      expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(true),
+    );
     press('ArrowDown');
     await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
     press('Enter');
@@ -329,23 +335,24 @@ describe('S61-A action icons', () => {
   it('carries the icon metadata in previewActions without changing the stops', () => {
     const options = {
       adding: false,
-      onLeave: vi.fn(),
       onOpen: vi.fn(),
       onAdd: vi.fn(),
     };
     const finished = previewActions(preview, options);
-    expect(finished.map((stop) => stop.icon)).toEqual(['home', 'download', 'add']);
-    expect(finished.map((stop) => stop.key)).toEqual(['back', 'all', 'none']);
+    expect(finished.map((stop) => stop.icon)).toEqual(['download', 'add']);
+    expect(finished.map((stop) => stop.key)).toEqual(['all', 'none']);
     expect(finished.some((stop) => stop.icon === 'follow')).toBe(false);
+    // S64: sem o stop home, uma entrada ainda não lida não lista ação alguma (a saída é a pill).
+    expect(previewActions(null, options)).toEqual([]);
 
     const releasing = previewActions({ ...preview, status: 'RELEASING' }, options);
-    expect(releasing.map((stop) => stop.icon)).toEqual(['home', 'download', 'follow', 'add']);
+    expect(releasing.map((stop) => stop.icon)).toEqual(['download', 'follow', 'add']);
 
     const tracked = previewActions({ ...preview, trackedSeriesId: 9 }, options);
-    expect(tracked.map((stop) => stop.icon)).toEqual(['home', 'open']);
+    expect(tracked.map((stop) => stop.icon)).toEqual(['open']);
 
     // The metadata is paint only: running a stop still fires the same handler, once.
-    finished[2]?.run?.();
+    finished[1]?.run?.();
     expect(options.onAdd).toHaveBeenCalledTimes(1);
     expect(options.onAdd).toHaveBeenCalledWith('none');
   });
@@ -354,15 +361,14 @@ describe('S61-A action icons', () => {
     renderPreview();
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
-    expect(iconOf(/Voltar para a estante/)).toBe('home');
     expect(iconOf(/Baixar tudo/)).toBe('download');
     expect(iconOf(/Apenas adicionar/)).toBe('add');
     expect(screen.queryByRole('button', { name: /Baixar e acompanhar/ })).toBeNull();
 
-    const icon = screen
-      .getByRole('button', { name: /Voltar para a estante/ })
-      .querySelector('[data-tv-preview-icon] svg');
-    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    const glyph = screen
+      .getByRole('button', { name: 'Voltar' })
+      .querySelector('[data-tv-preview-voltar-glyph]');
+    expect(glyph?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('paints the follow icon on the releasing show and the open icon when tracked', async () => {
@@ -374,7 +380,7 @@ describe('S61-A action icons', () => {
 });
 
 describe('S61-A adding in flight (antes/durante/depois)', () => {
-  it('shows Adicionando… during the POST, keeps back live and never posts twice', async () => {
+  it('shows Adicionando… during the POST, keeps the Voltar pill live and never posts twice', async () => {
     const pendingPost: { resolve: ((response: Response) => void) | null } = { resolve: null };
     const calls: Call[] = [];
     const mock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -402,10 +408,10 @@ describe('S61-A adding in flight (antes/durante/depois)', () => {
     expect(screen.queryByText('Adicionando…')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
 
-    // DURANTE: the add modes paint themselves busy, back stays live, and a second
+    // DURANTE: the add modes paint themselves busy, the Voltar pill stays live, and a second
     // press on an add mode does not post a second time.
     await waitFor(() => expect(screen.getAllByText('Adicionando…')).toHaveLength(2));
-    expect(screen.getByRole('button', { name: /Voltar para a estante/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Voltar' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
 
@@ -447,6 +453,16 @@ const previewRule = (selector: string): string => {
   return blockAt(source, source.indexOf('{', start));
 };
 
+/** The block after a selector that may share its rule with a list (S64 focused paint). */
+const ruleBlockAfter = (selector: string): string => {
+  const source = previewCss();
+  const at = source.indexOf(selector);
+  if (at < 0) return '';
+  const open = source.indexOf('{', at);
+  const close = source.indexOf('}', open);
+  return open < 0 || close < 0 ? '' : source.slice(open, close);
+};
+
 describe('S61-A preview paint contract (css)', () => {
   it('blurs the backdrop art harder and lightens the scrim so the art reads', () => {
     expect(previewRule('.tv-preview-backdrop-image')).toMatch(
@@ -480,7 +496,7 @@ describe('S61-A preview paint contract (css)', () => {
     expect(action).toMatch(/background:\s*rgb\(8 17 28 \/ 62%\)/);
     expect(action).toMatch(/backdrop-filter:\s*blur\(14px\)/);
 
-    const focused = previewRule(".tv-preview-action[data-focused='true']");
+    const focused = ruleBlockAfter(".tv-preview-action[data-focused='true']");
     expect(focused).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
     expect(focused).toMatch(/box-shadow:[^;]*var\(--tv-brand-from\)/);
     expect(focused).not.toMatch(/var\(--accent\)/);
@@ -499,16 +515,20 @@ describe('S61-A preview paint contract (css)', () => {
 });
 
 describe('S62 preview framing contract (css)', () => {
-  it('centres the poster+info group on wide panels via auto margins on a shrink-to-fit body', () => {
+  it('centres the poster+info group on wide panels via auto margins on a shrink-to-fit wrapper', () => {
+    const stack = previewRule('.tv-preview-stack');
     const body = previewRule('.tv-preview-body');
 
-    // POSITIVO: o corpo encolhe ao grupo e as margens automáticas dividem a área útil igual
-    // dos dois lados — na horizontal e na vertical, dentro do contêiner flex do preview.
-    expect(body).toMatch(/margin:\s*auto/);
+    // POSITIVO (S64): o wrapper (pill + grupo) encolhe ao conteúdo e as margens automáticas
+    // dividem a área útil igual dos dois lados — na horizontal e na vertical.
+    expect(stack).toMatch(/margin:\s*auto/);
+    expect(stack).toMatch(/width:\s*fit-content/);
     expect(body).toMatch(/width:\s*fit-content/);
     expect(body).toMatch(/max-width:\s*100%/);
-    // NEGATIVO: o corpo não ocupa mais a largura toda encostado à esquerda.
+    // NEGATIVOS: o corpo não ocupa mais a largura toda encostado à esquerda nem centra sozinho
+    // (a centralização é do wrapper inteiro, pill inclusa).
     expect(body).not.toMatch(/(?<!max-)width:\s*100%/);
+    expect(body).not.toMatch(/margin:\s*auto/);
     // GUARDA: o tamanho aprovado do poster não muda com o enquadramento.
     expect(previewRule('.tv-preview-poster')).toMatch(/width:\s*360px/);
   });
@@ -522,5 +542,39 @@ describe('S62 preview framing contract (css)', () => {
     expect(media).toMatch(/\.tv-preview-body \{[^}]*align-items:\s*center/);
     // GUARDA: o tamanho aprovado do poster móvel não muda.
     expect(media).toMatch(/\.tv-preview-poster \{[^}]*width:\s*min\(320px,\s*80vw\)/);
+  });
+});
+
+describe('S64 Voltar pill', () => {
+  it('does not list the old back stop but paints the Voltar pill before the actions', async () => {
+    renderPreview();
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+
+    // NEGATIVO: o stop listado antigo não existe mais, em nenhuma das três formas.
+    expect(screen.queryByRole('button', { name: /Voltar para a estante/ })).toBeNull();
+    expect(document.querySelector('[data-action-id="back"]')).toBeNull();
+    expect(document.querySelector('[data-tv-preview-icon="home"]')).toBeNull();
+
+    // POSITIVO: a pill existe com glifo e texto, antes do grupo de ações no documento.
+    const pill = screen.getByRole('button', { name: 'Voltar' });
+    expect(pill.textContent).toContain('←');
+    expect(pill.textContent).toContain('Voltar');
+    const actions = document.querySelector('.tv-preview-actions');
+    expect(actions).not.toBeNull();
+    expect(
+      pill.compareDocumentPosition(actions as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('paints the pill in the action glass family with the coral focus', () => {
+    const pill = previewRule('.tv-preview-voltar-pill');
+    expect(pill).toMatch(/border-radius:\s*999px/);
+    expect(pill).toMatch(/background:\s*rgb\(8 17 28 \/ 62%\)/);
+    expect(pill).toMatch(/backdrop-filter:\s*blur\(14px\)/);
+
+    const focused = ruleBlockAfter(".tv-preview-voltar-pill[data-focused='true']");
+    expect(focused).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
+    expect(focused).toMatch(/box-shadow:[^;]*var\(--tv-brand-from\)/);
+    expect(pill + focused).not.toMatch(/var\(--accent\)/);
   });
 });

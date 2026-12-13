@@ -63,37 +63,9 @@ export const previewStopMap = (count: number): TvStopMap => [{ axis: 'vertical',
 const stopLabel = (stop: PreviewStop): string =>
   stop.description === '' ? stop.label : `${stop.label}: ${stop.description}`;
 
-/**
- * The home glyph for «Voltar para a estante» (S61-A), drawn in the same 24×24 stroke the
- * rail and row icons use — the back stop has no desktop row to borrow a mark from, and the
- * shelf it returns to is the one screen every TV glyph already names.
- */
-function HomeIcon(): ReactElement {
-  return (
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M4 10.5L12 3.5l8 7" />
-      <path d="M6.5 9v10.5h11V9" />
-      <path d="M10 19.5v-5.5h4v5.5" />
-    </svg>
-  );
-}
-
 /** The glyph one stop leads with: the established marks, named by `previewActions`. */
 function StopIcon({ icon }: { icon: PreviewActionIcon }): ReactElement {
   switch (icon) {
-    case 'home':
-      return <HomeIcon />;
     case 'download':
       return <DownloadIcon />;
     case 'follow':
@@ -161,15 +133,53 @@ export function PreviewNotices({
   );
 }
 
+/**
+ * The way out of the preview (S64): a pill above the group, first card of the same ring the
+ * actions walk. It runs the screen's own leave verb (`usePreviewLeave`, S57) — the identical
+ * action the removed «Voltar para a estante» stop held — and it is painted live even while
+ * an add is in flight, exactly as that stop was.
+ */
+export function PreviewBackPill({
+  ring,
+  onLeave,
+}: {
+  ring: TvFocusApi;
+  onLeave: () => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className="tv-preview-voltar-pill"
+      data-tv-preview-voltar
+      data-focused={ring.isFocused(0, 0) ? 'true' : 'false'}
+      tabIndex={-1}
+      ref={ring.registerCard(0, 0)}
+      onClick={() => {
+        ring.focusOn(0, 0);
+        onLeave();
+      }}
+      aria-label="Voltar"
+    >
+      <span className="tv-preview-voltar-glyph" data-tv-preview-voltar-glyph aria-hidden="true">
+        ←
+      </span>
+      Voltar
+    </button>
+  );
+}
+
 /** The row of large buttons the ring walks, one per stop of the preview. */
 export function PreviewActions({
   stops,
   adding,
   ring,
+  indexOffset = 0,
 }: {
   stops: readonly PreviewStop[];
   adding: boolean;
   ring: TvFocusApi;
+  /** Ring index of the first action: 1 when the Voltar pill holds index 0 (S64). */
+  indexOffset?: number;
 }): ReactElement {
   return (
     <div className="tv-preview-actions" role="group" aria-label="Ações da prévia">
@@ -181,11 +191,11 @@ export function PreviewActions({
           data-tv-card
           data-action-id={stop.key}
           data-tone={stop.tone}
-          data-focused={ring.isFocused(0, index) ? 'true' : 'false'}
+          data-focused={ring.isFocused(0, index + indexOffset) ? 'true' : 'false'}
           tabIndex={-1}
-          ref={ring.registerCard(0, index)}
+          ref={ring.registerCard(0, index + indexOffset)}
           onClick={() => {
-            ring.focusOn(0, index);
+            ring.focusOn(0, index + indexOffset);
             stop.run?.();
           }}
           aria-label={stopLabel(stop)}
@@ -199,9 +209,7 @@ export function PreviewActions({
             <StopIcon icon={stop.icon} />
           </span>
           <span className="tv-preview-action-text">
-            <span className="tv-preview-action-label">
-              {adding && stop.key !== 'back' ? 'Adicionando…' : stop.label}
-            </span>
+            <span className="tv-preview-action-label">{adding ? 'Adicionando…' : stop.label}</span>
             <span className="tv-preview-action-description">{stop.description}</span>
           </span>
         </button>
