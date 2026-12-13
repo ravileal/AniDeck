@@ -272,7 +272,7 @@ describe('the centred group is a floating glass pill (Frente B)', () => {
     expect(focus).toContain('background: var(--text)');
   });
 
-  it('wears the same glass on the search field wrapper, without painting the field itself', () => {
+  it('wears the same glass on the search field wrapper, with the field itself a gradient pill (S63)', () => {
     const field = blockOf(navCss(), '.tv-topnav-field');
     const inner = blockOf(navCss(), '.tv-topnav-field .tv-rail-search-field');
 
@@ -280,8 +280,11 @@ describe('the centred group is a floating glass pill (Frente B)', () => {
     expect(field).toContain('backdrop-filter:');
     expect(field).toContain('border-radius: 999px');
     expect(field).toMatch(/border:\s*1px solid/);
-    // NEGATIVO: o campo interno segue transparente (correção v5, pinada em TvShellPage).
-    expect(inner).toContain('background: transparent');
+    // S63 supersedes the v5 transparent field: inside the glass wrapper the field now paints
+    // its own dark translucent pill with the brand-gradient border (pinned in TvShellPage too).
+    expect(inner).toContain('var(--tv-brand-cyan)');
+    expect(inner).toContain('var(--tv-brand-from)');
+    expect(inner).not.toContain('background: transparent');
   });
 
   it('keeps the wordmark outside the pill and follows the current screen through the ring states', () => {

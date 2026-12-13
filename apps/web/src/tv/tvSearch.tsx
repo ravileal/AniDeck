@@ -20,6 +20,36 @@ export { TV_RAIL_SEARCH_DEBOUNCE_MS };
 /** Below two characters the term is not a query and never reaches the api. */
 export const TV_RAIL_SEARCH_MIN_CHARS = 2;
 
+/**
+ * Recent searches (S63), local only: the terms the viewer confirmed, newest first, written to
+ * `localStorage` and never to the server. The cap is the dropdown's own size — eight rows fit
+ * under the field without covering the wall.
+ */
+const RECENTS_STORAGE_KEY = 'anideck:tv-recent-searches';
+const RECENT_SEARCH_LIMIT = 8;
+
+function readRecents(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENTS_STORAGE_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((term): term is string => typeof term === 'string' && term.trim() !== '')
+      .slice(0, RECENT_SEARCH_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+function writeRecents(terms: readonly string[]): void {
+  try {
+    window.localStorage.setItem(RECENTS_STORAGE_KEY, JSON.stringify(terms));
+  } catch {
+    // Storage unavailable (private mode, quota): the recents simply do not persist.
+  }
+}
+
 export interface TvSearch {
   /** What the viewer typed, untrimmed: it is what the field paints. */
   term: string;
@@ -51,6 +81,10 @@ export interface TvSearch {
   clear: () => void;
   /** Open the TV preview of one answer (`/tv/anilist/:id`). */
   open: (anime: AnimeMetadataDTO) => void;
+  /** The confirmed terms, newest first — local only, never sent to the api. */
+  recents: readonly string[];
+  /** Forget one recent term (the dropdown's ×); the rest keep their order. */
+  removeRecent: (term: string) => void;
 }
 
 /** The search of a screen mounted without a shell. */
@@ -70,6 +104,8 @@ export const NO_SEARCH: TvSearch = Object.freeze({
   setTerm: () => {},
   clear: () => {},
   open: () => {},
+  recents: [],
+  removeRecent: () => {},
 });
 
 export const TvSearchContext = createContext<TvSearch>(NO_SEARCH);
@@ -111,15 +147,44 @@ export function TvSearchProvider({ children }: { children: ReactNode }): ReactEl
     setFieldToken((current) => current + 1);
   }, [reset]);
 
+  const [recents, setRecents] = useState<string[]>(readRecents);
+
+  /**
+   * The one place a term becomes a recent (S63): confirming a search — Enter on the top
+   * answer or a pick on the wall — goes through `open`, so the record rules (trim, dedupe to
+   * the top, cap) live here and nowhere else.
+   */
+  const recordRecent = useCallback((value: string): void => {
+    const trimmed = value.trim();
+    if (trimmed === '') return;
+    setRecents((current) => {
+      const next = [trimmed, ...current.filter((recent) => recent !== trimmed)].slice(
+        0,
+        RECENT_SEARCH_LIMIT,
+      );
+      writeRecents(next);
+      return next;
+    });
+  }, []);
+
+  const removeRecent = useCallback((value: string): void => {
+    setRecents((current) => {
+      const next = current.filter((recent) => recent !== value);
+      writeRecents(next);
+      return next;
+    });
+  }, []);
+
   const open = useCallback(
     (anime: AnimeMetadataDTO): void => {
+      recordRecent(term);
       // `?tv=1` keeps a laptop preview in the 10-foot layout; the state is what Voltar gives back.
       navigate(
         { pathname: `/tv/anilist/${String(anime.anilistId)}`, search: locationSearch },
         { state: searchReturnOf('result', term) },
       );
     },
-    [locationSearch, navigate, term],
+    [locationSearch, navigate, recordRecent, term],
   );
 
   const value = useMemo<TvSearch>(
@@ -139,6 +204,8 @@ export function TvSearchProvider({ children }: { children: ReactNode }): ReactEl
       setTerm,
       clear,
       open,
+      recents,
+      removeRecent,
     }),
     [
       active,
@@ -151,6 +218,8 @@ export function TvSearchProvider({ children }: { children: ReactNode }): ReactEl
       fieldToken,
       open,
       query,
+      recents,
+      removeRecent,
       results,
       searching,
       term,

@@ -1341,8 +1341,9 @@ describe('the open field: the cour first, the arrow back, one loading', () => {
     fireEvent.keyDown(window, { key: 's' });
 
     const back = screen.getByRole('button', { name: 'Voltar ao menu' });
-    // The arrow is the first control of the field: the left edge of the expanded bar.
-    expect(back.closest('.tv-rail-search-field')?.firstElementChild).toBe(back);
+    // S63: the arrow stands OUTSIDE the field pill, as its left neighbour in the bar's row.
+    expect(back.closest('.tv-rail-search-field')).toBeNull();
+    expect(back.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(back);
     await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
@@ -1823,19 +1824,21 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
 
 /** The measureable side of the same corrections: the stylesheet's own numbers and the icon files. */
 describe('the v5 corrections, measured in the stylesheets and assets', () => {
-  it('gives the wordmark 40px and the field the page background, not a lighter pill', () => {
+  it('gives the wordmark 40px and the field a translucent gradient pill (S63 supersedes v5)', () => {
     expect(declarations(navCss(), '.tv-topnav').background).toBe('transparent');
     expect(declarations(navCss(), '.tv-topnav')['border-bottom']).toBeUndefined();
     expect(declarations(navCss(), '.tv-topnav-brand-img').height).toBe('40px');
-    expect(declarations(navCss(), '.tv-topnav-field .tv-rail-search-field').background).toBe(
-      'transparent',
-    );
+    // S63: the operator's field is a dark translucent pill with a brand-gradient border at
+    // rest (the v5 transparent field is superseded); the wrapper glass is unchanged.
+    const fieldRule = declarations(navCss(), '.tv-topnav-field .tv-rail-search-field');
+    expect(fieldRule.background).not.toBe('transparent');
+    expect(fieldRule.background).toContain('var(--tv-brand-cyan)');
+    expect(fieldRule.background).toContain('var(--tv-brand-from)');
   });
 
-  it('draws the arrow back with the brand ring and its glow', () => {
-    const ring = declarations(navCss(), '.tv-rail-search-back::before');
-    expect(ring.background).toBe('var(--tv-brand-grad)');
-    expect(px(ring.padding)).toBe(3);
+  it('draws the arrow back as a plain glyph — no circle, focus keeps the brand glow (S63)', () => {
+    // NEGATIVO: the round ring band of v5 is gone; the glyph stands alone at rest.
+    expect(declarations(navCss(), '.tv-rail-search-back::before')).toEqual({});
     const focus = declarations(navCss(), '.tv-rail-search-back:focus');
     expect(focus['box-shadow']).toContain('28px');
     expect(focus['box-shadow']).toContain('44px');

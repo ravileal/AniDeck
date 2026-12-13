@@ -191,19 +191,38 @@
   padding: 6px;
 }
 
+/*
+ * S63: the row is [back arrow][field column] — the arrow stands OUTSIDE the field pill, as its
+ * left neighbour, and the column carries the field and the recents dropdown under it.
+ */
 .tv-topnav-field .tv-rail-search {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
   width: 100%;
+}
+
+.tv-topnav-field .tv-rail-search-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .tv-topnav-field .tv-rail-search-field {
   height: 58px;
   padding: 0 18px;
-  border-width: 3px;
-  border-radius: 20px;
-  /* Operator's v5 correction 1: the field wears the page's own background, never a lighter pill. */
-  background: transparent;
-  /* Correction 11: the focus is the mode's ring — the brand gradient and its glow, not a token line. */
-  border-color: transparent;
+  /* S63: a ~2px brand-gradient border at rest (cyan → pink → amber) over a dark translucent
+   * fill with blur — superseding the v5 transparent field. The gradient rides as a border-box
+   * background layer under a transparent border; the translucent fill is the padding-box layer. */
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(rgb(9 11 16 / 45%), rgb(9 11 16 / 45%)) padding-box,
+    linear-gradient(90deg, var(--tv-brand-cyan), var(--tv-brand-from), var(--tv-brand-to))
+      border-box;
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  backdrop-filter: blur(18px) saturate(1.45);
 }
 
 .tv-topnav-field .tv-rail-search-field::after {
@@ -211,8 +230,8 @@
   position: absolute;
   inset: -3px;
   padding: 3px;
-  /* 20px of the field + the 3px the band is drawn outside it (operator's v7 defect 5). */
-  border-radius: calc(20px + 3px);
+  /* The field is a full capsule since S63; the focus band keeps its 3px outside the border. */
+  border-radius: calc(999px + 3px);
   background: var(--tv-brand-grad);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
@@ -245,8 +264,8 @@
 /* --- the arrow back to the menu (operator's v5 correction 9) --------------- */
 
 /*
- * The field's left edge is the way out: a round arrow that returns to Biblioteca · Lançamentos ·
- * Buscar. Its focus is the mode's ring — the brand gradient as the ring and the brand's glow —
+ * The way out, outside the field pill (S63): a plain arrow glyph that returns to
+ * Biblioteca · Lançamentos · Buscar — no circle at rest. Its focus keeps the brand glow,
  * never the browser's outline.
  */
 .tv-rail-search-back {
@@ -269,26 +288,6 @@
     box-shadow 120ms ease;
 }
 
-.tv-rail-search-back::before {
-  content: '';
-  position: absolute;
-  inset: -3px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--tv-brand-grad);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-
 .tv-rail-search-back:hover {
   color: var(--text);
 }
@@ -301,11 +300,6 @@
   box-shadow:
     0 0 28px rgb(255 77 141 / 45%),
     0 0 44px rgb(255 154 61 / 30%);
-}
-
-.tv-rail-search-back:focus::before,
-.tv-rail-search-back:focus-visible::before {
-  opacity: 1;
 }
 
 /* --- the clear button of the field (operator's v6 defect 9) ----------------- */
@@ -360,6 +354,114 @@
 .tv-topnav-field .tv-rail-search-clear:focus::before,
 .tv-topnav-field .tv-rail-search-clear:focus-visible::before {
   opacity: 1;
+}
+
+/* --- recent searches, under the field (S63) --------------------------------- */
+
+/*
+ * The dropdown rides under the field at the field's own width and overlays the wall instead of
+ * pushing it: absolute against the field column, below the bar. Same glass family as the pill
+ * (S61), a step darker so the terms stay readable over any backdrop art (S52).
+ */
+.tv-rail-search-dropdown {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  left: 0;
+  z-index: 60;
+  padding: 12px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 24px;
+  background: rgb(9 11 16 / 72%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  backdrop-filter: blur(18px) saturate(1.45);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 45%);
+}
+
+.tv-rail-search-recent-header {
+  margin: 2px 4px 8px;
+  color: var(--tv-brand-cyan);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tv-rail-search-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tv-rail-search-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tv-rail-search-recent-pick {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tv-rail-search-recent-pick:hover,
+.tv-rail-search-recent-pick:focus-visible {
+  background: rgb(255 255 255 / 8%);
+  outline: none;
+}
+
+.tv-rail-search-recent-clock {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.tv-rail-search-recent-clock svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.tv-rail-search-recent-term {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tv-rail-search-recent-remove {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tv-rail-search-recent-remove:hover,
+.tv-rail-search-recent-remove:focus-visible {
+  background: rgb(255 255 255 / 8%);
+  color: var(--text);
+  outline: none;
 }
 
 /* --- the right column ------------------------------------------------------ */
@@ -448,8 +550,12 @@
    * placeholder whole (measured after: field 263px, input 141px). The field itself is untouched
    * (S54/S56) — only its wrapper's width and padding change, on phones only.
    */
+  /*
+   * S63: the back arrow (40px) + row gap (12px) now ride inside the wrapper, so the wrapper
+   * grows by that 52px to hand the field back its full useful width from the S61-INT fix.
+   */
   .tv-topnav-field {
-    width: min(760px, 70vw);
+    width: min(760px, calc(70vw + 52px));
     padding: 4px;
   }
 

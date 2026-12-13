@@ -6822,15 +6822,15 @@
       "statements": 1
     },
     "apps/web/src/tv/components/TvRailSearch.test.tsx": {
-      "complexity": 1,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 1,
+      "complexity": 6,
+      "cognitive": 8,
+      "depth": 3,
+      "params": 2,
       "statements": 12
     },
     "apps/web/src/tv/components/TvRailSearch.tsx": {
-      "lines": 315,
-      "functionLines": 220,
+      "lines": 381,
+      "functionLines": 285,
       "complexity": 31,
       "cognitive": 27,
       "depth": 2,
@@ -8789,13 +8789,13 @@
       "statements": 16
     },
     "apps/web/src/tv/tvSearch.tsx": {
-      "lines": 161,
-      "functionLines": 72,
-      "complexity": 2,
-      "cognitive": 1,
-      "depth": 0,
+      "lines": 230,
+      "functionLines": 105,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 2,
       "params": 1,
-      "statements": 14
+      "statements": 17
     },
     "apps/web/src/tv/tvSearchReturn.test.ts": {
       "complexity": 1,

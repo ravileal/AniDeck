@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
-import type { KeyboardEvent, ReactElement } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { FocusEvent, KeyboardEvent, ReactElement } from 'react';
+import { HistoryIcon } from '../../pages/components/icons';
 import { useTvStage } from '../tvStage';
 import { useTvSearch } from '../tvSearch';
 import { TV_BACK_KEY_CODE } from '../focus/constants';
@@ -105,6 +106,8 @@ export function TvRailSearch({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const backRef = useRef<HTMLButtonElement | null>(null);
   const clearRef = useRef<HTMLButtonElement | null>(null);
+  /** The recents dropdown is open while the ring is anywhere inside this control (S63). */
+  const [focusedWithin, setFocusedWithin] = useState(false);
 
   /** The request is answered once, with the browser's focus and nothing else. */
   useEffect(() => {
@@ -130,6 +133,34 @@ export function TvRailSearch({
     input.focus();
     const end = input.value.length;
     input.setSelectionRange(end, end);
+  };
+
+  /*
+   * The × at the field's right edge (S63): with a term it is «Limpar» — clears and leaves the
+   * caret in the field, exactly as before. Empty, it is the way out: the same door as the
+   * arrow (`onBack`, the menu), falling back to `onDismiss` on the rail mount that has no menu.
+   */
+  const activateX = (): void => {
+    if (search.term !== '') {
+      search.clear();
+      focusInput();
+      return;
+    }
+    (onBack ?? onDismiss)?.();
+  };
+
+  /** The dropdown shows only in the top bar (`onBack` present), empty and focused (S63). */
+  const showRecents =
+    onBack !== undefined && focusedWithin && search.term === '' && search.recents.length > 0;
+
+  const pickRecent = (recent: string): void => {
+    search.setTerm(recent);
+    focusInput();
+  };
+
+  const removeRecent = (recent: string): void => {
+    search.removeRecent(recent);
+    focusInput();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -220,71 +251,77 @@ export function TvRailSearch({
   };
 
   return (
-    <div className="tv-rail-search" data-tv-rail-search>
-      <div className="tv-rail-search-field">
-        {onBack === undefined ? null : (
-          <button
-            ref={backRef}
-            type="button"
-            className="tv-rail-search-back"
-            aria-label="Voltar ao menu"
-            onClick={onBack}
-            onKeyDown={(event) => {
-              // S56: the remote's Voltar from the arrow is the arrow itself — back to the menu.
-              if (isRemoteBack(event)) {
-                event.preventDefault();
-                event.stopPropagation();
-                onBack();
-                return;
-              }
-              // A remote's OK is Enter: the arrow is the same door as the click.
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.stopPropagation();
-                onBack();
-                return;
-              }
-              // `→` leaves the arrow towards the text it belongs to (defect 8): never a dead end.
-              if (event.key === 'ArrowRight') {
-                event.preventDefault();
-                event.stopPropagation();
-                focusInput();
-              }
-            }}
-          >
-            <BackArrow />
-          </button>
-        )}
-        <span className="tv-rail-search-icon" aria-hidden="true">
-          <SearchIcon />
-        </span>
-        <input
-          ref={inputRef}
-          className="tv-rail-search-input"
-          type="search"
-          role="searchbox"
-          aria-label="Buscar anime no AniList"
-          placeholder="Buscar anime"
-          autoComplete="off"
-          value={search.term}
-          onChange={(event) => search.setTerm(event.target.value)}
-          onKeyDown={onKeyDown}
-        />
-        {search.term === '' ? null : (
+    <div
+      className="tv-rail-search"
+      data-tv-rail-search
+      onFocus={() => setFocusedWithin(true)}
+      onBlur={(event: FocusEvent<HTMLDivElement>) => {
+        const next = event.relatedTarget as Node | null;
+        if (next !== null && event.currentTarget.contains(next)) return;
+        setFocusedWithin(false);
+      }}
+    >
+      {onBack === undefined ? null : (
+        <button
+          ref={backRef}
+          type="button"
+          className="tv-rail-search-back"
+          aria-label="Voltar ao menu"
+          onClick={onBack}
+          onKeyDown={(event) => {
+            // S56: the remote's Voltar from the arrow is the arrow itself — back to the menu.
+            if (isRemoteBack(event)) {
+              event.preventDefault();
+              event.stopPropagation();
+              onBack();
+              return;
+            }
+            // A remote's OK is Enter: the arrow is the same door as the click.
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              event.stopPropagation();
+              onBack();
+              return;
+            }
+            // `→` leaves the arrow towards the text it belongs to (defect 8): never a dead end.
+            if (event.key === 'ArrowRight') {
+              event.preventDefault();
+              event.stopPropagation();
+              focusInput();
+            }
+          }}
+        >
+          <BackArrow />
+        </button>
+      )}
+      <div className="tv-rail-search-main">
+        <div className="tv-rail-search-field">
+          <span className="tv-rail-search-icon" aria-hidden="true">
+            <SearchIcon />
+          </span>
+          <input
+            ref={inputRef}
+            className="tv-rail-search-input"
+            type="search"
+            role="searchbox"
+            aria-label="Buscar anime no AniList"
+            placeholder="Buscar animes, episodios, personagens..."
+            autoComplete="off"
+            value={search.term}
+            onChange={(event) => search.setTerm(event.target.value)}
+            onKeyDown={onKeyDown}
+          />
           <button
             ref={clearRef}
             type="button"
             className="tv-rail-search-clear"
-            aria-label="Limpar busca"
-            onClick={() => {
-              search.clear();
-              focusInput();
-            }}
+            aria-label={search.term === '' ? 'Fechar busca' : 'Limpar busca'}
+            onClick={activateX}
             onKeyDown={(event) => {
               /*
-               * `←` goes back to the text; OK clears and leaves the caret where the viewer types
-               * (defect 9). Both swallow the press: the bar and the wall behind it own no part of
-               * this row. S56: the remote's Voltar from here is the arrow's door too.
+               * `←` goes back to the text; OK activates the × (clear with a term, the way out
+               * empty — S63). Both swallow the press: the bar and the wall behind it own no part
+               * of this row. S56: the remote's Voltar from here is the arrow's door too.
                */
               if (isRemoteBack(event)) {
                 event.preventDefault();
@@ -301,14 +338,43 @@ export function TvRailSearch({
               if (event.key === 'Enter') {
                 event.preventDefault();
                 event.stopPropagation();
-                search.clear();
-                focusInput();
+                activateX();
               }
             }}
           >
             ×
           </button>
-        )}
+        </div>
+        {showRecents ? (
+          <div className="tv-rail-search-dropdown" data-tv-recent-searches>
+            <p className="tv-rail-search-recent-header">Pesquisas recentes</p>
+            <ul className="tv-rail-search-recent-list">
+              {search.recents.map((recent) => (
+                <li key={recent} className="tv-rail-search-recent-item">
+                  <button
+                    type="button"
+                    className="tv-rail-search-recent-pick"
+                    aria-label={recent}
+                    onClick={() => pickRecent(recent)}
+                  >
+                    <span className="tv-rail-search-recent-clock" aria-hidden="true">
+                      <HistoryIcon />
+                    </span>
+                    <span className="tv-rail-search-recent-term">{recent}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="tv-rail-search-recent-remove"
+                    aria-label={`Remover ${recent}`}
+                    onClick={() => removeRecent(recent)}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
     </div>
   );
