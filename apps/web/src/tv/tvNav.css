@@ -73,12 +73,11 @@
 }
 
 /*
- * The glass itself, shared: the group at rest (`.tv-topnav-items`) and the search field that
- * replaces it (`.tv-topnav-field`) wear the same floating surface, so the bar's centre never
- * changes skin when the search opens.
+ * The glass itself: the group at rest (`.tv-topnav-items`) wears the floating surface. The
+ * search row that replaces it (S66) wears no wrapper skin — its back pill and field capsule
+ * each carry their own translucent glass (below).
  */
-.tv-topnav-items,
-.tv-topnav-field {
+.tv-topnav-items {
   border: 1px solid rgb(255 255 255 / 16%);
   border-radius: 999px;
   background: rgb(9 11 16 / 45%);
@@ -188,7 +187,7 @@
   justify-self: center;
   width: min(760px, 56vw);
   min-width: 0;
-  padding: 6px;
+  padding: 0;
 }
 
 /*
@@ -212,49 +211,25 @@
 .tv-topnav-field .tv-rail-search-field {
   height: 58px;
   padding: 0 18px;
-  /* S63: a ~2px brand-gradient border at rest (cyan → pink → amber) over a dark translucent
-   * fill with blur — superseding the v5 transparent field. The gradient rides as a border-box
-   * background layer under a transparent border; the translucent fill is the padding-box layer. */
-  border: 2px solid transparent;
+  /* S66: dark translucent fill with a NEUTRAL border — no brand-gradient border any more
+   * (operator). Focus reads through a brighter neutral border + soft ring, never colour. */
+  border: 1px solid rgb(255 255 255 / 16%);
   border-radius: 999px;
-  background:
-    linear-gradient(rgb(9 11 16 / 45%), rgb(9 11 16 / 45%)) padding-box,
-    linear-gradient(90deg, var(--tv-brand-cyan), var(--tv-brand-from), var(--tv-brand-to))
-      border-box;
+  /* S66: the same whitish glass as the menu's current-item pill — translucent white, not dark. */
+  background: rgb(255 255 255 / 12%);
+  box-shadow:
+    0 18px 44px rgb(0 0 0 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 9%);
   -webkit-backdrop-filter: blur(18px) saturate(1.45);
   backdrop-filter: blur(18px) saturate(1.45);
 }
 
-.tv-topnav-field .tv-rail-search-field::after {
-  content: '';
-  position: absolute;
-  inset: -3px;
-  padding: 3px;
-  /* The field is a full capsule since S63; the focus band keeps its 3px outside the border. */
-  border-radius: calc(999px + 3px);
-  background: var(--tv-brand-grad);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-
 .tv-topnav-field .tv-rail-search-field:focus-within {
-  border-color: transparent;
+  border-color: rgb(255 255 255 / 45%);
   box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
-}
-
-.tv-topnav-field .tv-rail-search-field:focus-within::after {
-  opacity: 1;
+    0 0 0 3px rgb(255 255 255 / 18%),
+    0 18px 44px rgb(0 0 0 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 9%);
 }
 
 .tv-topnav-field .tv-rail-search-input {
@@ -264,9 +239,9 @@
 /* --- the arrow back to the menu (operator's v5 correction 9) --------------- */
 
 /*
- * The way out, outside the field pill (S63): a plain arrow glyph that returns to
- * Biblioteca · Lançamentos · Buscar — no circle at rest. Its focus keeps the brand glow,
- * never the browser's outline.
+ * The way out, as its own pill outside the field (S66): a glass capsule the field's height,
+ * returning to Biblioteca · Lançamentos · Buscar. Its focus keeps the brand glow, never the
+ * browser's outline.
  */
 .tv-rail-search-back {
   position: relative;
@@ -274,29 +249,35 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
+  height: 58px;
+  padding: 0 18px;
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  backdrop-filter: blur(18px) saturate(1.45);
+  box-shadow:
+    0 18px 44px rgb(0 0 0 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 9%);
+  background: rgb(255 255 255 / 12%);
+  border: 1px solid rgb(255 255 255 / 16%);
   border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
+  color: var(--text);
   cursor: pointer;
   transition:
     background 120ms ease,
+    border-color 120ms ease,
     color 120ms ease,
     box-shadow 120ms ease;
 }
 
 .tv-rail-search-back:hover {
-  color: var(--text);
+  background: rgb(255 255 255 / 10%);
 }
 
 .tv-rail-search-back:focus,
 .tv-rail-search-back:focus-visible {
   outline: none;
+  border-color: rgb(255 255 255 / 45%);
   color: var(--text);
-  background: rgb(255 255 255 / 8%);
+  background: rgb(255 255 255 / 10%);
   box-shadow:
     0 0 28px rgb(255 77 141 / 45%),
     0 0 44px rgb(255 154 61 / 30%);
@@ -551,12 +532,12 @@
    * (S54/S56) — only its wrapper's width and padding change, on phones only.
    */
   /*
-   * S63: the back arrow (40px) + row gap (12px) now ride inside the wrapper, so the wrapper
-   * grows by that 52px to hand the field back its full useful width from the S61-INT fix.
+   * S66: the back pill (~56px) + row gap (12px) ride beside the field inside the now-transparent
+   * wrapper, so the wrapper grows by that 68px to hand the field its full useful width.
    */
   .tv-topnav-field {
-    width: min(760px, calc(70vw + 52px));
-    padding: 4px;
+    width: min(760px, calc(70vw + 68px));
+    padding: 0;
   }
 
   .tv-topnav-item {

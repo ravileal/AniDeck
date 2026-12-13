@@ -100,9 +100,9 @@ export function TvPreviewPage(): ReactElement {
     <section className="tv-preview" aria-label="Prévia do anime" data-tv-preview>
       <PreviewBackdrop cover={backdropArt} />
 
-      <div className="tv-preview-stack">
-        <PreviewBackPill ring={ring} onLeave={leave} />
+      <PreviewBackPill ring={ring} onLeave={leave} />
 
+      <div className="tv-preview-stack">
         <div className="tv-preview-body">
           <PreviewPoster cover={cover} title={title} />
 

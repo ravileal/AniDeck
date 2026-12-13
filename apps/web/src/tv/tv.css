@@ -1463,9 +1463,13 @@
 /* The way out (S64): the same glass family as the action cards, in a pill at the group's
    top-left corner. Focused it wears the actions' coral ring and glow, verbatim. */
 .tv-preview-voltar-pill {
+  /* S66: out of the stack flow, pinned clear of the top-left corner (below the bar). */
+  position: absolute;
+  top: 36px;
+  left: 72px;
+  z-index: 6;
   display: inline-flex;
   align-items: center;
-  align-self: flex-start;
   gap: 10px;
   padding: 14px 22px;
   border: 1px solid var(--tv-light-22);
@@ -1488,8 +1492,10 @@
 .tv-preview-voltar-glyph {
   display: inline-flex;
   align-items: center;
+  height: 1em;
   font-size: 22px;
   line-height: 1;
+  transform: translateY(1px);
 }
 
 .tv-preview-poster {
@@ -1647,6 +1653,15 @@
 @media (max-width: 760px) {
   .tv-preview {
     padding: 24px;
+  }
+
+  .tv-preview-voltar-pill {
+    top: 20px;
+    left: 32px;
+  }
+
+  .tv-preview-stack {
+    padding-top: 76px;
   }
 
   .tv-preview-body {

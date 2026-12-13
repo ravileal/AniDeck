@@ -240,10 +240,14 @@ describe('the field’s arrow gives the ring back to the menu (defect 6)', () =>
 
 describe('the centred group is a floating glass pill (Frente B)', () => {
   it('paints the container translucent with blur, a thin border and a floating shadow', () => {
-    /* The glass is the shared rule of the group and the field (`.tv-topnav-items,`). */
-    const pill = blockOf(navCss(), '.tv-topnav-items,');
+    /* The glass is the group rule (`.tv-topnav-items`); the search row wears its own pills (S66).
+       The layout rule of the same selector comes first in the sheet, so anchor on the border. */
+    const pill =
+      /\.tv-topnav-items \{[^}]*border: 1px solid rgb\(255 255 255 \/ 16%\);[^}]*\}/.exec(
+        navCss(),
+      )?.[0];
 
-    expect(pill).not.toBe('');
+    expect(pill).not.toBeUndefined();
     // POSITIVO: glass translúcido sobre a arte — blur, alpha no fundo, borda fina e sombra.
     expect(pill).toContain('backdrop-filter:');
     expect(pill).toContain('blur(');
@@ -272,19 +276,26 @@ describe('the centred group is a floating glass pill (Frente B)', () => {
     expect(focus).toContain('background: var(--text)');
   });
 
-  it('wears the same glass on the search field wrapper, with the field itself a gradient pill (S63)', () => {
+  it('wears neutral glass pills on the search row — back pill outside, field without gradient (S66)', () => {
     const field = blockOf(navCss(), '.tv-topnav-field');
     const inner = blockOf(navCss(), '.tv-topnav-field .tv-rail-search-field');
+    const back = blockOf(navCss(), '.tv-rail-search-back');
 
-    // POSITIVO: o invólucro do campo é a mesma pill glass do grupo.
-    expect(field).toContain('backdrop-filter:');
-    expect(field).toContain('border-radius: 999px');
-    expect(field).toMatch(/border:\s*1px solid/);
-    // S63 supersedes the v5 transparent field: inside the glass wrapper the field now paints
-    // its own dark translucent pill with the brand-gradient border (pinned in TvShellPage too).
-    expect(inner).toContain('var(--tv-brand-cyan)');
-    expect(inner).toContain('var(--tv-brand-from)');
-    expect(inner).not.toContain('background: transparent');
+    // POSITIVO: o invólucro é só layout (sem pele de pill); quem veste o glass são as cápsulas.
+    expect(field).not.toContain('backdrop-filter:');
+    expect(field).not.toContain('border-radius: 999px');
+    // S66 supersedes the S63 gradient field: the capsule is dark translucent with a NEUTRAL
+    // border — no brand-gradient anywhere in the field rule (pinned in TvShellPage too).
+    expect(inner).toMatch(/border:\s*1px solid rgb\(255 255 255 \/ 16%\)/);
+    expect(inner).toMatch(/background:\s*rgb\(255 255 255 \/ 12%\)/);
+    expect(inner).not.toContain('var(--tv-brand-cyan)');
+    expect(inner).not.toContain('linear-gradient(90deg');
+    // NEGATIVO: o campo não é mais o gradiente da marca em borda nenhuma camada.
+    expect(inner).not.toContain('border-box');
+    // A seta é pill própria à esquerda do campo, com o mesmo vidro esbranquiçado.
+    expect(back).toContain('border-radius: 999px');
+    expect(back).toMatch(/background:\s*rgb\(255 255 255 \/ 12%\)/);
+    expect(back).toMatch(/border:\s*1px solid/);
   });
 
   it('keeps the wordmark outside the pill and follows the current screen through the ring states', () => {

@@ -1824,25 +1824,29 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
 
 /** The measureable side of the same corrections: the stylesheet's own numbers and the icon files. */
 describe('the v5 corrections, measured in the stylesheets and assets', () => {
-  it('gives the wordmark 40px and the field a translucent gradient pill (S63 supersedes v5)', () => {
+  it('gives the wordmark 40px and the field a neutral translucent pill, no gradient (S66)', () => {
     expect(declarations(navCss(), '.tv-topnav').background).toBe('transparent');
     expect(declarations(navCss(), '.tv-topnav')['border-bottom']).toBeUndefined();
     expect(declarations(navCss(), '.tv-topnav-brand-img').height).toBe('40px');
-    // S63: the operator's field is a dark translucent pill with a brand-gradient border at
-    // rest (the v5 transparent field is superseded); the wrapper glass is unchanged.
+    // S66 supersedes the S63 gradient field: dark translucent fill, neutral 1px border, and
+    // the wrapper around the row carries no skin of its own any more.
     const fieldRule = declarations(navCss(), '.tv-topnav-field .tv-rail-search-field');
-    expect(fieldRule.background).not.toBe('transparent');
-    expect(fieldRule.background).toContain('var(--tv-brand-cyan)');
-    expect(fieldRule.background).toContain('var(--tv-brand-from)');
+    expect(fieldRule.background).toBe('rgb(255 255 255 / 12%)');
+    expect(fieldRule.border).toBe('1px solid rgb(255 255 255 / 16%)');
+    expect(declarations(navCss(), '.tv-topnav-field').background).toBeUndefined();
   });
 
-  it('draws the arrow back as a plain glyph — no circle, focus keeps the brand glow (S63)', () => {
-    // NEGATIVO: the round ring band of v5 is gone; the glyph stands alone at rest.
+  it('draws the arrow back as its own glass pill outside the field (S66), focus keeps the brand glow', () => {
+    // POSITIVO: a seta é uma pill glass separada (fundo translúcido + borda neutra, raio total).
+    const back = declarations(navCss(), '.tv-rail-search-back');
+    expect(back.background).toBe('rgb(255 255 255 / 12%)');
+    expect(back.border).toBe('1px solid rgb(255 255 255 / 16%)');
+    expect(px(back['border-radius'])).toBe(999);
+    // NEGATIVO: sem banda de anel ::before — a cápsula em si é o botão.
     expect(declarations(navCss(), '.tv-rail-search-back::before')).toEqual({});
     const focus = declarations(navCss(), '.tv-rail-search-back:focus');
     expect(focus['box-shadow']).toContain('28px');
     expect(focus['box-shadow']).toContain('44px');
-    expect(px(declarations(navCss(), '.tv-rail-search-back')['border-radius'])).toBe(999);
   });
 
   it('points the desktop and manifest icons at the D-forward mark', () => {

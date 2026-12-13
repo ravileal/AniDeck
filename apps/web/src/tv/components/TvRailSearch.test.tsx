@@ -320,17 +320,20 @@ const blockOf = (source: string, selector: string): string => {
 };
 
 describe('S63 search paint contract (css)', () => {
-  it('paints the field as a gradient-bordered translucent pill at rest', () => {
+  it('paints the field as a neutral-bordered translucent pill at rest (S66 supersedes the gradient)', () => {
     const fieldRule = blockOf(navCss(), '.tv-topnav-field .tv-rail-search-field');
-    expect(fieldRule).toMatch(/border:\s*2px solid transparent/);
-    expect(fieldRule).toContain('var(--tv-brand-cyan)');
-    expect(fieldRule).toContain('var(--tv-brand-from)');
+    expect(fieldRule).toMatch(/border:\s*1px solid rgb\(255 255 255 \/ 16%\)/);
+    expect(fieldRule).toMatch(/background:\s*rgb\(255 255 255 \/ 12%\)/);
     expect(fieldRule).toContain('backdrop-filter:');
     expect(fieldRule).toMatch(/border-radius:\s*999px/);
     expect(fieldRule).not.toContain('background: transparent');
+    // NEGATIVO: nenhuma camada de gradiente da marca resta no campo.
+    expect(fieldRule).not.toContain('var(--tv-brand-cyan)');
+    expect(fieldRule).not.toContain('linear-gradient(90deg');
+    expect(fieldRule).not.toContain('border-box');
   });
 
-  it('draws the back arrow with no circle — focus keeps only the brand glow', () => {
+  it('draws the back arrow as a glass pill with no ring band — focus keeps only the brand glow', () => {
     expect(blockOf(navCss(), '.tv-rail-search-back::before')).toBe('');
     const source = navCss();
     const focusStart = source.indexOf('.tv-rail-search-back:focus');
@@ -349,10 +352,11 @@ describe('S63 search paint contract (css)', () => {
     expect(blockOf(navCss(), '.tv-rail-search-recent-header')).toContain('var(--tv-brand-cyan)');
   });
 
-  it('keeps the mobile wrapper wide enough for arrow plus field (S61-INT fix preserved)', () => {
+  it('keeps the mobile wrapper wide enough for back pill plus field (S61-INT fix preserved)', () => {
     const source = navCss();
     const mobile = source.slice(source.indexOf('@media (max-width: 640px)'));
-    expect(mobile).toMatch(/\.tv-topnav-field \{\s*width:\s*min\(760px,\s*calc\(70vw \+ 52px\)\)/);
+    expect(mobile).toMatch(/\.tv-topnav-field \{\s*width:\s*min\(760px,\s*calc\(70vw \+ 68px\)\)/);
+    expect(mobile).toMatch(/\.tv-topnav-field \{[^}]*padding:\s*0;/);
   });
 });
 
