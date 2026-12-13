@@ -6826,16 +6826,16 @@
       "cognitive": 8,
       "depth": 3,
       "params": 2,
-      "statements": 12
+      "statements": 21
     },
     "apps/web/src/tv/components/TvRailSearch.tsx": {
-      "lines": 381,
-      "functionLines": 285,
-      "complexity": 31,
-      "cognitive": 27,
+      "lines": 448,
+      "functionLines": 352,
+      "complexity": 33,
+      "cognitive": 29,
       "depth": 2,
-      "params": 1,
-      "statements": 54
+      "params": 2,
+      "statements": 59
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
       "lines": 439,

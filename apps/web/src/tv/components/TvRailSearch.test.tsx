@@ -60,12 +60,20 @@ const seedRecents = (terms: string[]): void => {
 const readRecents = (): string[] =>
   JSON.parse(window.localStorage.getItem(RECENTS_KEY) ?? '[]') as string[];
 
-const renderField = (onBack: () => void = () => undefined): void => {
+const renderField = (
+  onBack: () => void = () => undefined,
+  onDismiss: () => void = () => undefined,
+): void => {
   render(
     <MemoryRouter initialEntries={['/tv']}>
       <TvStageProvider>
         <TvSearchProvider>
-          <TvRailSearch autoFocus onAutoFocus={() => undefined} onBack={onBack} />
+          <TvRailSearch
+            autoFocus
+            onAutoFocus={() => undefined}
+            onBack={onBack}
+            onDismiss={onDismiss}
+          />
         </TvSearchProvider>
       </TvStageProvider>
     </MemoryRouter>,
@@ -345,5 +353,127 @@ describe('S63 search paint contract (css)', () => {
     const source = navCss();
     const mobile = source.slice(source.indexOf('@media (max-width: 640px)'));
     expect(mobile).toMatch(/\.tv-topnav-field \{\s*width:\s*min\(760px,\s*calc\(70vw \+ 52px\)\)/);
+  });
+});
+
+/*
+ * S63-down (operator order, msg 137 item 3): ↓ from the empty focused field enters the recents
+ * dropdown — first item, ↑/↓ walk clamped, ↑ out to the field, Enter applies. The S54/S56/S57
+ * guards are pinned in BOTH focus states (field and dropdown item): remote-back closes like
+ * the arrow, Escape clears-then-closes, Backspace with a term only deletes a character.
+ */
+describe('S63-down ↓ enters the recents dropdown', () => {
+  const pick = (term: string): HTMLButtonElement =>
+    screen.getByRole('button', { name: term }) as HTMLButtonElement;
+
+  it('↓ from the empty focused field focuses the first recent; ↑ from it returns to the field', () => {
+    seedRecents(['bleach', 'naruto', 'dandadan']);
+    const onBack = vi.fn();
+    renderField(onBack);
+    field().focus();
+
+    // ANTES: o campo vazio com o dropdown aberto, caret no campo.
+    expect(screen.getByText('Pesquisas recentes')).toBeTruthy();
+    expect(document.activeElement).toBe(field());
+
+    // DURANTE: ↓ entra no primeiro recente em vez de descer para a parede.
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(pick('bleach'));
+
+    // NAVEGA: ↓/↑ andam a lista e seguram nas pontas (sem wrap).
+    fireEvent.keyDown(pick('bleach'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(pick('naruto'));
+    fireEvent.keyDown(pick('naruto'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(pick('dandadan'));
+    fireEvent.keyDown(pick('dandadan'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(pick('dandadan'));
+    fireEvent.keyDown(pick('dandadan'), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(pick('naruto'));
+
+    // DEPOIS: ↑ a partir do primeiro recente volta ao campo, sem chamar o voltar.
+    fireEvent.keyDown(pick('naruto'), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(pick('bleach'));
+    fireEvent.keyDown(pick('bleach'), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(field());
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('Enter on a recent applies the term and puts the caret back in the field', () => {
+    seedRecents(['bleach', 'naruto']);
+    renderField();
+    field().focus();
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(pick('bleach'));
+
+    fireEvent.click(pick('bleach'));
+    expect(field().value).toBe('bleach');
+    expect(document.activeElement).toBe(field());
+    expect(screen.queryByText('Pesquisas recentes')).toBeNull();
+  });
+
+  it('from a recent item: remote-back closes like the arrow, Escape closes, Backspace goes back', () => {
+    seedRecents(['bleach', 'naruto']);
+    const onBack = vi.fn();
+    const onDismiss = vi.fn();
+    renderField(onBack, onDismiss);
+    field().focus();
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(pick('bleach'));
+
+    // Escape do item (termo vazio): fecha, não volta ao menu.
+    fireEvent.keyDown(pick('bleach'), { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onBack).not.toHaveBeenCalled();
+
+    // Backspace do item (vazio por definição): a porta de voltar, igual ao campo vazio.
+    fireEvent.keyDown(pick('bleach'), { key: 'Backspace' });
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    // Voltar do controle (461) do item: mesma porta da seta.
+    fireEvent.keyDown(pick('bleach'), { key: 'Unidentified', keyCode: 461 });
+    expect(onBack).toHaveBeenCalledTimes(2);
+  });
+
+  it('guards in the field: Backspace with a term only deletes, Escape clears before closing', () => {
+    const onBack = vi.fn();
+    const onDismiss = vi.fn();
+    renderField(onBack, onDismiss);
+    type('ble');
+    field().focus();
+
+    // Backspace com texto: digitação apenas — nunca fecha nem volta.
+    fireEvent.keyDown(field(), { key: 'Backspace' });
+    expect(onBack).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    // Escape com texto: limpa primeiro; só o segundo (vazio) fecharia.
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(field().value).toBe('');
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('without recents, ↓ from the empty field keeps the current behaviour (no dropdown stop)', () => {
+    renderField();
+    field().focus();
+    expect(screen.queryByText('Pesquisas recentes')).toBeNull();
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    // Nenhum item para focar: o foco não migra para botão algum de recente.
+    expect(screen.queryByRole('button', { name: 'bleach' })).toBeNull();
+    expect(document.activeElement).not.toBe(
+      screen.queryByRole('button', { name: 'Remover bleach' }),
+    );
+  });
+
+  it('↓ while typing still belongs to the wall (results), never to a recent', () => {
+    seedRecents(['bleach']);
+    renderField();
+    type('bl');
+    field().focus();
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(screen.queryByRole('button', { name: 'bleach' })).toBeNull();
+    expect(document.activeElement).not.toBe(screen.queryByRole('button', { name: 'bleach' }));
   });
 });

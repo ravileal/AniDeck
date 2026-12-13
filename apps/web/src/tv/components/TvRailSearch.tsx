@@ -108,6 +108,8 @@ export function TvRailSearch({
   const clearRef = useRef<HTMLButtonElement | null>(null);
   /** The recents dropdown is open while the ring is anywhere inside this control (S63). */
   const [focusedWithin, setFocusedWithin] = useState(false);
+  /** The recent rows' pick buttons, in list order — the ↓/↑ walk of S63-down. */
+  const pickRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   /** The request is answered once, with the browser's focus and nothing else. */
   useEffect(() => {
@@ -163,6 +165,55 @@ export function TvRailSearch({
     focusInput();
   };
 
+  /*
+   * The dropdown's own key map (S63-down, operator order): ↑/↓ walk the rows clamped at both
+   * ends, ↑ out of the first row returns the caret to the field, and the S54/S56 guards keep
+   * their pinned meanings from a row too — remote-back is the arrow's door (menu), Escape
+   * closes (the term is empty by definition here, so clear-then-close lands on close), and
+   * Backspace with no term standing is the way back, never a deletion. Enter activates the
+   * focused control, as OK does everywhere in the bar.
+   */
+  const onRecentKeyDown =
+    (index: number, activate: () => void) =>
+    (event: KeyboardEvent<HTMLButtonElement>): void => {
+      if (isRemoteBack(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        (onBack ?? onDismiss)?.();
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onDismiss?.();
+        return;
+      }
+      if (event.key === 'Backspace') {
+        event.preventDefault();
+        event.stopPropagation();
+        (onBack ?? onDismiss)?.();
+        return;
+      }
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        event.stopPropagation();
+        pickRefs.current[index + 1]?.focus();
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (index === 0) focusInput();
+        else pickRefs.current[index - 1]?.focus();
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        activate();
+      }
+    };
+
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     /*
      * S56: the remote's Voltar is the arrow's door (onBack to the menu, ring on «Buscar»),
@@ -208,6 +259,17 @@ export function TvRailSearch({
       return;
     }
     if (event.key === 'ArrowDown') {
+      /*
+       * S63-down: with the recents dropdown open (empty term, list standing), ↓ enters it —
+       * the first row takes the ring instead of the wall. Typing or an empty list keeps the
+       * wall hand-over below, exactly as pinned before.
+       */
+      if (showRecents) {
+        event.preventDefault();
+        event.stopPropagation();
+        pickRefs.current[0]?.focus();
+        return;
+      }
       // The answers are on the wall now: ↓ hands the ring over instead of walking a strip that is
       // no longer here. Without cards the press belongs to the rail's own items (it bubbles).
       if (hasWall && wallCards.length > 0) {
@@ -349,13 +411,17 @@ export function TvRailSearch({
           <div className="tv-rail-search-dropdown" data-tv-recent-searches>
             <p className="tv-rail-search-recent-header">Pesquisas recentes</p>
             <ul className="tv-rail-search-recent-list">
-              {search.recents.map((recent) => (
+              {search.recents.map((recent, index) => (
                 <li key={recent} className="tv-rail-search-recent-item">
                   <button
                     type="button"
+                    ref={(element) => {
+                      pickRefs.current[index] = element;
+                    }}
                     className="tv-rail-search-recent-pick"
                     aria-label={recent}
                     onClick={() => pickRecent(recent)}
+                    onKeyDown={onRecentKeyDown(index, () => pickRecent(recent))}
                   >
                     <span className="tv-rail-search-recent-clock" aria-hidden="true">
                       <HistoryIcon />
@@ -367,6 +433,7 @@ export function TvRailSearch({
                     className="tv-rail-search-recent-remove"
                     aria-label={`Remover ${recent}`}
                     onClick={() => removeRecent(recent)}
+                    onKeyDown={onRecentKeyDown(index, () => removeRecent(recent))}
                   >
                     ×
                   </button>
