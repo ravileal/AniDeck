@@ -1418,19 +1418,16 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(18px) brightness(0.42);
-  transform: scale(1.08);
+  filter: blur(28px) brightness(0.55);
+  transform: scale(1.15);
 }
 
 .tv-preview-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    var(--tv-abyss-94) 0%,
-    var(--tv-abyss-74) 55%,
-    var(--tv-abyss-52) 100%
-  );
+  background:
+    linear-gradient(90deg, var(--tv-abyss-74) 0%, var(--tv-abyss-52) 60%, var(--tv-abyss-52) 100%),
+    linear-gradient(0deg, var(--tv-abyss-74) 0%, var(--tv-clear) 55%);
 }
 
 .tv-preview-body {
@@ -1445,12 +1442,13 @@
 
 .tv-preview-poster {
   flex: 0 0 auto;
-  width: 280px;
+  width: 360px;
   aspect-ratio: 2 / 3;
-  border-radius: 16px;
+  border: 1px solid var(--tv-light-22);
+  border-radius: 24px;
   object-fit: cover;
   background: var(--tv-light-7);
-  box-shadow: 0 18px 48px var(--tv-black-46);
+  box-shadow: 0 24px 64px var(--tv-black-46);
 }
 
 .tv-preview-poster-fallback {
@@ -1466,22 +1464,24 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
   min-width: 0;
   max-width: 78ch;
 }
 
 .tv-preview-eyebrow {
   margin: 0;
-  color: var(--muted);
-  font-size: 18px;
-  letter-spacing: 0.06em;
+  color: var(--tv-brand-to);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
 .tv-preview-title {
   margin: 0;
-  font-size: 42px;
+  font-size: 54px;
+  font-weight: 800;
   line-height: 1.12;
   overflow-wrap: break-word;
 }
@@ -1489,15 +1489,15 @@
 .tv-preview-meta {
   margin: 0;
   color: var(--muted);
-  font-size: 20px;
+  font-size: 22px;
 }
 
 .tv-preview-synopsis {
   display: -webkit-box;
   margin: 0;
   overflow: hidden;
-  font-size: 20px;
-  line-height: 1.5;
+  font-size: 22px;
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: break-word;
   -webkit-box-orient: vertical;
@@ -1514,23 +1514,28 @@
 .tv-preview-actions {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 8px;
+  gap: 14px;
+  margin-top: 12px;
 }
 
 .tv-preview-action {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px 20px;
-  border: 4px solid transparent;
-  border-radius: 14px;
-  background: var(--tv-light-7);
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 22px;
+  border: 1px solid var(--tv-light-22);
+  border-radius: 20px;
+  background: rgb(8 17 28 / 62%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .tv-preview-action:focus,
@@ -1539,27 +1544,69 @@
 }
 
 .tv-preview-action[data-focused='true'] {
-  border-color: var(--accent);
-  background: var(--tv-light-12);
+  border-color: var(--tv-brand-from);
+  background: rgb(8 17 28 / 78%);
+  box-shadow:
+    0 0 0 2px var(--tv-brand-from),
+    0 0 28px var(--tv-brand-from),
+    0 18px 44px var(--tv-black-46);
 }
 
-.tv-preview-action[data-tone='accent'] {
-  background: var(--tv-accent-18);
+.tv-preview-action[data-focused='true'] .tv-preview-action-icon {
+  color: var(--tv-brand-from);
 }
 
-.tv-preview-action[data-tone='info'] {
-  background: var(--tv-blue-14);
+.tv-preview-action-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: var(--tv-brand-to);
+}
+
+.tv-preview-action-icon svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+
+.tv-preview-action-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .tv-preview-action-label {
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 700;
 }
 
 .tv-preview-action-description {
   color: var(--muted);
-  font-size: 17px;
-  line-height: 1.35;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+@media (max-width: 760px) {
+  .tv-preview {
+    padding: 24px;
+  }
+
+  .tv-preview-body {
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  .tv-preview-poster {
+    width: min(320px, 80vw);
+  }
+
+  .tv-preview-title {
+    font-size: 38px;
+  }
 }
 
 /* --- the card leaving the series screen (T46 §6) --------------------------- */

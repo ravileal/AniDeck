@@ -17,6 +17,20 @@ import { addModeRows } from '../AnimeSearchPanel';
 /** Colour family of a stop; the screen's stylesheet decides what a tone looks like. */
 export type PreviewActionTone = 'neutral' | 'accent' | 'info' | 'danger';
 
+/**
+ * The glyph a stop leads with, as paint metadata (S61-A): which mark is the screen's own
+ * decision — the desktop rows keep their icons in `addModeRows`, the television screen paints
+ * this one in the same stroke. `home` is back, `open` the already-tracked entry, and the
+ * three add modes keep the verbs the desktop rows already carry.
+ */
+export type PreviewActionIcon = 'home' | 'download' | 'follow' | 'add' | 'open';
+
+const ICON_BY_MODE: Record<AddMode, PreviewActionIcon> = {
+  all: 'download',
+  future: 'follow',
+  none: 'add',
+};
+
 export interface PreviewAction {
   key: string;
   label: string;
@@ -24,6 +38,7 @@ export interface PreviewAction {
   /** `null` means the stop is painted disabled (the add is in flight). */
   run: (() => void) | null;
   tone: PreviewActionTone;
+  icon: PreviewActionIcon;
 }
 
 export interface PreviewActionOptions {
@@ -47,6 +62,7 @@ export function previewActions(
     description: 'sai desta prévia sem adicionar nada',
     run: onLeave,
     tone: 'neutral',
+    icon: 'home',
   };
   if (entry === null) return [back];
 
@@ -60,6 +76,7 @@ export function previewActions(
         description: 'esta série já está na biblioteca',
         run: () => onOpen(tracked),
         tone: 'accent',
+        icon: 'open',
       },
     ];
   }
@@ -72,6 +89,7 @@ export function previewActions(
       description: row.description,
       run: adding ? null : () => onAdd(row.mode),
       tone: row.tone,
+      icon: ICON_BY_MODE[row.mode],
     })),
   ];
 }

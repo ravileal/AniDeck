@@ -4817,8 +4817,8 @@
       "statements": 1
     },
     "apps/web/src/pages/components/anime-preview/actions.ts": {
-      "lines": 77,
-      "functionLines": 38,
+      "lines": 95,
+      "functionLines": 41,
       "complexity": 3,
       "cognitive": 2,
       "depth": 1,
@@ -6677,19 +6677,19 @@
     },
     "apps/web/src/tv/TvPreviewPage.test.tsx": {
       "complexity": 7,
-      "cognitive": 4,
-      "depth": 1,
+      "cognitive": 7,
+      "depth": 3,
       "params": 2,
-      "statements": 8
+      "statements": 15
     },
     "apps/web/src/tv/TvPreviewPage.tsx": {
-      "lines": 118,
-      "functionLines": 76,
-      "complexity": 14,
+      "lines": 121,
+      "functionLines": 79,
+      "complexity": 16,
       "cognitive": 7,
       "depth": 0,
       "params": 1,
-      "statements": 17
+      "statements": 18
     },
     "apps/web/src/tv/TvRailEdge.test.tsx": {
       "complexity": 1,
@@ -7784,9 +7784,9 @@
       "statements": 14
     },
     "apps/web/src/tv/preview-screen/previewParts.tsx": {
-      "lines": 155,
-      "functionLines": 38,
-      "complexity": 5,
+      "lines": 211,
+      "functionLines": 47,
+      "complexity": 6,
       "cognitive": 5,
       "depth": 2,
       "params": 2,

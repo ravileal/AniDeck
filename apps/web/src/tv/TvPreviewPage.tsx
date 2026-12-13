@@ -84,12 +84,15 @@ export function TvPreviewPage(): ReactElement {
 
   const title = previewTitle(entry);
   const cover = entry?.coverImage ?? null;
+  // The blurred art behind everything is the entry's own banner when AniList has one,
+  // and its poster otherwise (S61-A) — never a fixed asset, and nothing when neither exists.
+  const backdropArt = entry?.bannerImage ?? cover;
   const meta = entry === null ? '' : previewMeta(entry);
   const description = entry?.description?.trim() ?? '';
 
   return (
     <section className="tv-preview" aria-label="Prévia do anime" data-tv-preview>
-      <PreviewBackdrop cover={cover} />
+      <PreviewBackdrop cover={backdropArt} />
 
       <div className="tv-preview-body">
         <PreviewPoster cover={cover} title={title} />

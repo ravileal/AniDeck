@@ -780,37 +780,38 @@
       "poster": {
         "x": 48,
         "y": 136,
-        "w": 280,
-        "h": 420
+        "w": 360,
+        "h": 540
       },
       "title": {
-        "x": 368,
-        "y": 177,
+        "x": 448,
+        "y": 184,
         "w": 714,
-        "h": 47
+        "h": 60
       },
       "actions": {
-        "x": 368,
-        "y": 454,
+        "x": 448,
+        "y": 514,
         "w": 714,
-        "h": 324
+        "h": 333
       },
       "firstAction": {
-        "x": 368,
-        "y": 454,
+        "x": 448,
+        "y": 514,
         "w": 714,
-        "h": 100
+        "h": 102
       }
     },
-    "minFont": 17,
+    "minFont": 18,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (section)",
-      "backgroundColor #ffffff ×3 (img)"
+      "backgroundColor #08111c ×4 (section)",
+      "backgroundColor #ffffff ×1 (img)",
+      "borderColor #ffffff ×3 (img)"
     ]
   },
   "/tv/play@1440x900": {
@@ -1311,37 +1312,38 @@
       "poster": {
         "x": 48,
         "y": 136,
-        "w": 280,
-        "h": 420
+        "w": 360,
+        "h": 540
       },
       "title": {
-        "x": 368,
-        "y": 177,
+        "x": 448,
+        "y": 184,
         "w": 714,
-        "h": 47
+        "h": 60
       },
       "actions": {
-        "x": 368,
-        "y": 454,
+        "x": 448,
+        "y": 514,
         "w": 714,
-        "h": 324
+        "h": 333
       },
       "firstAction": {
-        "x": 368,
-        "y": 454,
+        "x": 448,
+        "y": 514,
         "w": 714,
-        "h": 100
+        "h": 102
       }
     },
-    "minFont": 17,
+    "minFont": 18,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (section)",
-      "backgroundColor #ffffff ×3 (img)"
+      "backgroundColor #08111c ×4 (section)",
+      "backgroundColor #ffffff ×1 (img)",
+      "borderColor #ffffff ×3 (img)"
     ]
   },
   "/tv/play@1280x800": {
@@ -2019,37 +2021,38 @@
       "poster": {
         "x": 48,
         "y": 136,
-        "w": 280,
-        "h": 420
+        "w": 360,
+        "h": 540
       },
       "title": {
-        "x": 368,
-        "y": 177,
+        "x": 448,
+        "y": 184,
         "w": 714,
-        "h": 47
+        "h": 60
       },
       "actions": {
-        "x": 368,
-        "y": 454,
+        "x": 448,
+        "y": 514,
         "w": 714,
-        "h": 324
+        "h": 333
       },
       "firstAction": {
-        "x": 368,
-        "y": 454,
+        "x": 448,
+        "y": 514,
         "w": 714,
-        "h": 100
+        "h": 102
       }
     },
-    "minFont": 17,
+    "minFont": 18,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (section)",
-      "backgroundColor #ffffff ×3 (img)"
+      "backgroundColor #08111c ×4 (section)",
+      "backgroundColor #ffffff ×1 (img)",
+      "borderColor #ffffff ×3 (img)"
     ]
   },
   "/tv/play@1920x1080": {
@@ -2788,37 +2791,38 @@
       "poster": {
         "x": 48,
         "y": 136,
-        "w": 280,
-        "h": 420
+        "w": 360,
+        "h": 540
       },
       "title": {
-        "x": 368,
-        "y": 177,
+        "x": 448,
+        "y": 184,
         "w": 714,
-        "h": 47
+        "h": 60
       },
       "actions": {
-        "x": 368,
-        "y": 454,
+        "x": 448,
+        "y": 514,
         "w": 714,
-        "h": 324
+        "h": 333
       },
       "firstAction": {
-        "x": 368,
-        "y": 454,
+        "x": 448,
+        "y": 514,
         "w": 714,
-        "h": 100
+        "h": 102
       }
     },
-    "minFont": 17,
+    "minFont": 18,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (section)",
-      "backgroundColor #ffffff ×3 (img)"
+      "backgroundColor #08111c ×4 (section)",
+      "backgroundColor #ffffff ×1 (img)",
+      "borderColor #ffffff ×3 (img)"
     ]
   },
   "/tv/play@3840x2160": {

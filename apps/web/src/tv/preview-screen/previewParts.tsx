@@ -1,5 +1,8 @@
 import type { ReactElement } from 'react';
 import type { AnimePreviewDTO } from '../../api/types';
+import { BookmarkPlusIcon, DownloadIcon, EyeIcon } from '../../pages/components/icons';
+import type { PreviewActionIcon } from '../../pages/components/anime-preview/actions';
+import { LibraryIcon } from '../components/TvRailIcons';
 import { TvLoading } from '../TvLoading';
 import type { TvFocusApi, TvStopMap } from '../useTvFocus';
 
@@ -18,6 +21,8 @@ export interface PreviewStop {
   description: string;
   run: (() => void) | null;
   tone: 'neutral' | 'accent' | 'info' | 'danger';
+  /** The leading glyph's name; the paint below maps it to the existing icon set. */
+  icon: PreviewActionIcon;
 }
 
 /** `2018 · TV · 13 episódios`, with every unknown part left out. */
@@ -58,7 +63,49 @@ export const previewStopMap = (count: number): TvStopMap => [{ axis: 'vertical',
 const stopLabel = (stop: PreviewStop): string =>
   stop.description === '' ? stop.label : `${stop.label}: ${stop.description}`;
 
-/** The blurred cover behind the screen; nothing at all when AniList has no image. */
+/**
+ * The home glyph for «Voltar para a estante» (S61-A), drawn in the same 24×24 stroke the
+ * rail and row icons use — the back stop has no desktop row to borrow a mark from, and the
+ * shelf it returns to is the one screen every TV glyph already names.
+ */
+function HomeIcon(): ReactElement {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M4 10.5L12 3.5l8 7" />
+      <path d="M6.5 9v10.5h11V9" />
+      <path d="M10 19.5v-5.5h4v5.5" />
+    </svg>
+  );
+}
+
+/** The glyph one stop leads with: the established marks, named by `previewActions`. */
+function StopIcon({ icon }: { icon: PreviewActionIcon }): ReactElement {
+  switch (icon) {
+    case 'home':
+      return <HomeIcon />;
+    case 'download':
+      return <DownloadIcon />;
+    case 'follow':
+      return <EyeIcon />;
+    case 'add':
+      return <BookmarkPlusIcon />;
+    case 'open':
+      return <LibraryIcon />;
+  }
+}
+
+/** The blurred entry art behind the screen; nothing at all when AniList has no image. */
 export function PreviewBackdrop({ cover }: { cover: string | null }): ReactElement | null {
   if (cover === null) return null;
   return (
@@ -144,10 +191,19 @@ export function PreviewActions({
           aria-label={stopLabel(stop)}
           aria-disabled={stop.run === null ? 'true' : undefined}
         >
-          <span className="tv-preview-action-label">
-            {adding && stop.key !== 'back' ? 'Adicionando…' : stop.label}
+          <span
+            className="tv-preview-action-icon"
+            data-tv-preview-icon={stop.icon}
+            aria-hidden="true"
+          >
+            <StopIcon icon={stop.icon} />
           </span>
-          <span className="tv-preview-action-description">{stop.description}</span>
+          <span className="tv-preview-action-text">
+            <span className="tv-preview-action-label">
+              {adding && stop.key !== 'back' ? 'Adicionando…' : stop.label}
+            </span>
+            <span className="tv-preview-action-description">{stop.description}</span>
+          </span>
         </button>
       ))}
     </div>
