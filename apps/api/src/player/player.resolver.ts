@@ -108,8 +108,8 @@ export class PlaybackResolver {
         episode: null,
         translation,
         libraryPath: file?.path ?? null,
-        // A pack's imported files are keyed by episode, not by torrent path, so the largest video
-        // file of the torrent is the index the row plays (the same fallback `pickVideoIndex` applies).
+        // A pack's imported files are keyed by episode, not by torrent path, so no torrent name is
+        // known here; `streamPlayback` still knows the episode when the row names exactly one.
         torrentPath: null,
         // T47: the row imported files and now has none, with the removal recorded — the payload was
         // deleted from the library, so its finished torrent is not played as a file.
@@ -170,7 +170,17 @@ export class PlaybackResolver {
       );
     }
 
-    const fileIndex = pickVideoIndex(torrent, target.torrentPath);
+    // The episode asked for: the target's episode, else the single episode a queue row names
+    // (a one-episode grab answered by the queue route). Without either, no episode is asked for
+    // and `pickVideoIndex` keeps its historical fallback for a whole-pack row.
+    const [onlyRowEpisode] = target.row.episodes;
+    const requested =
+      target.episode !== null
+        ? { episode: target.episode.number, season: target.episode.season }
+        : target.row.episodes.length === 1 && onlyRowEpisode !== undefined
+          ? { episode: onlyRowEpisode, season: target.row.season }
+          : null;
+    const fileIndex = pickVideoIndex(torrent, target.torrentPath, requested);
     if (fileIndex === null) {
       return (
         (await this.deps.library.fallback(target, torrent.name, origin)) ?? {

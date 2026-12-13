@@ -15,6 +15,7 @@ import {
   torrentThumbUrl,
 } from '../player/thumb.js';
 import { countsAsProgress, isWatched, progressOf } from './progress.dto.js';
+import { PACK944_FILES } from './pack944.fixture.js';
 
 /**
  * T37 F5 — the two rules the whole feature hangs on, pinned as pure functions: the 15% watched
@@ -186,6 +187,91 @@ describe('pickVideoIndex', () => {
     expect(
       pickVideoIndex(torrent([{ index: 0, name: 'readme.txt', length: 10 }]), null),
     ).toBeNull();
+  });
+
+  // Frente C (anideck-episodio-errado): sem source_path, o episodio pedido vence o maior do pack.
+  const pack = torrent([
+    { index: 0, name: 'Pack/[G] Show - 01.mkv', length: 900 },
+    { index: 1, name: 'Pack/[G] Show - 02.mkv', length: 1200 },
+    { index: 2, name: 'Pack/[G] Show - 60.mkv', length: 5000 },
+  ]);
+
+  it('sem source_path, escolhe o arquivo que nomeia o episodio pedido, nao o maior (ep. 60)', () => {
+    expect(pickVideoIndex(pack, null, { episode: 1, season: 1 })).toBe(0);
+    expect(pickVideoIndex(pack, null, { episode: 2, season: 1 })).toBe(1);
+  });
+
+  it('sem match nomeado para o episodio pedido, recusa em vez de adivinhar o maior', () => {
+    expect(pickVideoIndex(pack, null, { episode: 7, season: 1 })).toBeNull();
+  });
+
+  it('season errada nao casa S02E01 para um pedido S01E01', () => {
+    const wrongSeason = torrent([
+      { index: 0, name: 'Pack/[G] Show - S02E01.mkv', length: 5000 },
+      { index: 1, name: 'Pack/[G] Show - 02.mkv', length: 900 },
+    ]);
+    expect(pickVideoIndex(wrongSeason, null, { episode: 1, season: 1 })).toBeNull();
+    expect(pickVideoIndex(wrongSeason, null, { episode: 1, season: 2 })).toBe(0);
+  });
+
+  it('o nome que a row conhece (source_path) continua vencendo o numero do episodio', () => {
+    expect(pickVideoIndex(pack, '[G] Show - 02.mkv', { episode: 1, season: 1 })).toBe(1);
+  });
+
+  it('arquivo unico sem numero no nome continua sendo o unico candidato', () => {
+    const single = torrent([{ index: 0, name: '[G] Show.mkv', length: 900 }]);
+    expect(pickVideoIndex(single, null, { episode: 5, season: 1 })).toBe(0);
+  });
+
+  // Fixture real pack944 (Fullmetal, anime2): nos intervalos sem arquivo importado o pedido
+  // S1E1 fez 111 requisicoes ao indice 59 (ep. 60, o maior) e zero ao 0.
+  it('fixture pack944: pedido S1E1 sem source_path escolhe o indice 0, nunca o maior (59)', () => {
+    const fixture = torrent([...PACK944_FILES]);
+    expect(pickVideoIndex(fixture, null, { episode: 1, season: 1 })).toBe(0);
+    expect(pickVideoIndex(fixture, null, { episode: 60, season: 1 })).toBe(59);
+    expect(pickVideoIndex(fixture, null, { episode: 65, season: 1 })).toBeNull();
+  });
+
+  it('fixture pack944: ep. 12 e ep. 64 caem nos proprios indices, nao no maior nem no primeiro', () => {
+    const fixture = torrent([...PACK944_FILES]);
+    expect(pickVideoIndex(fixture, null, { episode: 12, season: 1 })).toBe(11);
+    expect(pickVideoIndex(fixture, null, { episode: 64, season: 1 })).toBe(63);
+  });
+
+  it('fixture pack944 com tamanhos invertidos: a selecao continua pelo numero, nao pelo tamanho', () => {
+    const inverted = torrent(
+      PACK944_FILES.map((file, i) => ({
+        ...file,
+        length: PACK944_FILES[PACK944_FILES.length - 1 - i]!.length,
+      })),
+    );
+    // No fixture invertido o maior arquivo e o indice 4 (ep. 5); nem ep. 1 nem ep. 60 caem nele.
+    expect(pickVideoIndex(inverted, null, { episode: 1, season: 1 })).toBe(0);
+    expect(pickVideoIndex(inverted, null, { episode: 60, season: 1 })).toBe(59);
+  });
+
+  it('nomes sem numero de episodio legivel nao casam: recusa em vez do primeiro ou do maior', () => {
+    const unreadable = torrent([
+      { index: 0, name: '[G] Show.mkv', length: 900 },
+      { index: 1, name: '[G] Show (1080p).mkv', length: 5000 },
+    ]);
+    expect(pickVideoIndex(unreadable, null, { episode: 1, season: 1 })).toBeNull();
+  });
+
+  it('S01E09v2 casa o ep. 9, e numero sem zero a esquerda idem', () => {
+    const seasonStyle = torrent([
+      { index: 0, name: '[G] Show - S01E09v2.mkv', length: 900 },
+      { index: 1, name: '[G] Show - S01E10.mkv', length: 5000 },
+    ]);
+    expect(pickVideoIndex(seasonStyle, null, { episode: 9, season: 1 })).toBe(0);
+    expect(pickVideoIndex(seasonStyle, null, { episode: 10, season: 1 })).toBe(1);
+
+    const plain = torrent([
+      { index: 0, name: '[G] Show - 9.mkv', length: 900 },
+      { index: 1, name: '[G] Show - 10.mkv', length: 5000 },
+    ]);
+    expect(pickVideoIndex(plain, null, { episode: 9, season: 1 })).toBe(0);
+    expect(pickVideoIndex(plain, null, { episode: 10, season: 1 })).toBe(1);
   });
 });
 

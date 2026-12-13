@@ -125,7 +125,10 @@ const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string 
     const hash = normaliseInfoHashOrNull(episode.download?.infoHash);
     const torrent = hash === null ? undefined : torrents.get(hash);
     if (torrent === undefined || hash === null) return null;
-    const index = pickVideoIndex(torrent, sourcePath);
+    const index = pickVideoIndex(torrent, sourcePath, {
+      episode: episode.number,
+      season: episode.season,
+    });
     if (index === null) return null;
     const seconds = thumbSeconds(progress?.durationSeconds ?? null);
     return torrentThumbUrl(config, hash, index, seconds, origin);
