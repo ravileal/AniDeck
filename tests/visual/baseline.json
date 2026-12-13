@@ -234,7 +234,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #ffffff ×15 (span)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×16 (button)",
+      "borderColor #ffffff ×1 (div)"
     ]
   },
   "/@1440x900": {
@@ -425,7 +427,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #ffffff ×15 (span)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×16 (button)",
+      "borderColor #ffffff ×1 (div)"
     ]
   },
   "/queue@1440x900": {
@@ -810,8 +814,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #08111c ×4 (section)",
-      "backgroundColor #ffffff ×1 (img)",
-      "borderColor #ffffff ×3 (img)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×2 (button)",
+      "borderColor #ffffff ×4 (div)"
     ]
   },
   "/tv/play@1440x900": {
@@ -922,7 +927,9 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #ffffff ×2 (button)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×3 (button)",
+      "borderColor #ffffff ×1 (div)",
       "color #0b0d12 ×1 (button)"
     ]
   },
@@ -997,10 +1004,10 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #090b10 ×13 (span)",
+      "backgroundColor #090b10 ×14 (div)",
       "backgroundColor #0a0c10 ×2 (button)",
-      "backgroundColor #ffffff ×46 (li)",
-      "borderColor #ffffff ×5 (button)",
+      "backgroundColor #ffffff ×47 (button)",
+      "borderColor #ffffff ×6 (div)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
@@ -1342,8 +1349,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #08111c ×4 (section)",
-      "backgroundColor #ffffff ×1 (img)",
-      "borderColor #ffffff ×3 (img)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×2 (button)",
+      "borderColor #ffffff ×4 (div)"
     ]
   },
   "/tv/play@1280x800": {
@@ -1454,7 +1462,9 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #ffffff ×2 (button)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×3 (button)",
+      "borderColor #ffffff ×1 (div)",
       "color #0b0d12 ×1 (button)"
     ]
   },
@@ -1529,10 +1539,10 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #090b10 ×13 (span)",
+      "backgroundColor #090b10 ×14 (div)",
       "backgroundColor #0a0c10 ×2 (button)",
-      "backgroundColor #ffffff ×46 (li)",
-      "borderColor #ffffff ×5 (button)",
+      "backgroundColor #ffffff ×47 (button)",
+      "borderColor #ffffff ×6 (div)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
@@ -2051,8 +2061,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #08111c ×4 (section)",
-      "backgroundColor #ffffff ×1 (img)",
-      "borderColor #ffffff ×3 (img)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×2 (button)",
+      "borderColor #ffffff ×4 (div)"
     ]
   },
   "/tv/play@1920x1080": {
@@ -2163,7 +2174,9 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #ffffff ×2 (button)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×3 (button)",
+      "borderColor #ffffff ×1 (div)",
       "color #0b0d12 ×1 (button)"
     ]
   },
@@ -2238,10 +2251,10 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #090b10 ×13 (span)",
+      "backgroundColor #090b10 ×14 (div)",
       "backgroundColor #0a0c10 ×2 (button)",
-      "backgroundColor #ffffff ×46 (li)",
-      "borderColor #ffffff ×5 (button)",
+      "backgroundColor #ffffff ×47 (button)",
+      "borderColor #ffffff ×6 (div)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
@@ -2306,7 +2319,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #ffffff ×15 (span)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×16 (button)",
+      "borderColor #ffffff ×1 (div)"
     ]
   },
   "/anilist/16498@3840x2160": {
@@ -2821,8 +2836,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #08111c ×4 (section)",
-      "backgroundColor #ffffff ×1 (img)",
-      "borderColor #ffffff ×3 (img)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×2 (button)",
+      "borderColor #ffffff ×4 (div)"
     ]
   },
   "/tv/play@3840x2160": {
@@ -2933,7 +2949,9 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #ffffff ×2 (button)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×3 (button)",
+      "borderColor #ffffff ×1 (div)",
       "color #0b0d12 ×1 (button)"
     ]
   },
@@ -3008,10 +3026,10 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #090b10 ×13 (span)",
+      "backgroundColor #090b10 ×14 (div)",
       "backgroundColor #0a0c10 ×2 (button)",
-      "backgroundColor #ffffff ×46 (li)",
-      "borderColor #ffffff ×5 (button)",
+      "backgroundColor #ffffff ×47 (button)",
+      "borderColor #ffffff ×6 (div)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
@@ -3076,7 +3094,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #ffffff ×15 (span)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×16 (button)",
+      "borderColor #ffffff ×1 (div)"
     ]
   }
 }

@@ -440,6 +440,19 @@
     padding: 4px;
   }
 
+  /*
+   * The glass wrapper's chrome (padding + border = 14px at rest) comes out of the field's useful
+   * width, and on a phone that clipped the «Buscar anime» placeholder further (measured at 390px:
+   * 204px useful of the 218px the field had before the pill, input 82px against 96px pre-pill).
+   * The wider share below hands the wrapper its chrome back with a slimmer padding and leaves the
+   * placeholder whole (measured after: field 263px, input 141px). The field itself is untouched
+   * (S54/S56) — only its wrapper's width and padding change, on phones only.
+   */
+  .tv-topnav-field {
+    width: min(760px, 70vw);
+    padding: 4px;
+  }
+
   .tv-topnav-item {
     height: 44px;
     padding: 0 10px;
