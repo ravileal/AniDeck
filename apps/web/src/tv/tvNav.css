@@ -57,12 +57,36 @@
 
 /* --- the group ------------------------------------------------------------- */
 
+/*
+ * The centred group is a **floating glass pill** (run anideck-preview-detalhe, Frente B): a rounded,
+ * translucent container with a thin light border and a blur over whatever art the screen paints
+ * behind the bar (S52), floating on its own soft shadow. The wordmark stays outside it, on the
+ * left; the bar itself paints nothing, so the pill is the only surface the glass needs.
+ */
 .tv-topnav-items {
   display: flex;
   align-items: center;
   gap: 10px;
   justify-self: center;
   min-width: 0;
+  padding: 6px;
+}
+
+/*
+ * The glass itself, shared: the group at rest (`.tv-topnav-items`) and the search field that
+ * replaces it (`.tv-topnav-field`) wear the same floating surface, so the bar's centre never
+ * changes skin when the search opens.
+ */
+.tv-topnav-items,
+.tv-topnav-field {
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 999px;
+  background: rgb(9 11 16 / 45%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  backdrop-filter: blur(18px) saturate(1.45);
+  box-shadow:
+    0 18px 44px rgb(0 0 0 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 9%);
 }
 
 /*
@@ -79,7 +103,8 @@
   height: 60px;
   padding: 0 30px;
   border: 0;
-  border-radius: 20px;
+  /* Capsule: the item's own pill, nested in the floating container's. */
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -112,8 +137,15 @@
   flex: none;
 }
 
+/*
+ * «Where I am» wears its own pill now (Frente B): a translucent light fill with a hairline inset
+ * ring, under the same gradient underline as before. It stays deliberately quieter than the ring's
+ * solid block — the focus rule below still wins while the ring is on the item.
+ */
 .tv-topnav-item[data-current='true'] {
   color: var(--text);
+  background: rgb(255 255 255 / 12%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
 }
 
 .tv-topnav-item[data-current='true']::after {
@@ -147,10 +179,16 @@
 
 /* --- the field, in the bar's own centre ------------------------------------ */
 
+/*
+ * The open field wears the same floating glass as the group it replaces, so the bar's centre never
+ * changes surface when the search opens. The field inside keeps its own transparent background
+ * (operator's v5 correction 1) — only the wrapper paints.
+ */
 .tv-topnav-field {
   justify-self: center;
   width: min(760px, 56vw);
   min-width: 0;
+  padding: 6px;
 }
 
 .tv-topnav-field .tv-rail-search {
@@ -399,6 +437,7 @@
 
   .tv-topnav-items {
     gap: 4px;
+    padding: 4px;
   }
 
   .tv-topnav-item {

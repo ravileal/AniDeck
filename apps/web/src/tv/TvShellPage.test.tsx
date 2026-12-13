@@ -724,7 +724,7 @@ describe('the top bar replaces the rail', () => {
     const item = declarations(navCss(), '.tv-topnav-item');
     const focus = declarations(navCss(), '.tv-topnav-item:focus');
     expect(px(item.height)).toBe(60);
-    expect(px(item['border-radius'])).toBe(20);
+    expect(px(item['border-radius'])).toBe(999);
     expect(px(item['font-size'])).toBeGreaterThanOrEqual(12);
     expect(focus.background).toBe('var(--text)');
     expect(focus.color).toBe('var(--bg)');

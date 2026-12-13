@@ -238,6 +238,82 @@ describe('the field’s arrow gives the ring back to the menu (defect 6)', () =>
   });
 });
 
+describe('the centred group is a floating glass pill (Frente B)', () => {
+  it('paints the container translucent with blur, a thin border and a floating shadow', () => {
+    /* The glass is the shared rule of the group and the field (`.tv-topnav-items,`). */
+    const pill = blockOf(navCss(), '.tv-topnav-items,');
+
+    expect(pill).not.toBe('');
+    // POSITIVO: glass translúcido sobre a arte — blur, alpha no fundo, borda fina e sombra.
+    expect(pill).toContain('backdrop-filter:');
+    expect(pill).toContain('blur(');
+    expect(pill).toMatch(/background:\s*rgb\([^)]*\/\s*[0-9]/);
+    expect(pill).toMatch(/border:\s*1px solid/);
+    expect(pill).toContain('border-radius: 999px');
+    expect(pill).toContain('box-shadow:');
+
+    // NEGATIVO: a barra em si segue transparente — nenhum faixa atrás da pill (S52).
+    const bar = blockOf(navCss(), '.tv-topnav {');
+    expect(bar).toContain('background: transparent');
+    expect(bar).not.toContain('backdrop-filter');
+  });
+
+  it('marks the current screen with its own pill plus the gradient underline, distinct from the ring', () => {
+    const current = blockOf(navCss(), ".tv-topnav-item[data-current='true']");
+    const underline = blockOf(navCss(), ".tv-topnav-item[data-current='true']::after");
+    const focus = blockOf(navCss(), '.tv-topnav-item:focus');
+
+    // POSITIVO: pill de destaque translúcida no item atual, sublinhado em gradiente mantido.
+    expect(current).toMatch(/background:\s*rgb\([^)]*\/\s*[0-9]/);
+    expect(underline).toContain('var(--tv-brand-grad)');
+    expect(underline).toContain('content:');
+    // NEGATIVO: a pill do atual não é o bloco sólido do foco — os dois sinais seguem distintos.
+    expect(current).not.toContain('background: var(--text)');
+    expect(focus).toContain('background: var(--text)');
+  });
+
+  it('wears the same glass on the search field wrapper, without painting the field itself', () => {
+    const field = blockOf(navCss(), '.tv-topnav-field');
+    const inner = blockOf(navCss(), '.tv-topnav-field .tv-rail-search-field');
+
+    // POSITIVO: o invólucro do campo é a mesma pill glass do grupo.
+    expect(field).toContain('backdrop-filter:');
+    expect(field).toContain('border-radius: 999px');
+    expect(field).toMatch(/border:\s*1px solid/);
+    // NEGATIVO: o campo interno segue transparente (correção v5, pinada em TvShellPage).
+    expect(inner).toContain('background: transparent');
+  });
+
+  it('keeps the wordmark outside the pill and follows the current screen through the ring states', () => {
+    renderBar('/tv/season');
+
+    const pill = document.querySelector('.tv-topnav-items') as HTMLElement;
+    expect(pill.contains(item('library'))).toBe(true);
+    expect(pill.contains(item('season'))).toBe(true);
+    expect(pill.contains(item('search'))).toBe(true);
+    // NEGATIVO: o logo fica fora da pill, à esquerda — a pill é só o grupo central.
+    expect(pill.querySelector('.tv-topnav-brand')).toBeNull();
+
+    // ANTES: a rota marca «Lançamentos» uma única vez (a pill de destaque mora aí).
+    expect(item('season').getAttribute('data-current')).toBe('true');
+    expect(paintedCurrent()).toBe(1);
+
+    enterBar();
+    fireEvent.keyDown(item('season'), { key: 'ArrowLeft' });
+
+    // DURANTE: o anel em «Biblioteca» tira o marcador — nenhum item pintado como atual.
+    expect(document.activeElement).toBe(item('library'));
+    expect(paintedCurrent()).toBe(0);
+
+    fireEvent.keyDown(item('library'), { key: 'ArrowDown' });
+
+    // DEPOIS: o anel volta à parede e a pill de destaque volta à tela da rota.
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('wall:1');
+    expect(item('season').getAttribute('data-current')).toBe('true');
+    expect(paintedCurrent()).toBe(1);
+  });
+});
+
 describe('the clear button wears the brand ring (defect 9-visual)', () => {
   it('draws the 3px brand band and the glow from CSS, without the accent fill', () => {
     const ring = blockOf(navCss(), '.tv-rail-search-clear::before');
