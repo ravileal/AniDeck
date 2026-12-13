@@ -429,10 +429,10 @@ describe('GrabService — an episode grab narrows the pack (T19.3)', () => {
   });
 
   it('unions a second episode onto the live row and publishes only the addition', async () => {
-    const active = queueRow({ episodes: [3] });
+    const active = queueRow({ episodes: [3], season: 2 });
     const fake = createHarness({ active });
 
-    const outcome = await fake.service.grab({ releaseId: 5, season: 1, episodes: [4] });
+    const outcome = await fake.service.grab({ releaseId: 5, season: 2, episodes: [4] });
 
     expect(outcome.created).toBe(false);
     expect(outcome.item.episodes).toEqual([3, 4]);
@@ -449,6 +449,7 @@ describe('GrabService — an episode grab narrows the pack (T19.3)', () => {
     expect(selected[0]?.payload).toEqual({
       download_id: active.id,
       info_hash: 'abcdef0123456789abcdef0123456789abcdef01',
+      season: 2,
       episodes: [4],
     });
     expect(selected[0]?.options.idempotencyKey).toBe(`${active.id}:files:e4`);

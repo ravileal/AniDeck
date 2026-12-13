@@ -70,6 +70,7 @@ export const extendActiveGrab = async (
     {
       download_id: updated.id,
       info_hash: normaliseInfoHash(release.infoHash),
+      season: existing.season,
       episodes: added,
     } satisfies DownloadEpisodesSelectedPayload,
     `${updated.id}:files:e${added.join('-')}`,

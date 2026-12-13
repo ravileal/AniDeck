@@ -55,6 +55,11 @@ export interface DownloadFilesSelectedPayload {
 export interface DownloadEpisodesSelectedPayload {
   download_id: string;
   info_hash: string;
+  /**
+   * Season of the grab row, so the executor only matches `S<dd>E<ee>` of that season. Optional:
+   * publishers that predate the field stay valid.
+   */
+  season?: number;
   episodes: number[];
 }
 

@@ -13,6 +13,11 @@
       "type": "string",
       "description": "Lower-case hex."
     },
+    "season": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Season of the grab row (episodes shape only); omitted by older publishers."
+    },
     "files": {
       "type": "array",
       "items": {
