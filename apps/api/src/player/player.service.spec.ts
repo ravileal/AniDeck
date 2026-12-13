@@ -665,6 +665,26 @@ describe('PlayerService — index, mode and the unplayable cases', () => {
     expect(answer.file_index).toBe(0);
   });
 
+  it('forQueue dedicado pack944 (C3/C12): row de 1 episodio em download escolhe pelo numero da row, nunca o maior — nem com tamanhos invertidos', async () => {
+    // Tamanhos invertidos de proposito: no fixture invertido o maior arquivo e o indice 4
+    // (ep. 5), entao qualquer chute por tamanho — maior (4) ou primeiro do pack original (59) —
+    // erra; so o numero do episodio da row acerta o indice 0.
+    const inverted = PACK944_FILES.map((file, i) => ({
+      ...file,
+      length: PACK944_FILES[PACK944_FILES.length - 1 - i]!.length,
+      bytesCompleted: 0,
+    }));
+    const { service } = build({
+      item: queueRow({ episodes: [1], state: 'downloading' }),
+      torrents: [torrent({ percentDone: 0.42, files: inverted })],
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.mode).toBe('live');
+    expect(answer.file_index).toBe(0);
+  });
+
   it('answers mode:none without an infohash and never calls the player', async () => {
     const { service, player } = build({ item: queueRow({ infoHash: null }) });
 
