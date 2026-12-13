@@ -15,6 +15,7 @@ import {
   seedImport,
   writeDownload,
 } from '../importer/helpers.js';
+import { QueueEventService } from '../../src/queue/queue.events.js';
 import type { QueueTestApp } from './helpers.js';
 import { createQueueTestApp, seedQueueItem } from './helpers.js';
 import { INFO_HASH } from './grab/helpers.js';
@@ -284,6 +285,7 @@ describe('the importer attributes every file it writes to its queue row (T65)', 
         }),
       )
       .expect(200);
+    await app.app.get(QueueEventService).whenIdle();
 
     const [episode] = await app.db.episodes.listBySeries(series.id);
     expect(episode?.file?.queueItemId).toBe(item.id);

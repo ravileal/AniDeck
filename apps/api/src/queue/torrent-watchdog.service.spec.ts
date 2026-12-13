@@ -637,6 +637,8 @@ describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', 
     expect(harness.publish).not.toHaveBeenCalled();
 
     const tick = await harness.service.runOnce(NOW);
+    // The completion is claimed synchronously and imported in the background; drain it.
+    await harness.events.whenIdle();
 
     // DURANTE: the importer received the row after `published → importing`.
     expect(during).toEqual({ state: 'importing', strikes: 0 });
@@ -668,6 +670,7 @@ describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', 
     const harness = build([row()], { healths: complete() });
 
     await harness.service.runOnce(NOW);
+    await harness.events.whenIdle();
     expect(harness.importer.import).toHaveBeenCalledTimes(1);
 
     const again = await harness.events.complete({ download_id: 'queue-1', hash: HASH });
@@ -691,10 +694,12 @@ describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', 
     expect(harness.rows[0]).toMatchObject({ state: 'downloading', lastError: null });
 
     const outcome = await harness.events.complete({ download_id: 'queue-1', hash: HASH });
+    // The claim answers `accepted`; the deferral is DEPOIS, once the background import settles.
+    await harness.events.whenIdle();
 
     // DEPOIS: still downloading (the watchdog/recovery completes it when the files land),
     // the transient reason stays visible, and the row is NOT failed.
-    expect(outcome).toEqual({ ok: true, imported: false, reason: 'download_dir_missing' });
+    expect(outcome).toEqual({ ok: true, imported: false, reason: 'accepted' });
     expect(harness.rows[0]).toMatchObject({ state: 'downloading' });
     expect(harness.rows[0]?.state).not.toBe('failed');
     expect(harness.transition).toHaveBeenCalledWith('queue-1', 'importing', { lastError: null });
@@ -710,6 +715,7 @@ describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', 
     const completeSpy = vi.spyOn(harness.events, 'complete');
 
     await harness.service.runOnce(NOW);
+    await harness.events.whenIdle();
 
     expect(completeSpy).toHaveBeenCalledTimes(1);
     const payload = completeSpy.mock.calls[0]?.[0];
@@ -884,6 +890,7 @@ describe('TorrentWatchdogService module wiring', () => {
     expect(harness.importer.import).not.toHaveBeenCalled();
 
     await service.runOnce(NOW);
+    await moduleRef.get(QueueEventService).whenIdle();
 
     // DEPOIS: the DI graph actually called the domain seam; the hub saw no new event.
     expect(harness.importer.import).toHaveBeenCalledTimes(1);

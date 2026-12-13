@@ -50,6 +50,8 @@ export interface CompletionOutcome extends Record<string, unknown> {
   reason?:
     | 'unknown_download'
     | 'already_imported'
+    | 'already_importing'
+    | 'accepted'
     | 'not_eligible'
     | 'import_failed'
     | 'download_dir_missing';

@@ -83,6 +83,7 @@ const row = (overrides: Partial<QueueItem> = {}): QueueItem =>
 
 interface Harness {
   readonly reads: QueueReadService;
+  readonly events: QueueEventService;
   readonly rows: QueueItem[];
   readonly probe: ReturnType<typeof vi.fn>;
   readonly completeSpy: ReturnType<typeof vi.spyOn>;
@@ -180,6 +181,7 @@ const build = (
 
   return {
     reads: new QueueReadService(deps),
+    events,
     rows: stateRows,
     probe,
     completeSpy,
@@ -214,6 +216,8 @@ describe('queue completion recovery on a read (spec 21)', () => {
     });
 
     await h.reads.list();
+    // The read's completion is claimed synchronously and imported in the background; drain it.
+    await h.events.whenIdle();
 
     expect(during).toBe('importing');
     expect(h.probe).toHaveBeenCalledWith([HASH]);
@@ -247,6 +251,7 @@ describe('queue completion recovery on a read (spec 21)', () => {
     const h = build({ answer: stopped(100) });
 
     await h.reads.list();
+    await h.events.whenIdle();
 
     expect(h.completeSpy).toHaveBeenCalledTimes(1);
     expect(h.rows[0]).toMatchObject({ state: 'imported' });

@@ -6,6 +6,7 @@
  * behind the queue's refresh button. None of them is a state-machine read.
  */
 import { BadGatewayException, Logger } from '@nestjs/common';
+import type { OnApplicationBootstrap } from '@nestjs/common';
 import { IMPORT_ELIGIBLE_STATES, normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { QueueItem } from '../db/types.js';
 import { IMPORT_ERRORS, toFailure } from '../importer/importer.errors.js';
@@ -54,17 +55,75 @@ const reportedHash = (payload: DownloadCompletedPayload): string =>
       ? payload.info_hash
       : '';
 
-export class QueueEventService {
+/**
+ * The in-flight lock key of a delivery, taken BEFORE the row is resolved: the normalised
+ * infohash when the payload carries one, else its `download_id`; `''` when it carries neither
+ * (the resolved row's own id key, registered after resolution, is the fallback then).
+ */
+const primaryLockKey = (payload: DownloadCompletedPayload): string => {
+  if (payload === null || typeof payload !== 'object') return '';
+  const hash = normaliseInfoHash(reportedHash(payload));
+  if (hash !== '') return `hash:${hash}`;
+  const downloadId = typeof payload.download_id === 'string' ? payload.download_id.trim() : '';
+  return downloadId === '' ? '' : `id:${downloadId}`;
+};
+
+/** Message of an unknown thrown value, for log lines that must never throw themselves. */
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+export class QueueEventService implements OnApplicationBootstrap {
   private readonly logger = new Logger(QueueEventService.name);
+  /** Lock key → the import flight still running for it. One flight registers every key it owns. */
+  private readonly inFlight = new Map<string, Promise<void>>();
+  /** The boot sweep in flight, if any; concurrent callers join it instead of sweeping twice. */
+  private sweepRun: Promise<void> | null = null;
 
   constructor(private readonly deps: QueueEventDeps) {}
 
   /**
+   * Nest's hook: start the stuck-`importing` sweep, never await it — the boot must not wait for
+   * imports to finish copying (the `LibraryBootScanService` pattern).
+   */
+  onApplicationBootstrap(): void {
+    void this.sweepImporting();
+  }
+
+  /**
+   * Crash recovery: re-dispatch `complete()` for every row still sitting in `importing`, the
+   * state a crash mid-import leaves behind and neither the watchdog nor the read-path recovery
+   * can see. `complete()` already accepts `importing`, so the row simply imports again; the
+   * in-flight lock keeps a sweep that races a live delivery from importing twice. Never throws.
+   */
+  sweepImporting(): Promise<void> {
+    this.sweepRun ??= this.sweepImportingOnce().finally(() => {
+      this.sweepRun = null;
+    });
+    return this.sweepRun;
+  }
+
+  /** Resolves when every import dispatched so far has settled — the tests' only clock. */
+  async whenIdle(): Promise<void> {
+    while (this.inFlight.size > 0) {
+      await Promise.all([...this.inFlight.values()]);
+    }
+  }
+
+  /**
    * Domain work of `POST /api/v1/events/download.completed`.
+   *
+   * The claim is synchronous and the import is not: resolve the row, apply the early-outs and
+   * persist `→importing` BEFORE answering, then dispatch the import in the background and answer
+   * `accepted`. The hub gives up after 30 s and retries — answering only after a ~1 GB copy made
+   * every retry launch a concurrent copy of the same file. After the 2xx the hub does not retry,
+   * so the import's outcome is observable on the row (`imported|failed|downloading`), never on
+   * this response.
    *
    * Never answers 4xx for a torrent that is not ours: an unknown download is a 200
    * `unknown_download`, otherwise the hub would retry forever. A repeated delivery of an item that
-   * already imported is a no-op (`already_imported`) and must not call the importer again.
+   * already imported is a no-op (`already_imported`) and must not call the importer again; a
+   * duplicate arriving while the first import is still in flight answers `already_importing` at
+   * once, without waiting for the flight and without importing a second time.
    *
    * A matching item walks `published|downloading → importing → imported`; an importer rejection or
    * throw leaves it `failed` with the importer's message in `lastError` (T6.2 also writes a
@@ -73,27 +132,95 @@ export class QueueEventService {
    * imports.
    */
   async complete(payload: DownloadCompletedPayload): Promise<CompletionOutcome> {
-    const item = await this.resolveDownload(payload);
-    if (item === null) return { ok: true, imported: false, reason: 'unknown_download' };
-
-    const early = completionState(item);
-    if (early !== null) return early;
-
-    let current = item;
-    if (current.state !== 'importing') {
-      const importing = await this.deps.queue.transition(item.id, 'importing', { lastError: null });
-      if (importing === null) return { ok: true, imported: false, reason: 'unknown_download' };
-      current = importing;
+    const primaryKey = primaryLockKey(payload);
+    if (primaryKey !== '' && this.inFlight.has(primaryKey)) {
+      return { ok: true, imported: false, reason: 'already_importing' };
     }
 
+    // Reserve the lock BEFORE resolving (the `WatchPreparer.start` pattern): a duplicate arriving
+    // while this claim is still reading the row sees the key and answers at once. The flight
+    // promise settles when the claim releases it early or the background import settles it.
+    let settleFlight: () => void = () => undefined;
+    const flight = new Promise<void>((resolve) => {
+      settleFlight = resolve;
+    });
+    const keys = new Set<string>();
+    if (primaryKey !== '') {
+      this.inFlight.set(primaryKey, flight);
+      keys.add(primaryKey);
+    }
+    const releaseFlight = (): void => {
+      for (const key of keys) {
+        if (this.inFlight.get(key) === flight) this.inFlight.delete(key);
+      }
+      settleFlight();
+    };
+
     try {
-      const result = await this.deps.importer.import(current, payload);
+      const item = await this.resolveDownload(payload);
+      if (item === null) {
+        releaseFlight();
+        return { ok: true, imported: false, reason: 'unknown_download' };
+      }
+
+      // Register the resolved row as well: a duplicate spelled with the other identity
+      // (`download_id` instead of hash, or the row id alone) still finds this flight.
+      const idKey = `id:${item.id}`;
+      const conflicting = this.inFlight.get(idKey);
+      if (conflicting !== undefined && conflicting !== flight) {
+        releaseFlight();
+        return { ok: true, imported: false, reason: 'already_importing' };
+      }
+      if (conflicting === undefined) {
+        this.inFlight.set(idKey, flight);
+        keys.add(idKey);
+      }
+
+      const early = completionState(item);
+      if (early !== null) {
+        releaseFlight();
+        return early;
+      }
+
+      let current = item;
+      if (current.state !== 'importing') {
+        const importing = await this.deps.queue.transition(item.id, 'importing', {
+          lastError: null,
+        });
+        if (importing === null) {
+          releaseFlight();
+          return { ok: true, imported: false, reason: 'unknown_download' };
+        }
+        current = importing;
+      }
+
+      // Fire-and-forget: the claim above is the synchronous contract; a background failure is
+      // logged and lands on the row, never on this response or the process.
+      void this.runImport(current, payload)
+        .catch((error: unknown) => {
+          this.logger.error(
+            `import of download ${item.id} threw outside the importer: ${describeError(error)}`,
+          );
+        })
+        .finally(() => {
+          releaseFlight();
+        });
+      return { ok: true, imported: false, reason: 'accepted' };
+    } catch (error) {
+      releaseFlight();
+      throw error;
+    }
+  }
+
+  /** The background half of `complete()`: the import and its final transition, on the row. */
+  private async runImport(item: QueueItem, payload: DownloadCompletedPayload): Promise<void> {
+    try {
+      const result = await this.deps.importer.import(item, payload);
       if (!result.imported) {
         await this.deps.queue.transition(item.id, 'failed', { lastError: IMPORT_FAILED });
-        return { ok: true, imported: false, reason: 'import_failed' };
+        return;
       }
       await this.deps.queue.transition(item.id, 'imported', { lastError: null });
-      return { ok: true, imported: true };
     } catch (error) {
       const failure = toFailure(error);
       // A completion that fires before the payload is on disk (grab/watch race: the player or a
@@ -105,13 +232,37 @@ export class QueueEventService {
           `import of download ${item.id} deferred: ${failure.code} (payload not on disk yet)`,
         );
         await this.deps.queue.transition(item.id, 'downloading', { lastError: failure.code });
-        return { ok: true, imported: false, reason: 'download_dir_missing' };
+        return;
       }
       this.logger.error(`import of download ${item.id} failed: ${failure.code}`);
       await this.deps.queue.transition(item.id, 'failed', {
         lastError: failure.code === '' ? IMPORT_FAILED : failure.code,
       });
-      return { ok: true, imported: false, reason: 'import_failed' };
+    }
+  }
+
+  /** One sweep pass; see `sweepImporting`. Claims are awaited, imports run in the background. */
+  private async sweepImportingOnce(): Promise<void> {
+    let rows: QueueItem[];
+    try {
+      rows = await this.deps.queue.list({ state: 'importing' });
+    } catch (error) {
+      this.logger.warn(`importing-row recovery sweep did not list rows: ${describeError(error)}`);
+      return;
+    }
+    if (rows.length === 0) return;
+    this.logger.log(`re-dispatching ${rows.length} row(s) stuck in importing`);
+    for (const row of rows) {
+      try {
+        await this.complete({
+          download_id: row.id,
+          ...(row.infoHash === null || row.infoHash.trim() === '' ? {} : { hash: row.infoHash }),
+        });
+      } catch (error) {
+        this.logger.error(
+          `re-dispatch of stuck importing row ${row.id} failed: ${describeError(error)}`,
+        );
+      }
     }
   }
 
