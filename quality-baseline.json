@@ -2341,7 +2341,7 @@
       "statements": 15
     },
     "apps/api/src/queue/queue.lifecycle.ts": {
-      "lines": 323,
+      "lines": 408,
       "functionLines": 25,
       "complexity": 9,
       "cognitive": 7,
@@ -2405,8 +2405,8 @@
       "complexity": 7,
       "cognitive": 3,
       "depth": 1,
-      "params": 3,
-      "statements": 12
+      "params": 4,
+      "statements": 16
     },
     "apps/api/src/queue/queue.service.ts": {
       "lines": 108,
@@ -9753,10 +9753,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.213,
+    "percentage": 0.212,
     "clones": 16,
-    "lines": 91228,
-    "tokens": 509272,
+    "lines": 91313,
+    "tokens": 509682,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

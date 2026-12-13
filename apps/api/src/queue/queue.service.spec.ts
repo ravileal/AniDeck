@@ -88,6 +88,8 @@ interface Harness {
   marked: { id: string; at: string }[];
   paused: { id: string; at: string | null }[];
   jumped: { id: string; at: string }[];
+  /** Current snapshot of a stored row (copy), or `null` when the id is unknown. */
+  findRow: (id: string) => QueueItem | null;
 }
 
 const build = (
@@ -95,8 +97,18 @@ const build = (
   importMode = 'copy',
   /** `null` = the stack has no player (the optional port is absent). */
   player: { listTorrents: ReturnType<typeof vi.fn> } | null = null,
+  /** Extra rows sharing (or not) the item's torrent, for the sibling-aware cancel (spec 48). */
+  siblings: QueueItem[] = [],
 ): Harness => {
-  let current = item;
+  let rows: QueueItem[] =
+    item === null
+      ? siblings.map((row) => ({ ...row }))
+      : [item, ...siblings.map((row) => ({ ...row }))];
+  const rowOf = (id: string): QueueItem | null => rows.find((row) => row.id === id) ?? null;
+  const replaceRow = (updated: QueueItem): QueueItem => {
+    rows = rows.map((row) => (row.id === updated.id ? updated : row));
+    return updated;
+  };
   const transitions: QueueTransition[] = [];
   const transmission = {
     listFiles: vi.fn(async () => []),
@@ -111,42 +123,49 @@ const build = (
   const jumped: { id: string; at: string }[] = [];
   const clock = { wake: vi.fn(async () => undefined), sleep: vi.fn(async () => undefined) };
   const queue = {
-    findById: vi.fn(async (id: string) => (current !== null && current.id === id ? current : null)),
-    findByIdWithTransitions: vi.fn(async (id: string) =>
-      current !== null && current.id === id ? { ...current, transitions: [...transitions] } : null,
+    findById: vi.fn(async (id: string) => rowOf(id)),
+    findByIdWithTransitions: vi.fn(async (id: string) => {
+      const row = rowOf(id);
+      return row === null ? null : { ...row, transitions: [...transitions] };
+    }),
+    list: vi.fn(async (filter: { state?: QueueState } = {}) =>
+      rows
+        .filter((row) => filter.state === undefined || row.state === filter.state)
+        .map((row) => ({ ...row })),
     ),
     transition: vi.fn(async (id: string, to: QueueState, options?: QueueTransitionOptions) => {
-      if (current === null || current.id !== id) return null;
-      const from = current.state;
-      current = {
-        ...current,
+      const row = rowOf(id);
+      if (row === null) return null;
+      const from = row.state;
+      const updated = replaceRow({
+        ...row,
         state: to,
-        lastError: options?.lastError === undefined ? current.lastError : options.lastError,
-      };
+        lastError: options?.lastError === undefined ? row.lastError : options.lastError,
+      });
       transitions.push({ from, to, eventId: options?.eventId ?? null, at: NOW });
-      return current;
+      return updated;
     }),
     markDownloadRemoved: vi.fn(async (id: string, at: string) => {
       marked.push({ id, at });
-      if (current === null || current.id !== id) return null;
-      current = { ...current, downloadRemovedAt: at };
-      return current;
+      const row = rowOf(id);
+      if (row === null) return null;
+      return replaceRow({ ...row, downloadRemovedAt: at });
     }),
     markPaused: vi.fn(async (id: string, at: string | null) => {
       paused.push({ id, at });
-      if (current === null || current.id !== id) return null;
-      current = { ...current, pausedAt: at };
-      return current;
+      const row = rowOf(id);
+      if (row === null) return null;
+      return replaceRow({ ...row, pausedAt: at });
     }),
     markJumped: vi.fn(async (id: string, at: string) => {
       jumped.push({ id, at });
-      if (current === null || current.id !== id) return null;
-      current = {
-        ...current,
-        queuePriority: (current.queuePriority ?? 0) + 1,
+      const row = rowOf(id);
+      if (row === null) return null;
+      return replaceRow({
+        ...row,
+        queuePriority: (row.queuePriority ?? 0) + 1,
         jumpedAt: at,
-      };
-      return current;
+      });
     }),
     listImportedFiles: vi.fn(async () => new Map()),
     findTranslations: vi.fn(async () => new Map()),
@@ -175,6 +194,10 @@ const build = (
     marked,
     paused,
     jumped,
+    findRow: (id: string) => {
+      const row = rowOf(id);
+      return row === null ? null : { ...row };
+    },
   };
 };
 
@@ -328,6 +351,8 @@ describe('QueueService.cancel — POST /api/v1/queue/:id/cancel (T31.1)', () => 
       transmission.removeTorrent.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
     expect(marked).toHaveLength(1);
+    // The sole owner of the hash never re-selects files: the torrent is gone.
+    expect(transmission.selectFiles).not.toHaveBeenCalled();
     expect(dto.state).toBe('cancelled');
     expect(dto.lastError).toBe('cancelled_by_user');
     expect(dto.downloadRemovedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
@@ -370,6 +395,169 @@ describe('QueueService.cancel — POST /api/v1/queue/:id/cancel (T31.1)', () => 
       expect(queue.transition).not.toHaveBeenCalled();
       expect(transmission.removeTorrent).not.toHaveBeenCalled();
     }
+  });
+
+  /**
+   * Spec 48 — a pack torrent is shared: cancelling one row must not delete the torrent (with its
+   * payload) out from under a sibling that is still downloading from the same infohash. With an
+   * active sibling the cancel re-selects `files-wanted` to the union of the siblings' episodes.
+   */
+  const packFiles = () => [
+    { index: 0, name: 'Pack/[Subs] Show - 01.mkv', size: 100, bytesCompleted: 0, wanted: true },
+    { index: 1, name: 'Pack/[Subs] Show - 08.mkv', size: 100, bytesCompleted: 0, wanted: true },
+    { index: 2, name: 'Pack/[Subs] Show - 11.mkv', size: 100, bytesCompleted: 0, wanted: true },
+    { index: 3, name: 'Pack/[Subs] Show - 14.mkv', size: 100, bytesCompleted: 0, wanted: true },
+  ];
+
+  it('C2: keeps the shared torrent and wants only the active sibling episodes', async () => {
+    const sibling = queueItem({
+      id: 'queue-2',
+      // Upper-case on purpose: the sibling match goes through `normaliseInfoHash`.
+      infoHash: 'ABCDEF0123456789ABCDEF0123456789ABCDEF01',
+      state: 'downloading',
+      episodes: [1, 14],
+    });
+    const { service, queue, transmission, marked, findRow } = build(
+      queueItem({ id: 'queue-1', state: 'downloading', episodes: [8, 11] }),
+      'copy',
+      null,
+      [sibling],
+    );
+    transmission.listFiles.mockImplementation(async () => packFiles());
+    // ANTES: both rows are in flight on the same pack torrent.
+    expect(findRow('queue-1')?.state).toBe('downloading');
+    expect(findRow('queue-2')?.state).toBe('downloading');
+
+    const dto = await service.cancel('queue-1');
+
+    // DEPOIS: the cancelled row answers cancelled; the sibling is untouched.
+    expect(dto.state).toBe('cancelled');
+    expect(dto.lastError).toBe('cancelled_by_user');
+    expect(findRow('queue-2')?.state).toBe('downloading');
+    expect(findRow('queue-2')?.downloadRemovedAt ?? null).toBeNull();
+    // Negative: the shared torrent is NOT removed and nothing is stamped as removed.
+    expect(transmission.removeTorrent).not.toHaveBeenCalled();
+    expect(marked).toEqual([]);
+    expect(dto.downloadRemovedAt).toBeNull();
+    // Positive + negative: wanted is exactly the sibling files (eps. 1 and 14), never 8/11.
+    expect(transmission.selectFiles).toHaveBeenCalledTimes(1);
+    expect(transmission.selectFiles).toHaveBeenCalledWith(
+      'abcdef0123456789abcdef0123456789abcdef01',
+      [0, 3],
+    );
+    expect(queue.transition.mock.invocationCallOrder[0]).toBeLessThan(
+      transmission.selectFiles.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
+  it('C2: a paused active sibling still blocks the removal', async () => {
+    const sibling = queueItem({
+      id: 'queue-2',
+      state: 'downloading',
+      episodes: [14],
+      pausedAt: NOW,
+    });
+    const { service, transmission, marked, findRow } = build(
+      queueItem({ id: 'queue-1', state: 'published', episodes: [8, 11] }),
+      'copy',
+      null,
+      [sibling],
+    );
+    transmission.listFiles.mockImplementation(async () => packFiles());
+
+    const dto = await service.cancel('queue-1');
+
+    expect(dto.state).toBe('cancelled');
+    expect(transmission.removeTorrent).not.toHaveBeenCalled();
+    expect(marked).toEqual([]);
+    expect(transmission.selectFiles).toHaveBeenCalledWith(
+      'abcdef0123456789abcdef0123456789abcdef01',
+      [3],
+    );
+    expect(findRow('queue-2')?.state).toBe('downloading');
+    expect(findRow('queue-2')?.pausedAt).toBe(NOW);
+  });
+
+  it('C3: terminal-only siblings do not block the removal', async () => {
+    for (const state of ['imported', 'cancelled', 'failed'] as QueueState[]) {
+      const sibling = queueItem({ id: 'queue-2', state, episodes: [1, 14] });
+      const { service, transmission, marked, findRow } = build(
+        queueItem({ id: 'queue-1', state: 'downloading', episodes: [8, 11] }),
+        'copy',
+        null,
+        [sibling],
+      );
+      transmission.listFiles.mockImplementation(async () => packFiles());
+
+      const dto = await service.cancel('queue-1');
+
+      expect(transmission.removeTorrent).toHaveBeenCalledWith(
+        'abcdef0123456789abcdef0123456789abcdef01',
+        true,
+      );
+      expect(transmission.selectFiles).not.toHaveBeenCalled();
+      expect(marked).toHaveLength(1);
+      expect(dto.state).toBe('cancelled');
+      expect(dto.downloadRemovedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      expect(findRow('queue-2')?.state).toBe(state);
+    }
+  });
+
+  it('C4: a failing selection still answers cancelled, warns and keeps the torrent', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const sibling = queueItem({
+      id: 'queue-2',
+      state: 'downloading',
+      episodes: [1, 14],
+    });
+    const { service, transmission, marked, findRow } = build(
+      queueItem({ id: 'queue-1', state: 'downloading', episodes: [8, 11] }),
+      'copy',
+      null,
+      [sibling],
+    );
+    transmission.listFiles.mockImplementation(async () => packFiles());
+    transmission.selectFiles.mockImplementation(async () => {
+      throw new TransmissionUnavailableError('down');
+    });
+
+    const dto = await service.cancel('queue-1');
+
+    expect(dto.state).toBe('cancelled');
+    expect(dto.downloadRemovedAt).toBeNull();
+    expect(transmission.removeTorrent).not.toHaveBeenCalled();
+    expect(marked).toEqual([]);
+    expect(findRow('queue-2')?.state).toBe('downloading');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('queue-1');
+  });
+
+  it('C5: an active sibling on a different hash does not block the removal', async () => {
+    const sibling = queueItem({
+      id: 'queue-2',
+      infoHash: '89abcdef0123456789abcdef0123456789abcdef',
+      state: 'downloading',
+      episodes: [1, 14],
+    });
+    const { service, transmission, marked, findRow } = build(
+      queueItem({ id: 'queue-1', state: 'downloading', episodes: [8, 11] }),
+      'copy',
+      null,
+      [sibling],
+    );
+    transmission.listFiles.mockImplementation(async () => packFiles());
+
+    const dto = await service.cancel('queue-1');
+
+    expect(transmission.removeTorrent).toHaveBeenCalledWith(
+      'abcdef0123456789abcdef0123456789abcdef01',
+      true,
+    );
+    expect(transmission.selectFiles).not.toHaveBeenCalled();
+    expect(marked).toHaveLength(1);
+    expect(dto.state).toBe('cancelled');
+    expect(dto.downloadRemovedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(findRow('queue-2')?.state).toBe('downloading');
   });
 });
 
