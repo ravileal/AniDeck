@@ -19,6 +19,7 @@ const PLAN_TABLES = [
   'queue_item_translations',
   'queue_item_transitions',
   'queue_items',
+  'player_pending_sessions',
   'release_descriptions',
   'releases',
   'series',
@@ -85,6 +86,7 @@ describe('migrations', () => {
       '20261121000001_queue_item_prepare_state',
       '20261201000001_episode_file_queue_item',
       '20261204000001_queue_item_jump',
+      '20261214000001_player_pending_sessions',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -219,7 +221,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(30);
+    expect(result.migrations).toHaveLength(31);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -236,7 +238,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(30);
+    expect(result.migrations).toHaveLength(31);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -278,6 +280,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261121000001_queue_item_prepare_state',
         '20261201000001_episode_file_queue_item',
         '20261204000001_queue_item_jump',
+        '20261214000001_player_pending_sessions',
       ]);
       const before = migrations.filter((migration) => !held.has(migration.name));
       expect(before.at(-1)?.name).toBe('20261113000005_series_description');
@@ -320,6 +323,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261121000001_queue_item_prepare_state',
         '20261201000001_episode_file_queue_item',
         '20261204000001_queue_item_jump',
+        '20261214000001_player_pending_sessions',
       ]);
       expect(await blocklistRows(temp)).toEqual([
         { info_hash: 'b'.repeat(40), reason: 'no_video_files' },

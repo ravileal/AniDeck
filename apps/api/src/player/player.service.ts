@@ -1,9 +1,24 @@
-import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { normaliseInfoHashOrNull } from '@ravileal/anideck-domain';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
-import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
+import {
+  EPISODE_REPOSITORY,
+  PLAYER_PENDING_SESSIONS_REPOSITORY,
+  QUEUE_REPOSITORY,
+} from '../db/nest.providers.js';
+import type {
+  EpisodeRepository,
+  PendingPlayerSessionsRepository,
+  QueueRepository,
+} from '../db/ports.js';
 import type { PlaybackDto } from './dto/playback.dto.js';
 import { PlaybackAnswers } from './player.answers.js';
 import { describe, ensurePlayerEnabled } from './player.errors.js';
@@ -90,6 +105,9 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     @Inject(PLAYBACK_TRANSLATION_PORT) translation: TranslationDispatcherPort,
     @Inject(EPISODE_REPOSITORY) episodes: EpisodeRepository,
     @Inject(QUEUE_REPOSITORY) queue: QueueRepository,
+    @Inject(PLAYER_PENDING_SESSIONS_REPOSITORY)
+    @Optional()
+    pendingPlayerSessions?: PendingPlayerSessionsRepository,
   ) {
     this.urls = new PlayerUrls(config);
     this.probes = new PlayerProbes({ config, player, logger: this.logger });
@@ -100,7 +118,12 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
       answers: this.answers,
       urls: this.urls,
     });
-    this.sessions = new PlayerSessions({ config, player, logger: this.logger });
+    this.sessions = new PlayerSessions({
+      config,
+      player,
+      logger: this.logger,
+      ...(pendingPlayerSessions === undefined ? {} : { pendingStore: pendingPlayerSessions }),
+    });
     this.subtitles = new SubtitleDecision({ player, translation, logger: this.logger });
     this.playback = new PlaybackResolver({
       config,

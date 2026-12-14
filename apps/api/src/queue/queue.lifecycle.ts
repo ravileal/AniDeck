@@ -9,46 +9,29 @@
  * the repository cannot amend the row it just wrote.
  */
 import { BadGatewayException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
-import {
-  CANCELLED_BY_USER,
-  LIVE_DOWNLOAD_STATES,
-  normaliseInfoHash,
-} from '@ravileal/anideck-domain';
+import { CANCELLED_BY_USER, normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { PublishResult } from '@ravileal/anideck-event-hub';
 import type { QueueItem, Release } from '../db/types.js';
 import { isActiveQueueState, isDismissableQueueState, isTerminalQueueState } from '../db/types.js';
 import type { PlayerPort } from '../player/player.port.js';
-import { fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { HUB_UNAVAILABLE } from './grab.service.js';
 import { PLAYER_SIDE_DOWNLOAD } from './queue.contracts.js';
 import type { DetailReader, QueueLifecycleDeps } from './queue.ports.js';
 import { buildQueuedPayload } from './queue.payload.js';
 import { TransmissionUnavailableError } from './transmission.client.js';
+import { activeEpisodesForHash, activeRowsForHash } from './active-episodes.js';
 import type { TorrentFile } from './transmission.port.js';
-
-/** Basename of a torrent file name: the pack folder must not leak an episode into every file. */
-const torrentBasename = (name: string): string =>
-  name.replace(/\\/g, '/').split('/').pop()?.trim() ?? '';
+import { selectedFileIndices } from './transmission.wanted.js';
 
 /**
  * Indices of the torrent files the siblings still want: one file per (sibling season, episode),
- * resolved by the same name→episode matcher the pack preview and the player use.
+ * resolved by the shared name→episode matcher (`transmission.wanted.ts`).
  */
 const wantedFileIndices = (
   files: readonly TorrentFile[],
   siblings: readonly QueueItem[],
-): number[] => {
-  const wanted = new Set<number>();
-  for (const file of files) {
-    const name = torrentBasename(file.name);
-    const matches = siblings.some((sibling) =>
-      sibling.episodes.some((episode) => fileNamesEpisode(name, episode, sibling.season)),
-    );
-    if (matches) wanted.add(file.index);
-  }
-  return [...wanted].sort((left, right) => left - right);
-};
+): number[] => selectedFileIndices(files, siblings).indices;
 
 export class QueueLifecycleService {
   private readonly logger = new Logger(QueueLifecycleService.name);
@@ -166,17 +149,8 @@ export class QueueLifecycleService {
    * appear, so they never block a removal.
    */
   private async activeSiblings(item: QueueItem, normalisedHash: string): Promise<QueueItem[]> {
-    const perState = await Promise.all(
-      LIVE_DOWNLOAD_STATES.map((state) => this.deps.queue.list({ state })),
-    );
-    return perState
-      .flat()
-      .filter(
-        (row) =>
-          row.id !== item.id &&
-          row.infoHash !== null &&
-          normaliseInfoHash(row.infoHash) === normalisedHash,
-      );
+    const rows = await activeRowsForHash(this.deps.queue, normalisedHash);
+    return rows.filter((row) => row.id !== item.id);
   }
 
   /**
@@ -394,9 +368,14 @@ export class QueueLifecycleService {
     seriesTitle: string,
   ): Promise<PublishResult> {
     try {
+      const activeEpisodes = await activeEpisodesForHash(
+        this.deps.queue,
+        item.infoHash,
+        item.season,
+      );
       return await this.deps.publisher.publish(
         'download.queued',
-        buildQueuedPayload(this.deps.config, item, release, seriesTitle),
+        buildQueuedPayload(this.deps.config, item, release, seriesTitle, activeEpisodes),
         { idempotencyKey: item.id },
       );
     } catch (error) {

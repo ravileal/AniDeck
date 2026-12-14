@@ -158,6 +158,7 @@ describe('DELETE episode file clears every fact of the episode', () => {
       hasFile: false,
       watched: false,
       progress: null,
+      thumbUrl: null,
       file: null,
       download: null,
       pack: null,
@@ -307,11 +308,12 @@ describe('DELETE episode file clears every fact of the episode', () => {
         from: state,
         to: 'cancelled',
       });
+      // S71: the retired row no longer names the deleted episode, so the episode reads no
+      // download at all instead of pointing at the cancelled history row.
+      expect(afterRow?.episodes).toEqual([]);
       const after = await episodeRow(app, seriesId);
-      expect(after?.download).toMatchObject({ queueItemId: live.id, state: 'cancelled' });
-      expect(isGrabActiveState((after?.download as { state?: string } | undefined)?.state)).toBe(
-        false,
-      );
+      expect(after?.download ?? null).toBeNull();
+      expect(after?.thumbUrl ?? null).toBeNull();
       // The settled row that owned the deleted file is still purged with it.
       expect(await app.db.queue.findById(imported)).toBeNull();
     }

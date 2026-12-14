@@ -1,9 +1,16 @@
 /**
- * The "add an episode to a live pack" flow (T19.3).
+ * The "second grab of a live pack" flow (T19.3, S71).
  *
- * A second grab of the same live pack **adds** an episode instead of returning a row that never
- * learns about it. Only an explicit `episodes` can extend: a season grab is still answered as-is,
- * and a request that names nothing new writes nothing and publishes nothing.
+ * Row rule: a disjoint, superset or partially-overlapping request SUMS onto the row
+ * (clicking episode by episode still builds the pack); a proper-subset request
+ * REPLACES the row with the request (a season pack narrowed by an explicit episode
+ * pick); an equal request is a no-op — no write, no publish.
+ *
+ * What is published is never the row alone and never only the addition: the
+ * `episodes` of `download.files-selected` is the FULL active set of the torrent
+ * hash (S71, `active-episodes.ts`), which the executor applies as replace. That is
+ * what keeps a sibling row's episodes wanted and an imported row's episodes out,
+ * and lets the set shrink when an episode is deleted from the library.
  */
 import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { AppTopic, PublishResult } from '@ravileal/anideck-event-hub';
@@ -12,6 +19,7 @@ import type { QueueItem, Release } from '../db/types.js';
 import type { DownloadEpisodesSelectedPayload } from './dto/grab.events.js';
 import type { GrabOutcome } from './grab.helpers.js';
 import { HUB_UNAVAILABLE, sortedUnique } from './grab.helpers.js';
+import { activeEpisodesForHash } from './active-episodes.js';
 
 /** The collaborators the extend flow needs from `GrabService`. */
 export interface ExtendDeps {
@@ -30,9 +38,38 @@ export interface ExtendDeps {
 }
 
 /**
- * A second grab of the same live pack **adds** an episode instead of returning a row that never
- * learns about it (T19.3). Only an explicit `episodes` can extend: a season grab is still answered
- * as-is, and a request that names nothing new writes nothing and publishes nothing.
+ * Publish the active set for the row; a hub outage is recorded on the row
+ * (`hub_unavailable`) and the row still answers — it is already durable.
+ */
+const publishActiveSet = async (
+  deps: ExtendDeps,
+  existing: QueueItem,
+  desired: readonly number[],
+  active: readonly number[],
+  infoHash: string,
+  current: QueueItem,
+): Promise<QueueItem> => {
+  const published = await deps.publish(
+    'download.files-selected',
+    {
+      download_id: current.id,
+      info_hash: normaliseInfoHash(infoHash),
+      season: existing.season,
+      episodes: [...active],
+    } satisfies DownloadEpisodesSelectedPayload,
+    `${current.id}:files:e${active.join('-')}`,
+  );
+  if (published.eventId !== null) return current;
+  const failed = await deps.queue.setEpisodes(existing.id, [...desired], {
+    lastError: HUB_UNAVAILABLE,
+  });
+  return failed ?? current;
+};
+
+/**
+ * A second grab of the same live pack extends the row instead of answering a stale
+ * row (T19.3), under the S71 row rule. Only an explicit `episodes` can extend: a
+ * season grab is still answered as-is.
  */
 export const extendActiveGrab = async (
   deps: ExtendDeps,
@@ -45,11 +82,14 @@ export const extendActiveGrab = async (
     return deps.outcome(existing, release, seriesTitle, false);
   }
 
-  const known = new Set(existing.episodes);
-  const added = sortedUnique(requested.filter((episode) => !known.has(episode)));
-  if (added.length === 0) {
+  const known = sortedUnique(existing.episodes);
+  const wanted = sortedUnique(requested);
+  const knownSet = new Set(known);
+  const isSubset = wanted.every((episode) => knownSet.has(episode));
+  if (isSubset && wanted.length === known.length) {
     return deps.outcome(existing, release, seriesTitle, false);
   }
+  const desired = isSubset ? wanted : sortedUnique([...known, ...wanted]);
 
   // A TokyoTosho release has no infohash, so no file can be selected by hash. The row keeps its
   // list and records the honest reason instead of publishing an event the client cannot apply.
@@ -60,28 +100,18 @@ export const extendActiveGrab = async (
     return deps.outcome(recorded ?? existing, release, seriesTitle, false);
   }
 
-  const union = sortedUnique([...existing.episodes, ...added]);
-  // A retried union clears an earlier transient failure; the publish below writes a fresh one.
-  const updated = await deps.queue.setEpisodes(existing.id, union, { lastError: null });
+  // A retried row clears an earlier transient failure; the publish below writes a fresh one.
+  const updated = await deps.queue.setEpisodes(existing.id, desired, { lastError: null });
   if (updated === null) throw new Error(`queue item ${existing.id} disappeared during the grab`);
 
-  const published = await deps.publish(
-    'download.files-selected',
-    {
-      download_id: updated.id,
-      info_hash: normaliseInfoHash(release.infoHash),
-      season: existing.season,
-      episodes: added,
-    } satisfies DownloadEpisodesSelectedPayload,
-    `${updated.id}:files:e${added.join('-')}`,
+  const active = await activeEpisodesForHash(deps.queue, release.infoHash, existing.season);
+  const answered = await publishActiveSet(
+    deps,
+    existing,
+    desired,
+    active.length === 0 ? desired : active,
+    release.infoHash,
+    updated,
   );
-
-  if (published.eventId === null) {
-    const failed = await deps.queue.setEpisodes(existing.id, union, {
-      lastError: HUB_UNAVAILABLE,
-    });
-    return deps.outcome(failed ?? updated, release, seriesTitle, false);
-  }
-
-  return deps.outcome(updated, release, seriesTitle, false);
+  return deps.outcome(answered, release, seriesTitle, false);
 };

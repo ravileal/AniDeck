@@ -1,6 +1,7 @@
 import type { Logger } from '@nestjs/common';
 import { resolve } from 'node:path';
 import type { AppConfig } from '../config/config.js';
+import type { PendingPlayerSessionsRepository } from '../db/ports.js';
 import { libraryRef, resolveLibraryFile } from './library-file.js';
 import { describe } from './player.errors.js';
 import type { PlayerPort, PlayerSessionRelease } from './player.port.js';
@@ -9,6 +10,11 @@ interface SessionDeps {
   config: AppConfig;
   player: PlayerPort;
   logger: Logger;
+  /**
+   * S71: the persisted pending set. Present in production (survives a restart);
+   * absent in unit specs, where the in-memory map alone is the bookkeeping.
+   */
+  pendingStore?: PendingPlayerSessionsRepository;
 }
 
 /**
@@ -27,13 +33,49 @@ const PENDING_SESSIONS_MAX = 64;
  * Two things make this safe to call from the delete flow: it never throws (a player that is down is
  * a *pending* stop, not an error, and the user's file is gone either way), and what the api answers
  * about the episode does not depend on it — the row has no file, so `…/playback` refuses it whatever
- * the player still caches.
+ * the player still caches. The pending set is mirrored to the database (S71) so an api restart
+ * cannot forget a refused stop and leave the player's session/thumbs behind.
  */
 export class PlayerSessions {
-  /** `ref → attempts` of the player stops an unreachable player refused (T52). */
+  /** `ref → attempts` of the player stops an unreachable player refused (T52, S71 persisted). */
   private readonly pendingSessions = new Map<string, number>();
+  private hydrated = false;
 
   constructor(private readonly deps: SessionDeps) {}
+
+  /** Loads the persisted pending set once per process (S71); failure retries next cycle. */
+  private async hydrate(): Promise<void> {
+    const store = this.deps.pendingStore;
+    if (this.hydrated || store === undefined) return;
+    try {
+      for (const row of await store.listPendingPlayerSessions()) {
+        if (!this.pendingSessions.has(row.ref)) this.pendingSessions.set(row.ref, row.attempts);
+      }
+      this.hydrated = true;
+    } catch (error) {
+      this.deps.logger.warn(`could not load pending player stops: ${describe(error)}`);
+    }
+  }
+
+  private async persistUpsert(ref: string, attempts: number): Promise<void> {
+    const store = this.deps.pendingStore;
+    if (store === undefined) return;
+    try {
+      await store.upsertPendingPlayerSession(ref, attempts);
+    } catch (error) {
+      this.deps.logger.warn(`could not persist pending player stop ${ref}: ${describe(error)}`);
+    }
+  }
+
+  private async persistDelete(ref: string): Promise<void> {
+    const store = this.deps.pendingStore;
+    if (store === undefined) return;
+    try {
+      await store.deletePendingPlayerSession(ref);
+    } catch (error) {
+      this.deps.logger.warn(`could not clear pending player stop ${ref}: ${describe(error)}`);
+    }
+  }
 
   /**
    * Stops the player's session of the files that just left the library and drops their cached HLS
@@ -45,6 +87,7 @@ export class PlayerSessions {
    * answers 404 for the one it does not know.
    */
   async release(paths: readonly (string | null | undefined)[]): Promise<PlayerSessionRelease> {
+    await this.hydrate();
     let refused = 0;
     let stopped = 0;
     for (const ref of this.refs(paths)) {
@@ -57,10 +100,11 @@ export class PlayerSessions {
       if (accepted) {
         stopped += 1;
         this.pendingSessions.delete(ref);
+        await this.persistDelete(ref);
         continue;
       }
       refused += 1;
-      this.remember(ref);
+      await this.remember(ref);
     }
 
     if (refused > 0) {
@@ -83,6 +127,7 @@ export class PlayerSessions {
    * slow. Never throws — a stop is bookkeeping, not a request outcome.
    */
   async retry(): Promise<number> {
+    await this.hydrate();
     if (this.pendingSessions.size === 0) return 0;
 
     for (const [ref, attempts] of [...this.pendingSessions]) {
@@ -94,12 +139,14 @@ export class PlayerSessions {
       }
       if (stopped) {
         this.pendingSessions.delete(ref);
+        await this.persistDelete(ref);
         this.deps.logger.log(
           `player dropped the session of a deleted file after ${attempts} retry(ies)`,
         );
         continue;
       }
       this.pendingSessions.set(ref, attempts + 1);
+      await this.persistUpsert(ref, attempts + 1);
     }
     return this.pendingSessions.size;
   }
@@ -117,16 +164,19 @@ export class PlayerSessions {
   }
 
   /** Records one refused stop, evicting the oldest ref when the bounded map is full. */
-  private remember(ref: string): void {
+  private async remember(ref: string): Promise<void> {
     if (!this.pendingSessions.has(ref) && this.pendingSessions.size >= PENDING_SESSIONS_MAX) {
       const oldest = this.pendingSessions.keys().next().value;
       if (oldest !== undefined) {
         this.pendingSessions.delete(oldest);
+        await this.persistDelete(oldest);
         this.deps.logger.warn(
           `forgetting the oldest pending player stop (${oldest}): the queue is full`,
         );
       }
     }
-    this.pendingSessions.set(ref, this.pendingSessions.get(ref) ?? 0);
+    const attempts = this.pendingSessions.get(ref) ?? 0;
+    this.pendingSessions.set(ref, attempts);
+    await this.persistUpsert(ref, attempts);
   }
 }

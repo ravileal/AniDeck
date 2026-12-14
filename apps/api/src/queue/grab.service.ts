@@ -47,6 +47,7 @@ import {
 } from './grab.helpers.js';
 import type { GrabChainOptions, GrabOutcome } from './grab.helpers.js';
 import { buildGrabQueuedPayload, buildGrabbedPayload } from './grab.payload.js';
+import { activeEpisodesForHash } from './active-episodes.js';
 import type { GrabDeps } from './grab.deps.js';
 
 export {
@@ -117,9 +118,14 @@ export class GrabService {
     seriesTitle: string,
     seriesId: number,
   ): Promise<QueueItem> {
+    const activeEpisodes = await activeEpisodesForHash(
+      this.deps.database.queue,
+      release.infoHash,
+      item.season,
+    );
     const queued = await this.publish(
       'download.queued',
-      buildGrabQueuedPayload(this.deps.config, item, release, seriesTitle),
+      buildGrabQueuedPayload(this.deps.config, item, release, seriesTitle, activeEpisodes),
       item.id,
     );
     if (queued.eventId === null) {

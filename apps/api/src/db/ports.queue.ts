@@ -197,3 +197,24 @@ export interface QueueRepository {
    */
   onMutation(listener: () => void): void;
 }
+
+/**
+ * One player stop a delete could not confirm (S71): the player's `ref` for the
+ * removed file and how many stop attempts it already survived.
+ */
+export interface PendingPlayerSession {
+  readonly ref: string;
+  readonly attempts: number;
+}
+
+/**
+ * The persisted player-stop pending set (S71). The delete-side bookkeeping used to
+ * live only in a process map, so an api restart forgot every refused stop and the
+ * player kept the deleted episode's session/thumbs. Rows are upserted/deleted as
+ * the in-memory set changes; the bounded queue is enforced by the owner.
+ */
+export interface PendingPlayerSessionsRepository {
+  listPendingPlayerSessions(): Promise<PendingPlayerSession[]>;
+  upsertPendingPlayerSession(ref: string, attempts: number): Promise<void>;
+  deletePendingPlayerSession(ref: string): Promise<void>;
+}

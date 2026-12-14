@@ -39,8 +39,9 @@ const noClock = {
 
 /**
  * T19.3 acceptance for the grab service: an episode grab records the caller's intent (never the
- * title's coverage), the payload tells the executor to narrow, and a second episode on a live pack
- * unions the row and publishes only the addition.
+ * title's coverage) and the payload tells the executor to narrow. S71 canonical: the extend's
+ * row rule (sum disjoint/superset/partial, narrow on a proper subset, no-op when equal) and the
+ * published `episodes` is the full active set of the hash, applied by the executor as replace.
  */
 
 const PACK = Array.from({ length: 13 }, (_unused, index) => index + 1);
@@ -138,6 +139,8 @@ class FakeQueue implements QueueRepository {
    * the neighbour.
    */
   occupied: QueueItem | null = null;
+  /** S71: other rows the active-set readers see alongside the primary item. */
+  siblings: QueueItem[] = [];
   /** T29.1: the grab writes a row, so the port carries the mutation hook; nothing listens here. */
   onMutation(): void {}
   readonly created: NewQueueItem[] = [];
@@ -186,9 +189,10 @@ class FakeQueue implements QueueRepository {
    * `ACTIVE_QUEUE_STATES` filter the knex repository applies, so a settled row is modelled as what
    * it is: history, not a download.
    */
-  async findActiveByRelease(): Promise<QueueItem | null> {
+  async findActiveByRelease(releaseId?: number): Promise<QueueItem | null> {
     const row = this.item;
     if (row === null) return null;
+    if (releaseId !== undefined && row.releaseId !== releaseId) return null;
     return (ACTIVE_QUEUE_STATES as readonly string[]).includes(row.state) ? row : null;
   }
 
@@ -262,8 +266,9 @@ class FakeQueue implements QueueRepository {
   async findByIdWithTransitions(): Promise<null> {
     return null;
   }
-  async list(): Promise<QueueItem[]> {
-    return this.item === null ? [] : [this.item];
+  async list(filter?: { state?: QueueState }): Promise<QueueItem[]> {
+    const rows = [...(this.item === null ? [] : [this.item]), ...this.siblings];
+    return filter?.state === undefined ? rows : rows.filter((row) => row.state === filter.state);
   }
   async listWithContext(): Promise<[]> {
     return [];
@@ -374,6 +379,8 @@ const createHarness = (
     config?: AppConfig;
     /** S8.3: one `blocklist` row the real `rejectBlocked` must find. */
     blocked?: { infoHash: string; reason: string } | null;
+    /** S71: extra queue rows the active-set readers can see (same-hash siblings). */
+    siblings?: QueueItem[];
   } = {},
 ) => {
   const release = options.release ?? releaseRow();
@@ -385,6 +392,7 @@ const createHarness = (
   // In-place is the shipped default; a test that cares passes `ANIME_INPLACE=0` explicitly.
   const config = options.config ?? loadConfig({ LIBRARY_PATH: '/animes', ANIME_INPLACE: '1' });
   const blocklist = databaseFor(options.blocked ?? null);
+  queue.siblings = options.siblings ?? [];
   const service = new GrabService({
     database: { ...blocklist, releases, series, queue } as unknown as DatabaseContext,
     publisher,
@@ -428,7 +436,14 @@ describe('GrabService — an episode grab narrows the pack (T19.3)', () => {
     });
   });
 
-  it('unions a second episode onto the live row and publishes only the addition', async () => {
+  // S71 canonical (operator): the extend publishes the FULL active set of the hash as
+  // `episodes` (the executor applies it as replace, never a union with the client's
+  // current wanted). The row rule: disjoint/superset/partial-overlap sums, a proper
+  // subset narrows the row to the request, an equal request is a no-op.
+  const selectedPayload = (fake: ReturnType<typeof createHarness>) =>
+    fake.publisher.calls.filter((entry) => entry.topic === 'download.files-selected');
+
+  it('sums a disjoint episode and publishes the full active set (S71)', async () => {
     const active = queueRow({ episodes: [3], season: 2 });
     const fake = createHarness({ active });
 
@@ -441,19 +456,111 @@ describe('GrabService — an episode grab narrows the pack (T19.3)', () => {
       episodes: [3, 4],
       options: { lastError: null },
     });
-
-    const selected = fake.publisher.calls.filter(
-      (entry) => entry.topic === 'download.files-selected',
-    );
+    const selected = selectedPayload(fake);
     expect(selected).toHaveLength(1);
     expect(selected[0]?.payload).toEqual({
       download_id: active.id,
       info_hash: 'abcdef0123456789abcdef0123456789abcdef01',
       season: 2,
-      episodes: [4],
+      episodes: [3, 4],
     });
-    expect(selected[0]?.options.idempotencyKey).toBe(`${active.id}:files:e4`);
+    expect(selected[0]?.options.idempotencyKey).toBe(`${active.id}:files:e3-4`);
     expect(fake.publisher.calls.some((entry) => entry.topic === 'download.queued')).toBe(false);
+  });
+
+  it('sums a superset request onto the row (S71)', async () => {
+    const active = queueRow({ episodes: [3], season: 1 });
+    const fake = createHarness({ active });
+
+    const outcome = await fake.service.grab({ releaseId: 5, season: 1, episodes: [3, 4] });
+
+    expect(outcome.item.episodes).toEqual([3, 4]);
+    expect(selectedPayload(fake)[0]?.payload).toMatchObject({ episodes: [3, 4] });
+  });
+
+  it('sums a partial overlap with novelty onto the row (S71)', async () => {
+    const active = queueRow({ episodes: [3, 4], season: 1 });
+    const fake = createHarness({ active });
+
+    const outcome = await fake.service.grab({ releaseId: 5, season: 1, episodes: [4, 5] });
+
+    expect(outcome.item.episodes).toEqual([3, 4, 5]);
+    expect(selectedPayload(fake)[0]?.payload).toMatchObject({ episodes: [3, 4, 5] });
+  });
+
+  it('narrows the row to a proper-subset request (S71)', async () => {
+    const active = queueRow({ episodes: [3, 4, 5], season: 1 });
+    const fake = createHarness({ active });
+
+    const outcome = await fake.service.grab({ releaseId: 5, season: 1, episodes: [4] });
+
+    expect(outcome.item.episodes).toEqual([4]);
+    expect(fake.queue.setEpisodeCalls[0]).toEqual({
+      id: active.id,
+      episodes: [4],
+      options: { lastError: null },
+    });
+    const selected = selectedPayload(fake);
+    expect(selected).toHaveLength(1);
+    expect(selected[0]?.payload).toMatchObject({ episodes: [4] });
+    expect(selected[0]?.options.idempotencyKey).toBe(`${active.id}:files:e4`);
+  });
+
+  it('publishes the union of the hash active rows, imported rows excluded (S71)', async () => {
+    const active = queueRow({ episodes: [1], season: 1 });
+    const fake = createHarness({
+      active,
+      siblings: [
+        queueRow({ id: 'queue-sibling', releaseId: 99, episodes: [9], state: 'downloading' }),
+        queueRow({ id: 'queue-imported', releaseId: 98, episodes: [7], state: 'imported' }),
+      ],
+    });
+
+    const outcome = await fake.service.grab({ releaseId: 5, season: 1, episodes: [2] });
+
+    expect(outcome.item.episodes).toEqual([1, 2]);
+    const payload = selectedPayload(fake)[0]?.payload as { episodes?: number[] };
+    expect(payload.episodes).toEqual([1, 2, 9]);
+    expect(payload.episodes).not.toContain(7);
+  });
+
+  it('scopes the active set to the row season — a same-hash row of another season stays out (S71)', async () => {
+    const active = queueRow({ episodes: [1], season: 1 });
+    const fake = createHarness({
+      active,
+      siblings: [
+        queueRow({
+          id: 'queue-other-season',
+          releaseId: 97,
+          episodes: [8],
+          season: 2,
+          state: 'downloading',
+        }),
+      ],
+    });
+
+    const outcome = await fake.service.grab({ releaseId: 5, season: 1, episodes: [2] });
+
+    expect(outcome.item.episodes).toEqual([1, 2]);
+    const payload = selectedPayload(fake)[0]?.payload as { episodes?: number[] };
+    expect(payload.episodes).toEqual([1, 2]);
+    expect(payload.episodes).not.toContain(8);
+  });
+
+  it('carries the hash active set on a fresh grab queued payload (S71)', async () => {
+    const fake = createHarness({
+      siblings: [
+        queueRow({ id: 'queue-sibling', releaseId: 99, episodes: [9], state: 'downloading' }),
+      ],
+    });
+
+    const outcome = await fake.service.grab({ releaseId: 5, season: 1, episodes: [3] });
+
+    expect(outcome.created).toBe(true);
+    expect(queuedPayload(fake.publisher)).toMatchObject({
+      episodes: [3],
+      active_episodes: [3, 9],
+    });
   });
 
   it('writes and publishes nothing when the named episode is already on the row', async () => {
