@@ -114,12 +114,14 @@ export class QueueLifecycleService {
 
   /**
    * Retires this row's torrent from the client. When no other live row shares the infohash the
-   * torrent goes with its payload (`torrent-remove` + `delete-local-data`) and the
-   * `downloadRemovedAt` stamp lands (spec 48). When a sibling is still working on the same hash
-   * — same pack grabbed for other episodes — removing it would delete the sibling's download
-   * too, so the torrent stays and its `files-wanted` is re-selected to the union of the
-   * siblings' episodes instead. A client that cannot answer is one `warn` line either way: the
-   * row already answered `cancelled`, and nothing is stamped that did not happen.
+   * torrent entry goes **without** its payload (`torrent-remove`, `deleteLocalData=false`, spec
+   * 50) and the `downloadRemovedAt` stamp lands: the cancelled row's own payload files are
+   * unlinked by name right after (T65), and every other file of a pack stays on disk as cache
+   * for the next grab. When a sibling is still working on the same hash — same pack grabbed for
+   * other episodes — removing it would take the sibling's download too, so the torrent stays
+   * and its `files-wanted` is re-selected to the union of the siblings' episodes instead
+   * (spec 48). A client that cannot answer is one `warn` line either way: the row already
+   * answered `cancelled`, and nothing is stamped that did not happen.
    */
   private async removeTorrent(item: QueueItem): Promise<void> {
     const infoHash = item.infoHash?.trim() ?? '';
@@ -132,7 +134,7 @@ export class QueueLifecycleService {
     }
 
     try {
-      await this.deps.transmission.removeTorrent(infoHash, true);
+      await this.deps.transmission.removeTorrent(infoHash, false);
       await this.deps.queue.markDownloadRemoved(item.id, new Date().toISOString());
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

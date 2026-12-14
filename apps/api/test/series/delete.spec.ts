@@ -170,6 +170,7 @@ describe('DELETE /api/v1/series/:id', () => {
         torrent_path: null,
         torrent_path: null,
         torrent_action: 'remove',
+        torrent_delete_data: false,
       },
       options: { idempotencyKey: `file:${fileOne.id}:removed` },
     });

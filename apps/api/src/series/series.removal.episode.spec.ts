@@ -287,7 +287,58 @@ describe('episode delete purge (spec 49)', () => {
     expect(progress.get(first.id)).toBeUndefined();
     const rows = await context.episodes.listBySeries(seeded.series.id);
     expect(rows[0]?.file).toBeNull();
-    expect(published[0]?.payload).toMatchObject({ torrent_action: 'remove', info_hash: HASH });
+    expect(published[0]?.payload).toMatchObject({
+      torrent_action: 'remove',
+      torrent_delete_data: false,
+      info_hash: HASH,
+    });
+  });
+
+  it('K3: cross-row sibling — E1 deleted, sibling imported in a separate row of the same hash keeps the torrent', async () => {
+    const seeded = await seed([1], true);
+    // A second row on the same hash names episode 2 — the file that row imported. The covering
+    // row of episode 1 knows nothing about it; the verdict must look across every row of the hash.
+    const siblingItem = await context.queue.create({
+      seriesId: seeded.series.id,
+      season: 1,
+      episodes: [2],
+      infoHash: HASH,
+      state: 'imported',
+    });
+
+    // ANTES
+    expect(existsSync(seeded.library1)).toBe(true);
+    expect(existsSync(seeded.library2)).toBe(true);
+    expect(transmission.removed).toEqual([]);
+    expect(player.purgeCalls).toEqual([]);
+
+    await deleteEpisodeFile(deps(newSessions()), seeded.series, 1, 1);
+
+    // DURANTE (snapshot inside the publish)
+    expect(atPublish[0]?.removed).toEqual([]);
+    expect(atPublish[0]?.purgeCalls).toEqual([[HASH, 0]]);
+
+    // DEPOIS: torrent kept, E1 gone, sibling row and both copies intact, its index untouched.
+    expect(transmission.removed).toEqual([]);
+    expect(player.purgeCalls).toEqual([[HASH, 0]]);
+    expect(existsSync(seeded.library1)).toBe(false);
+    expect(existsSync(seeded.payload1)).toBe(false);
+    expect(existsSync(seeded.library2)).toBe(true);
+    expect(existsSync(seeded.payload2)).toBe(true);
+    const rows = await context.episodes.listBySeries(seeded.series.id);
+    expect(rows[0]?.file).toBeNull();
+    expect(rows[1]?.file?.path).toBe(seeded.library2);
+    expect(await context.queue.findById(seeded.item.id)).toBeNull();
+    await expect(context.queue.findById(siblingItem.id)).resolves.toMatchObject({
+      state: 'imported',
+      episodes: [2],
+    });
+    expect(published[0]?.payload).toMatchObject({
+      torrent_action: 'keep',
+      torrent_delete_data: false,
+      info_hash: HASH,
+      download_id: seeded.item.id,
+    });
   });
 
   it('D2: siblings in the pack — torrent kept, only the deleted index purged, sibling intact both sides', async () => {
@@ -304,7 +355,10 @@ describe('episode delete purge (spec 49)', () => {
     const rows = await context.episodes.listBySeries(seeded.series.id);
     expect(rows[0]?.file).toBeNull();
     expect(rows[1]?.file?.path).toBe(seeded.library2);
-    expect(published[0]?.payload).toMatchObject({ torrent_action: 'keep' });
+    expect(published[0]?.payload).toMatchObject({
+      torrent_action: 'keep',
+      torrent_delete_data: false,
+    });
   });
 
   it('D4: player purge failing — delete still succeeds and the purge stays pending persisted', async () => {

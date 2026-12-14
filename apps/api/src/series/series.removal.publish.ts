@@ -25,6 +25,13 @@ export interface RemovedFileEvent {
   file: Pick<EpisodeFile, 'id' | 'path' | 'sourcePath'>;
   torrent: EpisodeTorrent;
   action: TorrentAction;
+  /**
+   * Whether the executor may delete the torrent's local data with it (spec 50). Defaults to
+   * `false`: both flows through this builder (episode delete, queue cancel) unlink by name and
+   * keep the rest of the pack. The series delete does not use this builder — it is the one flow
+   * allowed to answer `true`, on the last `remove` of a hash.
+   */
+  torrentDeleteData?: boolean;
 }
 
 export const publishFileRemoved = async (
@@ -45,6 +52,7 @@ export const publishFileRemoved = async (
       info_hash: event.torrent.infoHash,
       download_id: event.torrent.downloadId,
       torrent_action: event.action,
+      torrent_delete_data: event.torrentDeleteData ?? false,
     },
     idempotencyKey: fileRemovedKey(event.file.id),
   });

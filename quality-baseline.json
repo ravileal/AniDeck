@@ -2268,6 +2268,13 @@
       "params": 4,
       "statements": 54
     },
+    "apps/api/src/queue/queue.cancel.pack.spec.ts": {
+      "complexity": 7,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 5,
+      "statements": 24
+    },
     "apps/api/src/queue/queue.cancel.providers.ts": {
       "lines": 62,
       "functionLines": 14,
@@ -2401,7 +2408,7 @@
       "statements": 15
     },
     "apps/api/src/queue/queue.lifecycle.ts": {
-      "lines": 387,
+      "lines": 389,
       "functionLines": 25,
       "complexity": 9,
       "cognitive": 7,
@@ -3398,7 +3405,7 @@
       "statements": 0
     },
     "apps/api/src/series/series.events.ts": {
-      "lines": 69,
+      "lines": 78,
       "functionLines": 1,
       "complexity": 1,
       "cognitive": 0,
@@ -3547,8 +3554,8 @@
       "statements": 27
     },
     "apps/api/src/series/series.removal.episode.ts": {
-      "lines": 221,
-      "functionLines": 49,
+      "lines": 225,
+      "functionLines": 52,
       "complexity": 5,
       "cognitive": 3,
       "depth": 1,
@@ -3565,22 +3572,22 @@
       "statements": 14
     },
     "apps/api/src/series/series.removal.publish.ts": {
-      "lines": 51,
-      "functionLines": 22,
-      "complexity": 2,
+      "lines": 59,
+      "functionLines": 23,
+      "complexity": 3,
       "cognitive": 0,
       "depth": 0,
       "params": 3,
       "statements": 1
     },
     "apps/api/src/series/series.removal.series.events.ts": {
-      "lines": 42,
-      "functionLines": 26,
-      "complexity": 3,
-      "cognitive": 1,
+      "lines": 50,
+      "functionLines": 34,
+      "complexity": 4,
+      "cognitive": 2,
       "depth": 1,
       "params": 4,
-      "statements": 4
+      "statements": 5
     },
     "apps/api/src/series/series.removal.series.ts": {
       "lines": 105,
@@ -3714,16 +3721,16 @@
       "cognitive": 0,
       "depth": 0,
       "params": 2,
-      "statements": 6
+      "statements": 11
     },
     "apps/api/src/series/series.torrent.ts": {
-      "lines": 100,
-      "functionLines": 16,
-      "complexity": 7,
-      "cognitive": 3,
+      "lines": 160,
+      "functionLines": 33,
+      "complexity": 9,
+      "cognitive": 5,
       "depth": 2,
       "params": 4,
-      "statements": 5
+      "statements": 12
     },
     "apps/api/src/series/series.translation.spec.ts": {
       "complexity": 2,
@@ -9831,8 +9838,8 @@
     "keyVersion": 2,
     "percentage": 0.211,
     "clones": 16,
-    "lines": 91857,
-    "tokens": 512224,
+    "lines": 91948,
+    "tokens": 512571,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

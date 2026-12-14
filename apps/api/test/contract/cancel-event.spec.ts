@@ -252,6 +252,8 @@ describe('the pack verdict of a cancelled row — series/series.torrent.ts, not 
 
     const payload = onlyRemoved(app);
     expect(payload['torrent_action']).toBe('remove');
+    // A cancel never asks the executor to delete torrent data: the pack stays as cache.
+    expect(payload['torrent_delete_data']).toBe(false);
     // ...and the sibling the row names is still there, without a file: the verdict was read from
     // `has file`, not from the roster alone.
     const sibling = (await app.db.episodes.listBySeries(series.id)).find((row) => row.number === 2);

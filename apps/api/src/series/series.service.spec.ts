@@ -1043,6 +1043,7 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
             // T25.3: the row names no other episode, so nothing is left to keep alive.
             torrent_path: null,
             torrent_action: 'remove',
+            torrent_delete_data: false,
           },
         },
       ]);
@@ -1548,6 +1549,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
           // Sole file of its torrent: the client may drop it.
           torrent_path: null,
           torrent_action: 'remove',
+          torrent_delete_data: true,
         },
         key: 'file:9:removed',
       });
@@ -1558,6 +1560,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
         download_id: 'queue-2',
         torrent_path: null,
         torrent_action: 'remove',
+        torrent_delete_data: true,
       });
       expect(published[2]?.payload).toMatchObject({ event: 'SeriesDelete', deleted_files: true });
       expect(await fileExists(first)).toBe(false);
@@ -1736,7 +1739,7 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
     }
   });
 
-  it('trims the deleted episode from a live row it retires (S71)', async () => {
+  it('trims the deleted episode from a live row it keeps alive for its active sibling (spec 50)', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'anime-pack-retire-'));
     const second = join(directory, 'E02.mkv');
     await writeFile(second, 'two');
@@ -1753,10 +1756,15 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
 
       await service.deleteEpisodeFile(1, 1, 2);
 
-      expect(published[0]?.payload).toMatchObject({ torrent_action: 'remove' });
+      // Spec 50: the live row still names episode 1, so the torrent stays — the delete only
+      // trims episode 2 from its roster. Nothing is retired and no download is stamped removed.
+      expect(published[0]?.payload).toMatchObject({
+        torrent_action: 'keep',
+        torrent_delete_data: false,
+      });
       expect(queue.trimmed).toEqual([{ id: 'queue-1', episodes: [1] }]);
-      expect(queue.downloadRemoved).toEqual(['queue-1']);
-      expect(queue.transitions).toEqual([{ id: 'queue-1', to: 'cancelled' }]);
+      expect(queue.downloadRemoved).toEqual([]);
+      expect(queue.transitions).toEqual([]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -1806,7 +1814,13 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
         directory,
         [
           queueItem({ id: 'queue-pack', episodes: [2, 3] }),
-          queueItem({ id: 'queue-single', episodes: [1] }),
+          // A genuinely separate torrent: its own hash, so episode 1's file is not pack data.
+          queueItem({
+            id: 'queue-single',
+            episodes: [1],
+            infoHash: '2222222222222222222222222222222222222222',
+            release: null,
+          }),
         ],
       );
 
@@ -1843,8 +1857,8 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
 
       const removed = published.filter((entry) => entry.topic === 'file.removed');
       expect(removed.map((entry) => entry.payload)).toMatchObject([
-        { episodes: [1], torrent_action: 'keep' },
-        { episodes: [2], torrent_action: 'remove' },
+        { episodes: [1], torrent_action: 'keep', torrent_delete_data: false },
+        { episodes: [2], torrent_action: 'remove', torrent_delete_data: true },
       ]);
     } finally {
       await rm(directory, { recursive: true, force: true });

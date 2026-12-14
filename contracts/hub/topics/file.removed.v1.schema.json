@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://anideck.local/contracts/hub/topics/file.removed.v1.schema.json",
   "title": "file.removed v1",
-  "description": "Published by both delete routes, one event per unlinked file. `torrent_action` is the pack verdict: `keep` drops only this file from the torrent's selection, `remove` lets the client drop the torrent. Every nullable field is null when no queue row covers the episode (an event derived from Sonarr's EpisodeFileDelete has no hash).",
+  "description": "Published by both delete routes, one event per unlinked file. `torrent_action` is the pack verdict: `keep` drops only this file from the torrent's selection, `remove` lets the client drop the torrent. `torrent_delete_data` (optional, additive) says whether that drop may also delete the torrent's local data: `false` for episode deletes and cancels even on `remove`, `true` only on the last `remove` of a hash in a series delete. Every nullable field is null when no queue row covers the episode (an event derived from Sonarr's EpisodeFileDelete has no hash).",
   "type": "object",
   "required": [
     "event",
@@ -52,6 +52,10 @@
     },
     "torrent_action": {
       "enum": ["keep", "remove"]
+    },
+    "torrent_delete_data": {
+      "type": "boolean",
+      "description": "Optional (additive): whether dropping the torrent may delete its local data. Absent on payloads written before spec 50; `false` means keep the pack's bytes as cache."
     }
   }
 }

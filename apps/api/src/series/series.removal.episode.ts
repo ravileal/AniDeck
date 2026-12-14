@@ -22,8 +22,9 @@ import { packTorrentAction, stillHasFile, torrentForEpisode } from './series.tor
  *
  * Unlinks a path inside `LIBRARY_PATH`, removes the file row and clears `has_file`/`watched` in one
  * transaction, drops the player verdicts, purges the queue facts and publishes `file.removed`. ENOENT
- * still means removed; any other failure leaves the row intact. The pack verdict comes from the row's
- * own sibling roster, so a `remove` also retires the live row whose torrent the executor drops.
+ * still means removed; any other failure leaves the row intact. The pack verdict considers every
+ * row sharing the torrent's infohash (spec 50), so a `remove` also retires the live row whose
+ * torrent the executor drops.
  */
 
 /** The row being deleted, with the file the guard just proved is there. */
@@ -217,5 +218,8 @@ export const deleteEpisodeFile = async (
     file,
     torrent,
     action: torrentAction,
+    // Spec 50: an episode delete never asks the executor to delete torrent data — the file above
+    // was unlinked by name and the rest of the pack stays as cache, even on `remove`.
+    torrentDeleteData: false,
   });
 };

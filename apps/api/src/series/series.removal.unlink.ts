@@ -28,7 +28,7 @@ export interface LibraryFile {
 /** A file this removal unlinked, and the event body it will publish. */
 export interface UnlinkedFile {
   readonly fileId: number;
-  readonly payload: Omit<FileRemovedPayload, 'torrent_action'>;
+  readonly payload: Omit<FileRemovedPayload, 'torrent_action' | 'torrent_delete_data'>;
   /** `true` when the torrent's own copy below `DOWNLOADS_PATH` went with the library one. */
   readonly payloadRemoved: boolean;
   /** Directories the unlink may have emptied, for the prune pass. */

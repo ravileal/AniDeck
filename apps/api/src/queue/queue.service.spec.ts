@@ -333,7 +333,7 @@ describe('QueueService.deleteDownloadFiles — DELETE /api/v1/queue/:id/file (T2
 });
 
 describe('QueueService.cancel — POST /api/v1/queue/:id/cancel (T31.1)', () => {
-  it('cancel removes the torrent with its payload and stamps downloadRemovedAt', async () => {
+  it('cancel removes the torrent entry without its payload and stamps downloadRemovedAt', async () => {
     const { service, queue, transmission, marked } = build(queueItem({ state: 'downloading' }));
 
     const dto = await service.cancel('queue-1');
@@ -344,7 +344,7 @@ describe('QueueService.cancel — POST /api/v1/queue/:id/cancel (T31.1)', () => 
     expect(transmission.removeTorrent).toHaveBeenCalledTimes(1);
     expect(transmission.removeTorrent).toHaveBeenCalledWith(
       'abcdef0123456789abcdef0123456789abcdef01',
-      true,
+      false,
     );
     // The row is durable in `cancelled` before the client is called.
     expect(queue.transition.mock.invocationCallOrder[0]).toBeLessThan(
@@ -493,7 +493,7 @@ describe('QueueService.cancel — POST /api/v1/queue/:id/cancel (T31.1)', () => 
 
       expect(transmission.removeTorrent).toHaveBeenCalledWith(
         'abcdef0123456789abcdef0123456789abcdef01',
-        true,
+        false,
       );
       expect(transmission.selectFiles).not.toHaveBeenCalled();
       expect(marked).toHaveLength(1);
@@ -551,7 +551,7 @@ describe('QueueService.cancel — POST /api/v1/queue/:id/cancel (T31.1)', () => 
 
     expect(transmission.removeTorrent).toHaveBeenCalledWith(
       'abcdef0123456789abcdef0123456789abcdef01',
-      true,
+      false,
     );
     expect(transmission.selectFiles).not.toHaveBeenCalled();
     expect(marked).toHaveLength(1);

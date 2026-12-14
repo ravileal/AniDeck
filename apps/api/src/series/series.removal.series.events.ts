@@ -22,9 +22,17 @@ export const publishSeriesRemovals = async (
 ): Promise<void> => {
   const actions = seriesRemovalActions(unlinked.map((entry) => entry.payload));
   for (const [index, entry] of unlinked.entries()) {
+    const action = actions[index] ?? 'remove';
     await publishBestEffort<FileRemovedPayload>(deps.publisher, deps.logger, {
       topic: 'file.removed',
-      payload: { ...entry.payload, torrent_action: actions[index] ?? 'remove' },
+      payload: {
+        ...entry.payload,
+        torrent_action: action,
+        // Spec 50: the series delete is the one flow that may delete torrent data, and only on
+        // the last `remove` of a hash — earlier keeps (and a null hash, which has no torrent to
+        // clean) publish `false`.
+        torrent_delete_data: action === 'remove' && entry.payload.info_hash !== null,
+      },
       idempotencyKey: fileRemovedKey(entry.fileId),
     });
   }

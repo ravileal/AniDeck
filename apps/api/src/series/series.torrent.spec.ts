@@ -98,7 +98,46 @@ describe('torrentForEpisode', () => {
       infoHash: 'aaaabbbbccccddddeeeeffff0000111122223333',
       downloadId: 'queue-1',
       episodes: [1],
+      roster: [{ season: 1, episode: 1, active: false }],
     });
+  });
+
+  it('K3: unions every row sharing the hash, whatever created it, and marks active rows', () => {
+    const covering = queueItem({
+      id: 'queue-1',
+      episodes: [1],
+      infoHash: 'AAAABBBBCCCCDDDDEEEEFFFF0000111122223333',
+      state: 'imported',
+    });
+    const sibling = queueItem({
+      id: 'queue-9',
+      episodes: [9],
+      infoHash: 'aaaabbbbccccddddeeeeffff0000111122223333',
+      state: 'downloading',
+    });
+    const otherSeason = queueItem({
+      id: 'queue-s2',
+      season: 2,
+      episodes: [3],
+      infoHash: 'AAAABBBBCCCCDDDDEEEEFFFF0000111122223333',
+      state: 'queued',
+    });
+    const unrelated = queueItem({
+      id: 'queue-other',
+      episodes: [5],
+      infoHash: '1111111111111111111111111111111111111111',
+      state: 'downloading',
+    });
+
+    const torrent = torrentForEpisode([covering, sibling, otherSeason, unrelated], 1, 1);
+
+    expect(torrent.downloadId).toBe('queue-1');
+    expect(torrent.episodes).toEqual([1, 9]);
+    expect(torrent.roster).toEqual([
+      { season: 1, episode: 1, active: false },
+      { season: 1, episode: 9, active: true },
+      { season: 2, episode: 3, active: true },
+    ]);
   });
 
   it("falls back to the release's hash when the row has none", () => {
@@ -160,6 +199,101 @@ describe('packTorrentAction', () => {
     const uncovered = { infoHash: null, downloadId: null, episodes: [] };
 
     expect(packTorrentAction([], uncovered, 1, 1)).toBe('remove');
+  });
+
+  it('K3: keeps the torrent when a sibling in another row of the same hash still has a file', () => {
+    const covering = queueItem({
+      id: 'queue-1',
+      episodes: [1],
+      infoHash: 'AAAABBBBCCCCDDDDEEEEFFFF0000111122223333',
+      state: 'imported',
+    });
+    const sibling = queueItem({
+      id: 'queue-9',
+      episodes: [9],
+      infoHash: 'aaaabbbbccccddddeeeeffff0000111122223333',
+      state: 'imported',
+    });
+    const crossRow = torrentForEpisode([covering, sibling], 1, 1);
+    const rows = [episodeRow({ number: 9, file: fileRow(19, '/library/E09.mkv') })];
+
+    expect(packTorrentAction(rows, crossRow, 1, 1)).toBe('keep');
+  });
+
+  it('K3: keeps the torrent when an active row of the same hash names a sibling, even with no file yet', () => {
+    const covering = queueItem({
+      id: 'queue-1',
+      episodes: [1],
+      infoHash: 'AAAABBBBCCCCDDDDEEEEFFFF0000111122223333',
+      state: 'imported',
+    });
+    const sibling = queueItem({
+      id: 'queue-9',
+      episodes: [9],
+      infoHash: 'aaaabbbbccccddddeeeeffff0000111122223333',
+      state: 'downloading',
+    });
+    const crossRow = torrentForEpisode([covering, sibling], 1, 1);
+    const rows = [episodeRow({ number: 9, file: null })];
+
+    expect(packTorrentAction(rows, crossRow, 1, 1)).toBe('keep');
+  });
+
+  it('K3: a paused active sibling still keeps the torrent (the marker never changes the state)', () => {
+    const covering = queueItem({
+      id: 'queue-1',
+      episodes: [1],
+      infoHash: 'AAAABBBBCCCCDDDDEEEEFFFF0000111122223333',
+      state: 'imported',
+    });
+    const sibling = queueItem({
+      id: 'queue-9',
+      episodes: [9],
+      infoHash: 'aaaabbbbccccddddeeeeffff0000111122223333',
+      state: 'downloading',
+      pausedAt: '2026-10-30T03:00:00.000Z',
+    });
+    const crossRow = torrentForEpisode([covering, sibling], 1, 1);
+
+    expect(packTorrentAction([], crossRow, 1, 1)).toBe('keep');
+  });
+
+  it('K3 negative: an inactive same-hash sibling with no file does not keep the torrent', () => {
+    const covering = queueItem({
+      id: 'queue-1',
+      episodes: [1],
+      infoHash: 'AAAABBBBCCCCDDDDEEEEFFFF0000111122223333',
+      state: 'imported',
+    });
+    const sibling = queueItem({
+      id: 'queue-9',
+      episodes: [9],
+      infoHash: 'aaaabbbbccccddddeeeeffff0000111122223333',
+      state: 'failed',
+    });
+    const crossRow = torrentForEpisode([covering, sibling], 1, 1);
+    const rows = [episodeRow({ number: 9, file: null })];
+
+    expect(packTorrentAction(rows, crossRow, 1, 1)).toBe('remove');
+  });
+
+  it('K3: an active row of another season on the same hash keeps the torrent', () => {
+    const covering = queueItem({
+      id: 'queue-1',
+      episodes: [1],
+      infoHash: 'AAAABBBBCCCCDDDDEEEEFFFF0000111122223333',
+      state: 'imported',
+    });
+    const sibling = queueItem({
+      id: 'queue-s2',
+      season: 2,
+      episodes: [3],
+      infoHash: 'aaaabbbbccccddddeeeeffff0000111122223333',
+      state: 'queued',
+    });
+    const crossRow = torrentForEpisode([covering, sibling], 1, 1);
+
+    expect(packTorrentAction([], crossRow, 1, 1)).toBe('keep');
   });
 });
 
