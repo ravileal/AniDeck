@@ -116,6 +116,11 @@ class FakePlayer implements PlayerPort {
     if (this.stopThrows) throw new Error('player down');
     return this.stopAnswer;
   }
+
+  /** Spec 49: playback never purges a torrent index; the delete flow does. */
+  async purgeTorrentIndex(): Promise<never> {
+    throw new Error('playback never purges a torrent index');
+  }
 }
 
 class FakeTranslation implements TranslationDispatcherPort {

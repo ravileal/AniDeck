@@ -284,6 +284,11 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     return this.sessions.release(paths);
   }
 
+  /** Purges the thumbnails of one deleted torrent file (spec 49); pending on refusal. */
+  purgeTorrentIndex(infoHash: string, index: number): Promise<boolean> {
+    return this.sessions.purgeTorrentIndex(infoHash, index);
+  }
+
   /** Retries the stops an unreachable player refused (T52); answers how many are still pending. */
   retryPendingSessions(): Promise<number> {
     return this.sessions.retry();

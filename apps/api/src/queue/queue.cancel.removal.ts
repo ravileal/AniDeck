@@ -1,4 +1,3 @@
-import { unlink } from 'node:fs/promises';
 import { Logger } from '@nestjs/common';
 import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
@@ -6,7 +5,8 @@ import type { AppConfig } from '../config/config.js';
 import type { EpisodeRepository, QueueRepository, SeriesRepository } from '../db/ports.js';
 import type { Episode, EpisodeFile, QueueItem, Series } from '../db/types.js';
 import type { PlayerFileVerdictPort, PlayerSessionPort } from '../player/player.port.js';
-import { describe, isMissingFileError } from '../series/series.errors.js';
+import { describe } from '../series/series.errors.js';
+import { unlinkEpisodeCopies } from '../series/series.removal.paths.js';
 import { publishFileRemoved } from '../series/series.removal.publish.js';
 import type { RemovalDeps } from '../series/series.removal.support.js';
 import {
@@ -109,7 +109,11 @@ const removeOwnedFile = async (
   return true;
 };
 
-/** Unlink with the delete's ENOENT rule: a row can outlive its file, and that still means removed. */
+/**
+ * Unlink with the delete's own copies rule (spec 49 item 3): the library copy under its ENOENT
+ * rule, and the torrent payload too — but only inside `DOWNLOADS_PATH`, exactly as the episode
+ * delete unlinks them. A payload outside that tree is left alone with a warn.
+ */
 const unlinkOwned = async (
   deps: RemovalDeps,
   item: QueueItem,
@@ -117,15 +121,7 @@ const unlinkOwned = async (
   file: EpisodeFile,
 ): Promise<void> => {
   const where = `series ${item.seriesId} S${episode.season}E${episode.number}`;
-  try {
-    await unlink(file.path);
-    deps.logger.log(`cancel of ${item.id}: unlinked ${file.path} (${where})`);
-  } catch (error) {
-    if (!isMissingFileError(error)) throw error;
-    deps.logger.log(
-      `cancel of ${item.id}: ${file.path} was already gone (ENOENT), counted as removed (${where})`,
-    );
-  }
+  await unlinkEpisodeCopies(deps, file, `cancel of ${item.id}: ${where}`);
 };
 
 /**

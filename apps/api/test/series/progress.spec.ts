@@ -272,7 +272,7 @@ describe('GET /api/v1/series/:id/episodes — progress and thumbUrl', () => {
     mkdirSync(join(app.libraryPath, YAGATE.titleRomaji), { recursive: true });
     const file = join(app.libraryPath, YAGATE.titleRomaji, 'EP01.mkv');
     writeFileSync(file, 'x');
-    await app.db.episodes.saveFile({
+    const saved = await app.db.episodes.saveFile({
       episodeId: first.id,
       path: file,
       sourcePath: 'Yagate - 01.mkv',
@@ -287,8 +287,9 @@ describe('GET /api/v1/series/:id/episodes — progress and thumbUrl', () => {
       .get(`/api/v1/series/${seriesId}/episodes`)
       .expect(200);
 
+    // Spec 49 D5: the cache-bust is the new episode_files.id.
     expect(after.body[0].thumbUrl).toBe(
-      `${PLAYER_URL}/thumb/local/${libraryRef(file)}?token=${PLAYER_TOKEN}&t=144`,
+      `${PLAYER_URL}/thumb/local/${libraryRef(file)}?token=${PLAYER_TOKEN}&t=144&v=${saved.id}`,
     );
     // The other episodes have nothing playable and say so.
     expect(after.body[1].thumbUrl).toBeNull();

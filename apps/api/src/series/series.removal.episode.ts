@@ -2,6 +2,9 @@ import { existsSync } from 'node:fs';
 import { ConflictException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import type { Logger } from '@nestjs/common';
 import type { Episode, EpisodeFile, Series } from '../db/types.js';
+import type { PlayerTorrent } from '../player/player.port.js';
+import { pickVideoIndex } from '../player/thumb.js';
+import { describe } from './series.errors.js';
 import { publishFileRemoved } from './series.removal.publish.js';
 import type { RemovalDeps } from './series.removal.deps.js';
 import { purgeEpisodeDownloads } from './series.removal.episode.queue.js';
@@ -10,6 +13,8 @@ import {
   releasePlayerSessions,
   unlinkEpisodeCopies,
 } from './series.removal.support.js';
+import { removeTorrents } from './series.removal.torrents.js';
+import type { EpisodeTorrent } from './series.torrent.js';
 import { packTorrentAction, stillHasFile, torrentForEpisode } from './series.torrent.js';
 
 /**
@@ -71,6 +76,100 @@ const assertFileGone = async (
   throw new InternalServerErrorException({ error: 'file_not_removed' });
 };
 
+/**
+ * The index of the deleted file inside its torrent, or `null` when it cannot be resolved (spec 49).
+ *
+ * The file list comes from the tracker client (`TransmissionPort.listFiles`): same torrent, same
+ * file indices the player's own routes take. Resolution is the thumb rule itself — `pickVideoIndex`
+ * over the basename of `source_path`, then the episode the name numbers — so a delete purges the
+ * index a thumb would have named, never a guessed largest video. No client, a failing client or
+ * no match answers `null` and the purge is skipped with a warn.
+ */
+const resolvePurgeIndex = async (
+  deps: RemovalDeps,
+  torrent: EpisodeTorrent,
+  file: EpisodeFile,
+  episode: Episode,
+): Promise<number | null> => {
+  if (torrent.infoHash === null) return null;
+  if (deps.transmission === null) {
+    deps.logger.warn(
+      `episode file delete: no download client configured; cannot resolve the torrent index of ${torrent.infoHash} to purge`,
+    );
+    return null;
+  }
+  let files;
+  try {
+    files = await deps.transmission.listFiles(torrent.infoHash);
+  } catch (error) {
+    deps.logger.warn(
+      `episode file delete: could not list the files of ${torrent.infoHash} to purge: ${describe(error)}`,
+    );
+    return null;
+  }
+  const playerTorrent: PlayerTorrent = {
+    hash: torrent.infoHash,
+    name: '',
+    percentDone: 1,
+    files: files.map((entry) => ({
+      index: entry.index,
+      name: entry.name,
+      length: entry.size,
+      bytesCompleted: entry.bytesCompleted,
+    })),
+  };
+  return pickVideoIndex(playerTorrent, file.sourcePath ?? file.path, {
+    episode: episode.number,
+    season: episode.season,
+  });
+};
+
+/**
+ * Purges the player's thumbnails of the deleted file's torrent index (spec 49).
+ *
+ * Runs before the tracker torrent is dropped, while its file list still resolves. Best effort
+ * like the session stop: a refused purge stays pending in `PlayerSessions`, and an index that
+ * cannot be resolved is skipped with a warn — neither ever fails the delete.
+ */
+const purgeEpisodeIndex = async (
+  deps: RemovalDeps,
+  torrent: EpisodeTorrent,
+  file: EpisodeFile,
+  episode: Episode,
+): Promise<void> => {
+  if (deps.playerSessions === null || torrent.infoHash === null) return;
+  const index = await resolvePurgeIndex(deps, torrent, file, episode);
+  if (index === null) {
+    deps.logger.warn(
+      `episode file delete: could not resolve the torrent index of episode ${episode.id} (hash ${torrent.infoHash}); skipping the player purge`,
+    );
+    return;
+  }
+  try {
+    await deps.playerSessions.purgeTorrentIndex(torrent.infoHash, index);
+  } catch (error) {
+    deps.logger.warn(
+      `episode file delete: player purge of ${torrent.infoHash}/${index} failed: ${describe(error)}`,
+    );
+  }
+};
+
+/**
+ * Drops the tracker torrent itself when no sibling keeps it alive (spec 49).
+ *
+ * Direct, with the series delete's own helper (`deleteLocalData=false`: both copies were already
+ * unlinked by name above), instead of waiting for the best-effort `file.removed` delivery on the
+ * hub. `keep` (siblings in the pack) changes nothing.
+ */
+const removeEpisodeTorrent = async (
+  deps: RemovalDeps,
+  torrent: EpisodeTorrent,
+  torrentAction: string,
+): Promise<void> => {
+  if (torrentAction !== 'remove' || torrent.infoHash === null) return;
+  await removeTorrents(deps, [torrent.infoHash]);
+};
+
 export const deleteEpisodeFile = async (
   deps: RemovalDeps,
   series: Series,
@@ -101,6 +200,11 @@ export const deleteEpisodeFile = async (
   deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
   // T52: the player also kept its own copy; an unreachable player never fails the delete.
   await releasePlayerSessions(deps, [file.path, file.sourcePath], `episode ${episode.id}`);
+  // Spec 49: purge the deleted file's index in the player (pending on refusal), then drop the
+  // tracker torrent directly when no sibling keeps it — resolution first, while the client still
+  // lists the torrent's files.
+  await purgeEpisodeIndex(deps, torrent, file, episode);
+  await removeEpisodeTorrent(deps, torrent, torrentAction);
 
   const remaining = await deps.episodeRepo.listBySeries(series.id);
   await assertFileGone(deps.logger, remaining, series, episode, file.path);

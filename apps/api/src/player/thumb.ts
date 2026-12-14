@@ -52,12 +52,16 @@ export const playerAssetUrl = (
   path: string,
   seconds: number,
   origin?: string,
+  version?: number | null,
 ): string | null => {
   const base = resolvePlayerBase(config.playerUrl, origin);
   if (base === '') return null;
   const query = new URLSearchParams();
   if (config.playerToken !== '') query.set('token', config.playerToken);
   query.set('t', String(seconds));
+  // Spec 49: cache-bust. The player serves the JPEG with a long `Cache-Control`, so a reimported
+  // episode (new `episode_files.id`) must name a new URL or the TV keeps the old frame.
+  if (version !== undefined && version !== null) query.set('v', String(version));
   return `${base}${path}?${query.toString()}`;
 };
 
@@ -68,12 +72,14 @@ export const torrentThumbUrl = (
   fileIndex: number,
   seconds: number,
   origin?: string,
+  version?: number | null,
 ): string | null =>
   playerAssetUrl(
     config,
     `/thumb/${encodeURIComponent(hash)}/${Math.trunc(fileIndex)}`,
     seconds,
     origin,
+    version,
   );
 
 /** `/thumb/local/<ref>?…` for a file already in the library. */
@@ -82,7 +88,8 @@ export const localThumbUrl = (
   ref: string,
   seconds: number,
   origin?: string,
-): string | null => playerAssetUrl(config, `/thumb/local/${ref}`, seconds, origin);
+  version?: number | null,
+): string | null => playerAssetUrl(config, `/thumb/local/${ref}`, seconds, origin, version);
 
 const VIDEO_EXTENSIONS = /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts)$/i;
 

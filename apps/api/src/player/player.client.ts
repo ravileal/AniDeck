@@ -169,6 +169,27 @@ export class PlayerClient implements PlayerPort {
     }
   }
 
+  /**
+   * `DELETE /api/torrents/{hash}/{index}/purge` (spec 49), never throwing.
+   *
+   * The player drops the cached thumbnails of that one torrent file. Any non-2xx — a version that
+   * does not know the route yet (the liveplay endpoint is the sibling spec 04), an error, or no
+   * answer at all — is a `false` the caller keeps pending.
+   */
+  async purgeTorrentIndex(hash: string, index: number): Promise<boolean> {
+    try {
+      const response = await this.send(
+        this.torrentPath(hash, index, 'purge'),
+        { method: 'DELETE' },
+        PLAYER_STOP_TIMEOUT_MS,
+      );
+      await response.text();
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
   /** A GET whose any failure is an outage. */
   private async get(path: string): Promise<unknown> {
     try {

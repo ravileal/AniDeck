@@ -27,6 +27,25 @@ interface SessionDeps {
 const PENDING_SESSIONS_MAX = 64;
 
 /**
+ * Pending key of a refused torrent-index purge (spec 49).
+ *
+ * The persisted set is keyed by the library `ref` of a session stop; a purge has no ref, so it
+ * rides the same set under `purge:<hash>:<index>`. A library ref is base64url and can never
+ * contain `:`, so the prefix cannot collide with a session stop.
+ */
+const purgeKey = (hash: string, index: number): string => `purge:${hash}:${index}`;
+
+const parsePurgeKey = (ref: string): { hash: string; index: number } | null => {
+  if (!ref.startsWith('purge:')) return null;
+  const rest = ref.slice('purge:'.length);
+  const separator = rest.lastIndexOf(':');
+  if (separator <= 0) return null;
+  const index = Number(rest.slice(separator + 1));
+  if (!Number.isInteger(index) || index < 0) return null;
+  return { hash: rest.slice(0, separator), index };
+};
+
+/**
  * The player-side half of a delete (T52): stopping the sessions of files that just left the library
  * and retrying the stops an unreachable player refused.
  *
@@ -120,6 +139,33 @@ export class PlayerSessions {
   }
 
   /**
+   * Purges the player's thumbnails of one torrent file a delete just removed (spec 49).
+   *
+   * Same contract as `release`: never throws, and a refusal goes to the same persisted pending
+   * set (under a `purge:` key) that `retry` drains on the next cycle.
+   */
+  async purgeTorrentIndex(hash: string, index: number): Promise<boolean> {
+    await this.hydrate();
+    const key = purgeKey(hash, index);
+    let accepted = false;
+    try {
+      accepted = await this.deps.player.purgeTorrentIndex(hash, index);
+    } catch (error) {
+      this.deps.logger.warn(`player purge of ${key} failed: ${describe(error)}`);
+    }
+    if (accepted) {
+      this.pendingSessions.delete(key);
+      await this.persistDelete(key);
+      return true;
+    }
+    await this.remember(key);
+    this.deps.logger.warn(
+      `player did not confirm the purge of ${key}; ${this.pendingSessions.size} pending for the next cycle`,
+    );
+    return false;
+  }
+
+  /**
    * Retries the stops an unreachable player refused (T52) and answers how many are still pending.
    *
    * Called by the delete flow (awaited) and by every playback read (not awaited): a stack with no
@@ -131,9 +177,13 @@ export class PlayerSessions {
     if (this.pendingSessions.size === 0) return 0;
 
     for (const [ref, attempts] of [...this.pendingSessions]) {
+      const purge = parsePurgeKey(ref);
       let stopped = false;
       try {
-        stopped = await this.deps.player.stopLibrarySession(ref);
+        stopped =
+          purge === null
+            ? await this.deps.player.stopLibrarySession(ref)
+            : await this.deps.player.purgeTorrentIndex(purge.hash, purge.index);
       } catch (error) {
         this.deps.logger.warn(`player stop retry of ${ref} failed: ${describe(error)}`);
       }
@@ -141,7 +191,9 @@ export class PlayerSessions {
         this.pendingSessions.delete(ref);
         await this.persistDelete(ref);
         this.deps.logger.log(
-          `player dropped the session of a deleted file after ${attempts} retry(ies)`,
+          purge === null
+            ? `player dropped the session of a deleted file after ${attempts} retry(ies)`
+            : `player purged the thumbnails of ${ref} after ${attempts} retry(ies)`,
         );
         continue;
       }

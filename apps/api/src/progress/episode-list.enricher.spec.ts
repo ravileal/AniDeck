@@ -55,6 +55,11 @@ class FakePlayer implements PlayerPort {
   async stopLibrarySession(): Promise<never> {
     throw new Error('the enricher never stops a session');
   }
+
+  /** Spec 49: the enricher never purges a torrent index; the delete flow does. */
+  async purgeTorrentIndex(): Promise<never> {
+    throw new Error('the enricher never purges a torrent index');
+  }
 }
 
 const library = mkdtempSync(join(tmpdir(), 'anideck-enricher-'));
@@ -189,9 +194,46 @@ describe('EpisodeListEnricher', () => {
       ),
     );
 
+    // Spec 49 D5: the library thumb carries the episode_files.id as cache-bust.
     expect(enriched[0]?.thumbUrl).toBe(
-      `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=144`,
+      `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=144&v=${first.file?.id}`,
     );
+  });
+
+  it('reimport with a new file id changes the thumbUrl cache-bust (spec 49 D5)', async () => {
+    mkdirSync(join(library, 'Show'), { recursive: true });
+    const file = join(library, 'Show', 'EP01.mkv');
+    writeFileSync(file, 'x');
+    const { seriesId, rows } = await seed(file);
+    const first = rows[0];
+    if (first === undefined || first.file === null) throw new Error('missing file row');
+    const firstId = first.file.id;
+
+    const beforeImport = await enricher().enrich(
+      seriesId,
+      rows.map((row) => dto(row)),
+    );
+    expect(beforeImport[0]?.thumbUrl).toContain(`v=${firstId}`);
+
+    await context.episodes.removeFile(first.id);
+    await context.episodes.saveFile({
+      episodeId: first.id,
+      path: file,
+      sourcePath: 'Show - 01.mkv',
+      size: 10,
+    });
+    await context.episodes.setHasFile(first.id, true);
+    const reimported = await context.episodes.listBySeries(seriesId);
+    const secondId = reimported[0]?.file?.id;
+    expect(secondId).toBeDefined();
+    expect(secondId).not.toBe(firstId);
+
+    const afterImport = await enricher().enrich(
+      seriesId,
+      reimported.map((row) => dto(row)),
+    );
+    expect(afterImport[0]?.thumbUrl).toContain(`v=${secondId}`);
+    expect(afterImport[0]?.thumbUrl).not.toBe(beforeImport[0]?.thumbUrl);
   });
 
   it('points the thumbnail at the torrent while the player carries it', async () => {
@@ -228,8 +270,11 @@ describe('EpisodeListEnricher', () => {
     );
 
     // Duration unknown (no progress row) → the contract's 30 s fallback; the index comes from the
-    // torrent path the row knows (`Show - 01.mkv`), not from the largest video.
-    expect(enriched[0]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/0?token=tok&t=30');
+    // torrent path the row knows (`Show - 01.mkv`), not from the largest video. Spec 49 D5: the
+    // torrent thumb also carries the episode_files.id when the row exists.
+    expect(enriched[0]?.thumbUrl).toBe(
+      `http://player.test:8498/thumb/hash123/0?token=tok&t=30&v=${first.file?.id}`,
+    );
     // The second episode names a torrent the player does not carry and has no file: nothing to show.
     expect(enriched[1]?.thumbUrl).toBeNull();
   });
@@ -264,6 +309,8 @@ describe('EpisodeListEnricher', () => {
 
     expect(enriched[0]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/0?token=tok&t=30');
     expect(enriched[1]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/1?token=tok&t=30');
+    // Spec 49 D5 compat: no episode_files row → no cache-bust parameter at all.
+    expect(enriched[0]?.thumbUrl).not.toContain('&v=');
   });
 
   it('answers null when the episode has nothing playable', async () => {
@@ -354,7 +401,9 @@ describe('EpisodeListEnricher', () => {
       ),
     );
 
-    expect(enriched[0]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/2?token=tok&t=30');
+    expect(enriched[0]?.thumbUrl).toBe(
+      `http://player.test:8498/thumb/hash123/2?token=tok&t=30&v=${rows[0]?.file?.id}`,
+    );
   });
 
   it('falls back to the library file when the player torrent names no video', async () => {
@@ -388,7 +437,7 @@ describe('EpisodeListEnricher', () => {
     );
 
     expect(enriched[0]?.thumbUrl).toBe(
-      `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=30`,
+      `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=30&v=${rows[0]?.file?.id}`,
     );
   });
 });

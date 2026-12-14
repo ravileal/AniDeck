@@ -73,6 +73,11 @@ class FakePlayer implements PlayerPort {
   async stopLibrarySession(): Promise<boolean> {
     throw new Error('the playback controller never stops a session');
   }
+
+  /** Spec 49: the playback routes never purge; the delete flow does. */
+  async purgeTorrentIndex(): Promise<never> {
+    throw new Error('the playback controller never purges');
+  }
 }
 
 class FakeTranslation implements TranslationDispatcherPort {

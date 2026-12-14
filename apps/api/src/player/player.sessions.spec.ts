@@ -31,8 +31,13 @@ const makePlayer = () => {
   const player = {
     up: false,
     stoppedRefs: [] as string[],
+    purgedPairs: [] as [string, number][],
     stopLibrarySession: async (ref: string): Promise<boolean> => {
       player.stoppedRefs.push(ref);
+      return player.up;
+    },
+    purgeTorrentIndex: async (hash: string, index: number): Promise<boolean> => {
+      player.purgedPairs.push([hash, index]);
       return player.up;
     },
   };
@@ -78,5 +83,32 @@ describe('PlayerSessions — pending stops survive a restart (S71)', () => {
 
     expect(await after.retry()).toBe(1);
     expect(store.rows.size).toBe(1);
+  });
+
+  it('persists a refused torrent purge and retries it after a restart (spec 49 D4)', async () => {
+    const store = makeStore();
+    const down = makePlayer();
+    const before = makeSessions(store, down);
+
+    await expect(before.purgeTorrentIndex('abc123', 2)).resolves.toBe(false);
+    expect([...store.rows.keys()]).toEqual(['purge:abc123:2']);
+
+    const up = makePlayer();
+    up.up = true;
+    const after = makeSessions(store, up);
+
+    expect(await after.retry()).toBe(0);
+    expect(up.purgedPairs).toEqual([['abc123', 2]]);
+    expect(store.rows.size).toBe(0);
+  });
+
+  it('confirms a purge the player accepts and persists nothing', async () => {
+    const store = makeStore();
+    const up = makePlayer();
+    up.up = true;
+    const sessions = makeSessions(store, up);
+
+    await expect(sessions.purgeTorrentIndex('abc123', 0)).resolves.toBe(true);
+    expect(store.rows.size).toBe(0);
   });
 });

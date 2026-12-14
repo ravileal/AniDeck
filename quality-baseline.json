@@ -1765,7 +1765,7 @@
       "statements": 11
     },
     "apps/api/src/player/player.client.ts": {
-      "lines": 293,
+      "lines": 314,
       "functionLines": 22,
       "complexity": 5,
       "cognitive": 6,
@@ -1840,7 +1840,7 @@
       "statements": 0
     },
     "apps/api/src/player/player.port.ts": {
-      "lines": 213,
+      "lines": 228,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -1897,7 +1897,7 @@
       "statements": 23
     },
     "apps/api/src/player/player.service.ts": {
-      "lines": 317,
+      "lines": 322,
       "functionLines": 40,
       "complexity": 7,
       "cognitive": 6,
@@ -1913,10 +1913,10 @@
       "statements": 12
     },
     "apps/api/src/player/player.sessions.ts": {
-      "lines": 182,
+      "lines": 234,
       "functionLines": 32,
-      "complexity": 6,
-      "cognitive": 6,
+      "complexity": 7,
+      "cognitive": 11,
       "depth": 3,
       "params": 2,
       "statements": 18
@@ -1997,25 +1997,25 @@
       "statements": 5
     },
     "apps/api/src/player/thumb.ts": {
-      "lines": 132,
+      "lines": 139,
       "functionLines": 25,
       "complexity": 10,
       "cognitive": 13,
       "depth": 2,
-      "params": 5,
+      "params": 6,
       "statements": 12
     },
     "apps/api/src/progress/episode-list.enricher.spec.ts": {
-      "complexity": 6,
+      "complexity": 9,
       "cognitive": 2,
       "depth": 1,
       "params": 2,
-      "statements": 10
+      "statements": 19
     },
     "apps/api/src/progress/episode-list.enricher.ts": {
-      "lines": 147,
-      "functionLines": 39,
-      "complexity": 8,
+      "lines": 153,
+      "functionLines": 43,
+      "complexity": 9,
       "cognitive": 3,
       "depth": 2,
       "params": 4,
@@ -2277,8 +2277,15 @@
       "params": 1,
       "statements": 3
     },
+    "apps/api/src/queue/queue.cancel.removal.spec.ts": {
+      "complexity": 6,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 4,
+      "statements": 22
+    },
     "apps/api/src/queue/queue.cancel.removal.ts": {
-      "lines": 161,
+      "lines": 157,
       "functionLines": 26,
       "complexity": 8,
       "cognitive": 9,
@@ -3532,14 +3539,21 @@
       "params": 4,
       "statements": 11
     },
+    "apps/api/src/series/series.removal.episode.spec.ts": {
+      "complexity": 9,
+      "cognitive": 4,
+      "depth": 2,
+      "params": 2,
+      "statements": 27
+    },
     "apps/api/src/series/series.removal.episode.ts": {
-      "lines": 117,
-      "functionLines": 44,
-      "complexity": 3,
-      "cognitive": 1,
+      "lines": 221,
+      "functionLines": 49,
+      "complexity": 5,
+      "cognitive": 3,
       "depth": 1,
       "params": 5,
-      "statements": 14
+      "statements": 16
     },
     "apps/api/src/series/series.removal.paths.ts": {
       "lines": 159,
@@ -9815,10 +9829,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.212,
+    "percentage": 0.211,
     "clones": 16,
-    "lines": 91627,
-    "tokens": 511213,
+    "lines": 91857,
+    "tokens": 512224,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

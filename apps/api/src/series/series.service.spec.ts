@@ -686,6 +686,8 @@ class FakeQueueRepository {
  */
 class FakePlayerSessions implements PlayerSessionPort {
   readonly released: (string | null | undefined)[][] = [];
+  /** Spec 49: torrent-index purges the delete asked for, in call order. */
+  readonly purged: [string, number][] = [];
   /** `true` = the player confirmed; `false` = it could not be told (the delete still succeeds). */
   complete = true;
   /** Simulates a port that throws, which the delete must swallow. */
@@ -701,6 +703,12 @@ class FakePlayerSessions implements PlayerSessionPort {
       pending: this.complete ? 0 : 1,
       incomplete: !this.complete,
     };
+  }
+
+  async purgeTorrentIndex(infoHash: string, index: number): Promise<boolean> {
+    this.purged.push([infoHash, index]);
+    if (this.failWith !== null) throw this.failWith;
+    return this.complete;
   }
 
   async retryPendingSessions(): Promise<number> {

@@ -289,3 +289,32 @@ describe('PlayerClient.stopLibrarySession — the delete drops the player copy (
     await expect(client().stopLibrarySession(REF)).resolves.toBe(false);
   });
 });
+
+describe('PlayerClient.purgeTorrentIndex — the delete purges one torrent index (spec 49)', () => {
+  it('sends DELETE /api/torrents/{hash}/{index}/purge with the player token, and confirms a 2xx', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response({ status: 204, body: '' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(client().purgeTorrentIndex('AbC123', 3)).resolves.toBe(true);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://player.test:8498/api/torrents/AbC123/3/purge');
+    expect(init.method).toBe('DELETE');
+    expect((init.headers as Record<string, string>)['x-player-token']).toBe('tok');
+  });
+
+  it.each([
+    ['a player that does not know the route yet', 404],
+    ['a player that is failing', 502],
+  ])('answers false for %s (%i), never throwing', async (_label, status) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ status })));
+
+    await expect(client().purgeTorrentIndex('abc123', 0)).resolves.toBe(false);
+  });
+
+  it('answers false when the player cannot be reached at all', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED')));
+
+    await expect(client().purgeTorrentIndex('abc123', 0)).resolves.toBe(false);
+  });
+});

@@ -53,6 +53,9 @@ export class EpisodeListEnricher {
       this.episodes.listBySeries(seriesId),
     ]);
     const sourcePaths = new Map(rows.map((row) => [row.id, row.file?.sourcePath ?? null]));
+    // Spec 49: the thumb cache-bust is the episode_files id — a reimport is a new row, hence a
+    // new id, hence a new URL the TV cannot serve from its 24 h cache.
+    const fileIds = new Map(rows.map((row) => [row.id, row.file?.id ?? null]));
     const torrents = await this.torrents(episodes);
 
     return episodes.map((episode) => {
@@ -71,6 +74,7 @@ export class EpisodeListEnricher {
           episode,
           progress: stored,
           sourcePath: sourcePaths.get(episode.id ?? -1) ?? null,
+          fileId: episode.id === null ? null : (fileIds.get(episode.id) ?? null),
           torrents,
           origin,
         }),
@@ -110,6 +114,8 @@ interface ThumbRequest {
   episode: EpisodeDto;
   progress: EpisodeProgress | null;
   sourcePath: string | null;
+  /** `episode_files.id` of the row, or `null` when there is none (then no `v=`, compat). */
+  fileId: number | null;
   torrents: ReadonlyMap<string, PlayerTorrent>;
   origin?: string;
 }
@@ -121,7 +127,7 @@ interface ThumbRequest {
  * first — the torrent against the player's own list, the file inside `LIBRARY_PATH`.
  */
 const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string | null)[] = [
-  (config, { episode, progress, sourcePath, torrents, origin }) => {
+  (config, { episode, progress, sourcePath, fileId, torrents, origin }) => {
     const hash = normaliseInfoHashOrNull(episode.download?.infoHash);
     const torrent = hash === null ? undefined : torrents.get(hash);
     if (torrent === undefined || hash === null) return null;
@@ -131,15 +137,15 @@ const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string 
     });
     if (index === null) return null;
     const seconds = thumbSeconds(progress?.durationSeconds ?? null);
-    return torrentThumbUrl(config, hash, index, seconds, origin);
+    return torrentThumbUrl(config, hash, index, seconds, origin, fileId);
   },
-  (config, { episode, progress, origin }) => {
+  (config, { episode, progress, fileId, origin }) => {
     const path = episode.file?.path ?? null;
     if (path === null) return null;
     const file = resolveLibraryFile(config.libraryPath, path);
     if (file === null) return null;
     const seconds = thumbSeconds(progress?.durationSeconds ?? null);
-    return localThumbUrl(config, libraryRef(file), seconds, origin);
+    return localThumbUrl(config, libraryRef(file), seconds, origin, fileId);
   },
 ];
 
