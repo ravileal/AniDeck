@@ -52,3 +52,31 @@ Evidencia do operator (msg 18, mesmo item `974f54de`): o E2E desta frente passa 
 | L6 delete sem orfaos | antes: file row presente; durante: delete/limpeza; depois: zero rows/thumbs orfas do episodio | **frente 1** | bloqueado — dependencia nomeada, nao corrigir aqui |
 
 Bloqueio restante para o passe final completo: L2+L6 (frente 1) e re-rodada de L3/L5 com fixture pack real apos integracao pelo manager.
+
+### Passos executaveis da jornada (para o passe final pos-integracao)
+
+Setup: sandbox do ar (`scripts/sandbox-up.sh`), release de pack multi-arquivo semeada com o
+torrent ja completo no cliente (mesmo hash de grabs anteriores, wanted so do subconjunto
+antigo) — espelha o item vivo 974f54de. Cada perna mede ANTES/DURANTE/DEPOIS com assercao
+positiva (o que existe) e negativa (o que nao pode existir).
+
+1. **L1 grab:** `POST /api/v1/queue {releaseId, episodes:[1]}` (ou `POST /watch` S1E1).
+   Positiva: row `published` com `episodes:[1]`, evento `download.queued` no hub.
+   Negativa: nenhuma segunda row do mesmo episodio.
+2. **L2 wanted (frente 1):** ler o torrent no Transmission apos o `transmission-add`.
+   Positiva: `files-wanted` = exatamente o arquivo do ep. 1 (uniao dos ativos vivos do hash).
+   Negativa: nenhum arquivo fora dos pedidos das rows vivas do hash continua wanted.
+3. **L3 download:** aguardar o arquivo do ep. 1 nos bytes (percentDone do wanted = 100%).
+   Positiva: arquivo presente no diretorio do pack. Negativa: nenhum outro episodio novo baixado.
+4. **L4 import ja completo:** disparar/aguardar a conclusao (hook ou recovery/watchdog).
+   Positiva: row `imported`, exatamente um `episode_files` novo (ep. 1), biblioteca com o
+   arquivo do ep. 1. Negativa: zero rows novas dos irmaos do pack, zero `blocklist` do hash,
+   zero transicao `failed`. Re-disparar a conclusao: `already_imported`, contagens inalteradas.
+   (Ja rodado como jornada unitaria com FS real: `importer.pack-complete.spec.ts`, 4/4.)
+5. **L5 playback:** resolver o ep. 1 (`GET /api/v1/player/...` ou a fila do episodio).
+   Positiva: indice/arquivo do ep. 1 nomeado (nunca o maior do pack).
+   Negativa: ep. inexistente nao resolve por chute (`null`/recusa), irmao resolve no seu indice.
+   (Ja rodado: perna na jornada acima + pins pack944 do `player.service.spec.ts`.)
+6. **L6 delete (frente 1):** deletar o arquivo do ep. 1 pela tela de serie.
+   Positiva: ep. 1 volta a "pronto para baixar". Negativa: zero `episode_files`, progresso,
+   thumbs e rows orfas apontando para o arquivo apagado; irmaos importados intactos.

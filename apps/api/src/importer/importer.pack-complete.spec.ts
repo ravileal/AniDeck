@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../config/config.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type { QueueItem, Release, Series } from '../db/types.js';
+import type { PlayerTorrent } from '../player/player.port.js';
+import { pickVideoIndex } from '../player/thumb.js';
 import { QueueEventService } from '../queue/queue.events.js';
 import { ImporterCore } from './index.js';
 import { ImportFiles } from './importer.files.js';
@@ -273,6 +275,51 @@ describe('pack already complete — premature completion defers, landing imports
     expect(h.block).toHaveBeenCalledTimes(1);
     expect(h.block).toHaveBeenCalledWith(expect.anything(), 'no_video_files');
     expect(h.persist).not.toHaveBeenCalled();
+  });
+
+  it('playback leg: after the deferred import, episode 1 resolves to its own pack file', async () => {
+    const h = await tracked();
+    // The torrent as the player sees it: pack files in torrent order, ep. 10 the largest.
+    const torrent = (episodes: readonly number[]): PlayerTorrent => ({
+      hash: HASH,
+      name: PACK_NAME,
+      percentDone: 1,
+      files: episodes.map((episode, index) => ({
+        index,
+        name: `${PACK_NAME}/${packFileName(episode)}`,
+        length: episode === 10 ? 9000 : 1000 + episode,
+        bytesCompleted: episode === 10 ? 9000 : 1000 + episode,
+      })),
+    });
+    const LARGEST = 4;
+
+    // ANTES: nothing imported yet and the requested file is not in the torrent listing.
+    expect(h.persist).not.toHaveBeenCalled();
+    expect(pickVideoIndex(torrent([2, 8, 9, 10]), null, { episode: 1, season: 1 })).toBeNull();
+
+    // DURANTE: the premature signal defers the row; the download lands the ep. 1 file.
+    await h.events.complete(payload(h));
+    await h.events.whenIdle();
+    expect(h.row).toMatchObject({ state: 'downloading', lastError: REQUESTED_MISSING });
+    await writeFile(path.join(h.packDir, packFileName(1)), 'ep1-bytes');
+    const live = torrent([1, 2, 8, 9, 10]);
+    // Positive: the asked episode resolves by name to its own index. Negative: never the largest.
+    expect(pickVideoIndex(live, null, { episode: 1, season: 1 })).toBe(0);
+    expect(pickVideoIndex(live, null, { episode: 1, season: 1 })).not.toBe(LARGEST);
+
+    // DEPOIS: the reprocessing imports; playback resolves through the imported source path.
+    await h.events.complete(payload(h));
+    await h.events.whenIdle();
+    expect(h.row).toMatchObject({ state: 'imported' });
+    const placed = h.persist.mock.calls[0]?.[1] as Array<{ sourcePath: string }> | undefined;
+    expect(placed).toHaveLength(1);
+    expect(pickVideoIndex(live, placed?.[0]?.sourcePath ?? null, { episode: 1, season: 1 })).toBe(
+      0,
+    );
+    // Negative: an episode the pack listing does not name refuses instead of guessing...
+    expect(pickVideoIndex(live, null, { episode: 7, season: 1 })).toBeNull();
+    // ...and a sibling episode still resolves to its own file, never to episode 1's.
+    expect(pickVideoIndex(live, null, { episode: 9, season: 1 })).toBe(3);
   });
 
   it('keeps an empty payload directory fatal: no videos at all is still no_video_files', async () => {
