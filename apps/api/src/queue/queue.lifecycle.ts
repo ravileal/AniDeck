@@ -23,6 +23,7 @@ import { TransmissionUnavailableError } from './transmission.client.js';
 import { activeEpisodesForHash, activeRowsForHash } from './active-episodes.js';
 import type { TorrentFile } from './transmission.port.js';
 import { selectedFileIndices } from './transmission.wanted.js';
+import type { EpisodeFileTarget } from './transmission.wanted.js';
 
 /**
  * Indices of the torrent files the siblings still want: one file per (sibling season, episode),
@@ -30,8 +31,8 @@ import { selectedFileIndices } from './transmission.wanted.js';
  */
 const wantedFileIndices = (
   files: readonly TorrentFile[],
-  siblings: readonly QueueItem[],
-): number[] => selectedFileIndices(files, siblings).indices;
+  targets: readonly EpisodeFileTarget[],
+): number[] => selectedFileIndices(files, targets).indices;
 
 export class QueueLifecycleService {
   private readonly logger = new Logger(QueueLifecycleService.name);
@@ -100,6 +101,69 @@ export class QueueLifecycleService {
   }
 
   /**
+   * `POST /api/v1/queue/:id/episodes/:number/cancel` (spec 51): cancels one episode inside a
+   * multi-episode item, leaving the item (and its siblings on the same torrent) downloading the
+   * rest. The trim is persisted **first**, through the same `setEpisodes` seam the grab extend
+   * uses, so the surviving wanted set is recomputed from what the row now names.
+   *
+   * When the trim empties the item the whole-item `cancel` owns the end — one transition, one
+   * entry-only removal, one stamp — and this verb delegates without trimming first, so nothing
+   * transitions or removes twice. Guards mirror `cancel`: unknown id 404, a non-active state
+   * (terminal or `importing`) 409 `not_cancellable`, an episode the item does not name 409
+   * `episode_not_in_item`.
+   */
+  async cancelEpisode(id: string, episodeNumber: number): Promise<QueueItemDto> {
+    const item = await this.findOrThrow(id);
+    if (!isActiveQueueState(item.state)) {
+      throw new ConflictException({ error: 'not_cancellable' });
+    }
+    if (!item.episodes.includes(episodeNumber)) {
+      throw new ConflictException({ error: 'episode_not_in_item' });
+    }
+
+    const remaining = item.episodes.filter((episode) => episode !== episodeNumber);
+    if (remaining.length === 0) return this.cancel(id);
+
+    const trimmed = await this.deps.queue.setEpisodes(id, remaining);
+    if (trimmed === null) throw new NotFoundException({ error: 'not_found' });
+
+    await this.reselectAfterTrim(trimmed, remaining);
+    await this.deps.removal(trimmed, episodeNumber);
+
+    return this.detail(id);
+  }
+
+  /**
+   * After the trim, the torrent's wanted set is the surviving episodes of this item plus every
+   * active sibling on the same hash. Reuses the sibling re-selection seam (spec 48) with this
+   * item's remaining episodes as one more target; a client that cannot answer is one `warn` —
+   * the item already answered trimmed and keeps downloading what it names. A siblings read that
+   * fails skips the re-selection entirely: selecting the remaining episodes alone would
+   * deselect a live sibling's files (spec 51 §3). A paused item stays paused: re-selecting
+   * files never starts or stops the torrent.
+   */
+  private async reselectAfterTrim(item: QueueItem, remaining: readonly number[]): Promise<void> {
+    const infoHash = item.infoHash?.trim() ?? '';
+    if (infoHash === '') return;
+
+    let siblings: QueueItem[];
+    try {
+      siblings = await this.activeSiblings(item, normaliseInfoHash(infoHash));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `could not read the siblings of download ${item.id} after its episode trim: ${message}`,
+      );
+      return;
+    }
+    const targets: EpisodeFileTarget[] = [
+      { season: item.season, episodes: remaining },
+      ...siblings,
+    ];
+    await this.reselectForSiblings(item, infoHash, targets);
+  }
+
+  /**
    * `DELETE /api/v1/queue/:id` — forgets a `failed`/`cancelled` row and nothing else: torrent,
    * payload and library files stay. Every other state owns a verb (409 `wrong_state`); a second
    * call is 404 `not_found`.
@@ -164,7 +228,7 @@ export class QueueLifecycleService {
   private async reselectForSiblings(
     item: QueueItem,
     infoHash: string,
-    siblings: readonly QueueItem[],
+    siblings: readonly EpisodeFileTarget[],
   ): Promise<void> {
     try {
       const files = await this.deps.transmission.listFiles(infoHash);

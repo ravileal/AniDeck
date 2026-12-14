@@ -8,7 +8,12 @@ import type { RowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
 import { useWatchWait } from '../episode/useWatchWait';
 import { allows } from '../episode/actions';
-import { cancelDownload, deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
+import {
+  cancelDownload,
+  cancelDownloadEpisode,
+  deleteEpisodeFile,
+  watchEpisode,
+} from '../tvSeriesApi';
 import type { TvSeriesDetail } from '../tvSeriesApi';
 import { patchEpisodeMonitored } from '../../api/series/episodes';
 import type { ActionContext } from '../episode/episode-card/service/actionContract';
@@ -259,7 +264,16 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       const deps = {
         requestDownloadCancel: async () => {
           try {
-            await cancelDownload(row.cancelItemId as string);
+            // Spec 51: a covering item with more than one episode loses only this episode;
+            // a single-episode item keeps the whole-item cancel it always had.
+            const covering = series?.episodes.find(
+              (episode) => episode.season === row.season && episode.number === row.number,
+            );
+            if ((covering?.pack?.total ?? 0) > 1) {
+              await cancelDownloadEpisode(row.cancelItemId as string, row.number);
+            } else {
+              await cancelDownload(row.cancelItemId as string);
+            }
           } catch (reason: unknown) {
             const apiError = toApiError(reason);
             const lostRace =
@@ -335,6 +349,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       playbackOf,
       refreshDetail,
       reload,
+      series,
       seriesId,
       setFlash,
       setPending,

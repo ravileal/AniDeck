@@ -21,6 +21,7 @@ vi.mock('../../api/client', async (importOriginal) => {
     api: {
       ...actual.api,
       cancelQueueItem: vi.fn(),
+      cancelQueueEpisodeItem: vi.fn(),
       retryQueueItem: vi.fn(),
       jumpQueueItem: vi.fn(),
     },
@@ -51,6 +52,7 @@ const playback = vi.mocked(getPlayback);
 const monitor = vi.mocked(setEpisodeMonitored);
 const watched = vi.mocked(patchEpisodeWatched);
 const cancel = vi.mocked(api.cancelQueueItem);
+const cancelEpisodeItem = vi.mocked(api.cancelQueueEpisodeItem);
 const retry = vi.mocked(api.retryQueueItem);
 const jump = vi.mocked(api.jumpQueueItem);
 
@@ -86,6 +88,7 @@ beforeEach(() => {
   monitor.mockReset();
   watched.mockReset();
   cancel.mockReset();
+  cancelEpisodeItem.mockReset();
   retry.mockReset();
   jump.mockReset();
 });
@@ -162,6 +165,30 @@ describe('useRowActions', () => {
     act(() => screen.result.current.cancelEpisode(row()));
 
     await waitFor(() => expect(cancel).toHaveBeenCalledWith('queue-1'));
+    await waitFor(() => expect(screen.reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('spec 51: cancels only this episode when the covering item has more than one', async () => {
+    cancelEpisodeItem.mockResolvedValueOnce({} as never);
+    const screen = setup();
+    const multi = episodeFixture({
+      id: 101,
+      season: 1,
+      number: 26,
+      pack: { position: 2, total: 2 },
+      download: {
+        queueItemId: 'queue-1',
+        infoHash: null,
+        phase: 'downloading',
+        prepareError: null,
+        lastError: null,
+      } as never,
+    });
+
+    act(() => screen.result.current.cancelEpisode(multi));
+
+    await waitFor(() => expect(cancelEpisodeItem).toHaveBeenCalledWith('queue-1', 26));
+    expect(cancel).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.reload).toHaveBeenCalledTimes(1));
   });
 

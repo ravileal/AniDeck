@@ -161,13 +161,20 @@ export function useRowActions({ series, reload, toast, begin, end }: RowActionOp
     [begin, end, grab, reload, series, toast],
   );
 
-  /** One write against the covering queue row; a synthetic row (no download) does nothing. */
+  /**
+   * One write against the covering queue row; a synthetic row (no download) does nothing.
+   * Spec 51: cancel/remove from an episode row whose covering item names more than one
+   * episode cancel only this episode; the queue screen keeps the whole-item cancel.
+   */
   const sendToQueue = useCallback(
     (row: EpisodeDTO, verb: QueueVerb): void => {
       const queueItemId = row.download?.queueItemId;
       if (queueItemId === undefined) return;
       const { title, send } = QUEUE_VERBS[verb];
-      runRowAction(row, title, () => send(queueItemId));
+      const episodeOnly = (verb === 'cancel' || verb === 'remove') && (row.pack?.total ?? 0) > 1;
+      runRowAction(row, title, () =>
+        episodeOnly ? api.cancelQueueEpisodeItem(queueItemId, row.number) : send(queueItemId),
+      );
     },
     [runRowAction],
   );

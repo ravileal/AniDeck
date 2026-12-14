@@ -57,6 +57,7 @@ const ROUTES: readonly RouteRow[] = [
   // 202 fresh grab, 200 replay of the row already carrying the release.
   { method: 'POST', path: '/api/v1/queue', ok: [202, 200] },
   { method: 'POST', path: '/api/v1/queue/:id/cancel', ok: [202] },
+  { method: 'POST', path: '/api/v1/queue/:id/episodes/:number/cancel', ok: [202] },
   { method: 'GET', path: '/api/v1/queue/:id', ok: [200] },
   { method: 'DELETE', path: '/api/v1/queue/:id', ok: [204] },
   { method: 'DELETE', path: '/api/v1/queue/:id/file', ok: [204] },
@@ -243,7 +244,7 @@ describe('status codes — the table against the metadata', () => {
     const table = ROUTES.map(keyOf).sort();
     const registered = registeredRoutes(app).map(keyOf).sort();
 
-    expect(table).toHaveLength(55);
+    expect(table).toHaveLength(56);
     expect(registered).toEqual(table);
   });
 

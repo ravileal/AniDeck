@@ -2268,6 +2268,13 @@
       "params": 4,
       "statements": 54
     },
+    "apps/api/src/queue/queue.cancel.episode.spec.ts": {
+      "complexity": 4,
+      "cognitive": 4,
+      "depth": 1,
+      "params": 5,
+      "statements": 30
+    },
     "apps/api/src/queue/queue.cancel.pack.spec.ts": {
       "complexity": 7,
       "cognitive": 3,
@@ -2276,12 +2283,12 @@
       "statements": 24
     },
     "apps/api/src/queue/queue.cancel.providers.ts": {
-      "lines": 62,
-      "functionLines": 14,
+      "lines": 79,
+      "functionLines": 23,
       "complexity": 3,
       "cognitive": 0,
       "depth": 0,
-      "params": 1,
+      "params": 2,
       "statements": 3
     },
     "apps/api/src/queue/queue.cancel.removal.spec.ts": {
@@ -2292,13 +2299,13 @@
       "statements": 22
     },
     "apps/api/src/queue/queue.cancel.removal.ts": {
-      "lines": 157,
-      "functionLines": 26,
-      "complexity": 8,
-      "cognitive": 9,
+      "lines": 371,
+      "functionLines": 53,
+      "complexity": 17,
+      "cognitive": 16,
       "depth": 4,
       "params": 5,
-      "statements": 15
+      "statements": 25
     },
     "apps/api/src/queue/queue.change.notifier.spec.ts": {
       "complexity": 2,
@@ -2345,11 +2352,11 @@
       "complexity": 2,
       "cognitive": 0,
       "depth": 0,
-      "params": 1,
-      "statements": 9
+      "params": 2,
+      "statements": 10
     },
     "apps/api/src/queue/queue.controller.ts": {
-      "lines": 119,
+      "lines": 130,
       "functionLines": 9,
       "complexity": 1,
       "cognitive": 0,
@@ -2408,7 +2415,7 @@
       "statements": 15
     },
     "apps/api/src/queue/queue.lifecycle.ts": {
-      "lines": 389,
+      "lines": 453,
       "functionLines": 25,
       "complexity": 9,
       "cognitive": 7,
@@ -2476,7 +2483,7 @@
       "statements": 16
     },
     "apps/api/src/queue/queue.service.ts": {
-      "lines": 108,
+      "lines": 113,
       "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
@@ -4012,12 +4019,12 @@
       "statements": 5
     },
     "apps/web/src/api/client/queueApi.ts": {
-      "lines": 81,
-      "functionLines": 9,
+      "lines": 98,
+      "functionLines": 12,
       "complexity": 3,
       "cognitive": 0,
       "depth": 0,
-      "params": 2,
+      "params": 3,
       "statements": 1
     },
     "apps/web/src/api/client/verbs.ts": {
@@ -4069,7 +4076,7 @@
       "statements": 11
     },
     "apps/web/src/api/queue.ts": {
-      "lines": 306,
+      "lines": 313,
       "functionLines": 24,
       "complexity": 12,
       "cognitive": 13,
@@ -4368,7 +4375,7 @@
       "statements": 6
     },
     "apps/web/src/api/tv/calls.ts": {
-      "lines": 262,
+      "lines": 281,
       "functionLines": 29,
       "complexity": 9,
       "cognitive": 6,
@@ -6394,12 +6401,12 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 15
+      "statements": 16
     },
     "apps/web/src/pages/series-screen/useRowActions.ts": {
-      "lines": 257,
-      "functionLines": 192,
-      "complexity": 6,
+      "lines": 264,
+      "functionLines": 199,
+      "complexity": 7,
       "cognitive": 5,
       "depth": 2,
       "params": 3,
@@ -8160,11 +8167,11 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 12
+      "statements": 14
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 437,
-      "functionLines": 344,
+      "lines": 452,
+      "functionLines": 354,
       "complexity": 15,
       "cognitive": 16,
       "depth": 3,
@@ -9836,10 +9843,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.211,
+    "percentage": 0.21,
     "clones": 16,
-    "lines": 91948,
-    "tokens": 512571,
+    "lines": 92324,
+    "tokens": 514451,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

@@ -2,7 +2,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { TvEpisodeRow } from '../episode/row';
-import { cancelDownload, deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
+import {
+  cancelDownload,
+  cancelDownloadEpisode,
+  deleteEpisodeFile,
+  watchEpisode,
+} from '../tvSeriesApi';
 import { useEpisodeActions } from './useEpisodeActions';
 
 /**
@@ -21,7 +26,13 @@ const spies = vi.hoisted(() => ({
 
 vi.mock('../tvSeriesApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../tvSeriesApi')>();
-  return { ...actual, watchEpisode: vi.fn(), cancelDownload: vi.fn(), deleteEpisodeFile: vi.fn() };
+  return {
+    ...actual,
+    watchEpisode: vi.fn(),
+    cancelDownload: vi.fn(),
+    cancelDownloadEpisode: vi.fn(),
+    deleteEpisodeFile: vi.fn(),
+  };
 });
 
 vi.mock('./useOpenPlayer', () => ({ useOpenPlayer: () => spies.openPlayer }));
@@ -35,6 +46,7 @@ vi.mock('../episode/useWatchWait', () => ({
 
 const watch = vi.mocked(watchEpisode);
 const cancel = vi.mocked(cancelDownload);
+const cancelEpisode = vi.mocked(cancelDownloadEpisode);
 const deleteFile = vi.mocked(deleteEpisodeFile);
 
 const row = (overrides: Partial<TvEpisodeRow> = {}): TvEpisodeRow =>
@@ -49,7 +61,7 @@ const row = (overrides: Partial<TvEpisodeRow> = {}): TvEpisodeRow =>
     ...overrides,
   }) as unknown as TvEpisodeRow;
 
-const setup = () => {
+const setup = (series: unknown = null) => {
   const setPending = vi.fn();
   const setFlash = vi.fn();
   const invalidate = vi.fn();
@@ -65,7 +77,7 @@ const setup = () => {
       seriesId: 7,
       alive: { current: true },
       navigate: vi.fn(),
-      series: null,
+      series: series as never,
       subfocusRef: { current: { answerCancel, isConfirming } as never },
       removingRef,
       noticeKeyRef,
@@ -125,6 +137,7 @@ const heldDownload = (screen: ReturnType<typeof setup>) => {
 beforeEach(() => {
   watch.mockReset();
   cancel.mockReset();
+  cancelEpisode.mockReset();
   deleteFile.mockReset();
   spies.openPlayer.mockReset();
   spies.startWatch.mockReset();
@@ -240,6 +253,62 @@ describe('useEpisodeActions', () => {
     expect(screen.setFlash).toHaveBeenCalledWith('Download cancelado');
     expect(screen.invalidate).toHaveBeenCalledWith(14);
     expect(screen.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('spec 51: a covering item with more than one episode cancels only this episode', async () => {
+    cancelEpisode.mockResolvedValueOnce('downloading');
+    const screen = setup({
+      episodes: [
+        {
+          season: 1,
+          number: 11,
+          pack: { position: 1, total: 2 },
+          download: { queueItemId: 'queue-1' },
+        },
+      ],
+    });
+    screen.refreshDetail.mockResolvedValueOnce({
+      episodes: [{ season: 1, number: 11, hasFile: false, progress: null }],
+    } as never);
+
+    await act(async () => {
+      await screen.result.current.cancelRow(
+        row({ key: 'S01E11', cancelItemId: 'queue-1', number: 11 }),
+      );
+    });
+
+    // Positive: the per-episode verb with this episode's number. Negative: never the whole item.
+    expect(cancelEpisode).toHaveBeenCalledWith('queue-1', 11);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.setFlash).toHaveBeenCalledWith('Download cancelado');
+    expect(screen.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('spec 51: a single-episode covering item keeps the whole-item cancel', async () => {
+    cancel.mockResolvedValueOnce('cancelled');
+    const screen = setup({
+      episodes: [
+        {
+          season: 1,
+          number: 11,
+          pack: null,
+          download: { queueItemId: 'queue-1' },
+        },
+      ],
+    });
+    screen.refreshDetail.mockResolvedValueOnce({
+      episodes: [{ season: 1, number: 11, hasFile: false, progress: null }],
+    } as never);
+
+    await act(async () => {
+      await screen.result.current.cancelRow(
+        row({ key: 'S01E11', cancelItemId: 'queue-1', number: 11 }),
+      );
+    });
+
+    expect(cancel).toHaveBeenCalledWith('queue-1');
+    expect(cancelEpisode).not.toHaveBeenCalled();
+    expect(screen.setFlash).toHaveBeenCalledWith('Download cancelado');
   });
 
   it('keeps cancel pending blocked until the season read settles', async () => {

@@ -10,6 +10,8 @@ import { PLAYER_FILE_VERDICTS, PLAYER_SESSION_PORT } from '../player/player.port
 import type { PlayerFileVerdictPort, PlayerSessionPort } from '../player/player.port.js';
 import type { CancelRemovalDeps } from './queue.cancel.removal.js';
 import { removeQueueImportedFiles } from './queue.cancel.removal.js';
+import { TRANSMISSION_PORT } from './transmission.port.js';
+import type { TransmissionPort } from './transmission.port.js';
 
 /**
  * Wiring of the cancel's library half (T65).
@@ -19,7 +21,11 @@ import { removeQueueImportedFiles } from './queue.cancel.removal.js';
  * a stack without a player still cancels — and an absent one is normalised to `null`, which is what
  * the use case expects (`undefined` would mean "not asked").
  */
-export type CancelRemoval = (item: QueueItem) => Promise<number>;
+/**
+ * The cancellation's file half. Without an episode number it is the whole-item removal (T65);
+ * with one it is the episode-scoped cleanup of spec 51 over the same deps.
+ */
+export type CancelRemoval = (item: QueueItem, episodeNumber?: number) => Promise<number>;
 
 /** DI token of {@link CancelRemoval}; `queueProviders` hands it to the lifecycle seam. */
 export const CANCEL_REMOVAL = Symbol('CANCEL_REMOVAL');
@@ -32,13 +38,22 @@ type CancelRemovalSlots = [
   AppConfig,
   PlayerFileVerdictPort | null,
   PlayerSessionPort | null,
+  TransmissionPort,
 ];
 
 export const cancelRemovalProvider: Provider = {
   provide: CANCEL_REMOVAL,
   useFactory: (...slots: CancelRemovalSlots): CancelRemoval => {
-    const [seriesRepo, episodeRepo, queueRepo, publisher, config, playerVerdicts, playerSessions] =
-      slots;
+    const [
+      seriesRepo,
+      episodeRepo,
+      queueRepo,
+      publisher,
+      config,
+      playerVerdicts,
+      playerSessions,
+      transmission,
+    ] = slots;
     const deps: CancelRemovalDeps = {
       seriesRepo,
       episodeRepo,
@@ -47,8 +62,9 @@ export const cancelRemovalProvider: Provider = {
       config,
       playerVerdicts: playerVerdicts ?? null,
       playerSessions: playerSessions ?? null,
+      transmission,
     };
-    return (item) => removeQueueImportedFiles(deps, item);
+    return (item, episodeNumber) => removeQueueImportedFiles(deps, item, episodeNumber);
   },
   inject: [
     SERIES_REPOSITORY,
@@ -58,5 +74,6 @@ export const cancelRemovalProvider: Provider = {
     APP_CONFIG,
     { token: PLAYER_FILE_VERDICTS, optional: true },
     { token: PLAYER_SESSION_PORT, optional: true },
+    TRANSMISSION_PORT,
   ],
 };

@@ -66,6 +66,11 @@ export class QueueService {
     return this.lifecycle.cancel(id);
   }
 
+  /** `POST /api/v1/queue/:id/episodes/:number/cancel` (spec 51): trim one episode (or delegate). */
+  cancelEpisode(id: string, episodeNumber: number): Promise<QueueItemDto> {
+    return this.lifecycle.cancelEpisode(id, episodeNumber);
+  }
+
   /** `POST /api/v1/queue/:id/pause` (T43): stops the torrent and records `pausedAt`. */
   pause(id: string): Promise<QueueItemDto> {
     return this.lifecycle.pause(id);
