@@ -29,6 +29,13 @@ export interface DownloadQueuedPayload {
   season: number;
   episodes: number[];
   /**
+   * S71: the full active set of this torrent hash at publish time (the union of the
+   * episodes its active rows — queued/published/downloading/importing — still want,
+   * deleted ones already trimmed). The executor applies it as replace; omitted only
+   * by publishers that predate the field.
+   */
+  active_episodes?: number[];
+  /**
    * `true` when the client must download only the files naming `episodes` (T19.3), `false` for the
    * whole torrent. A season grab leaves the row's list equal to the title's coverage → `false`.
    */
@@ -49,8 +56,9 @@ export interface DownloadFilesSelectedPayload {
 }
 
 /**
- * The same event, by episode number (task T19.3): the executor adds the files that name these
- * episodes to the wanted selection. `files` and `episodes` never travel together.
+ * The same event, by episode number (tasks T19.3, S71): `episodes` is the FULL active set
+ * of the hash (not only the freshly added ones) and the executor applies it as replace.
+ * `files` and `episodes` never travel together.
  */
 export interface DownloadEpisodesSelectedPayload {
   download_id: string;

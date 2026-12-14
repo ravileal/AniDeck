@@ -59,6 +59,13 @@
       },
       "minItems": 1
     },
+    "active_episodes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "description": "Full active set of this hash at publish time (S71): union of episodes of queued|published|downloading|importing rows. The executor applies it as replace; omitted by older publishers."
+    },
     "narrow_to_episodes": {
       "type": "boolean"
     },

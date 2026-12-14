@@ -49,14 +49,26 @@ const retireRow = async (
   return retired === null ? 'kept' : 'retired';
 };
 
-/** A settled row goes or loses the episode; a live one retires only when its torrent is removed. */
+/**
+ * A settled row goes or loses the episode; a live one loses it too (S71) and retires only
+ * when its torrent is removed — the deleted number must not stay on a live roster, or a
+ * later grab/cancel recomputes the wanted set from it and re-wants the deleted file.
+ */
 const settleRow = async (
   deps: RemovalDeps,
   item: QueueItemWithContext,
   ctx: RowContext,
 ): Promise<RowOutcome> => {
   if (!covers(item, ctx.season, ctx.number)) return 'kept';
-  if (!isSettled(item.state)) return retireRow(deps, item, ctx);
+  if (!isSettled(item.state)) {
+    await deps.queueRepo.setEpisodes(
+      item.id,
+      item.episodes.filter((sibling) => sibling !== ctx.number),
+    );
+    if (!ctx.removeTorrent) return 'trimmed';
+    const outcome = await retireRow(deps, item, ctx);
+    return outcome === 'retired' ? 'retired' : 'trimmed';
+  }
   if (item.episodes.length > 1) {
     await deps.queueRepo.setEpisodes(
       item.id,

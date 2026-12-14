@@ -65,6 +65,24 @@ const readProgress = (
   return token === null ? call : call.set('X-Player-Token', token);
 };
 
+/**
+ * S71: a progress report is only stored for an episode that can actually be playing —
+ * library file present (or a live download covering it). These suites exercise the
+ * store/derivation, so the episodes they report on get a file first.
+ */
+const giveFile = async (app: SeriesTestApp, episodeId: number, label: string): Promise<void> => {
+  mkdirSync(join(app.libraryPath, YAGATE.titleRomaji), { recursive: true });
+  const file = join(app.libraryPath, YAGATE.titleRomaji, `EP${label}.mkv`);
+  writeFileSync(file, 'x');
+  await app.db.episodes.saveFile({
+    episodeId,
+    path: file,
+    sourcePath: `Yagate - ${label}.mkv`,
+    size: 1,
+  });
+  await app.db.episodes.setHasFile(episodeId, true);
+};
+
 describe('POST/GET /api/v1/episodes/:id/progress', () => {
   it('answers 503 player_token_unset when this api has no token to compare against', async () => {
     const app = await boot({ playerToken: '' });
@@ -121,6 +139,7 @@ describe('POST/GET /api/v1/episodes/:id/progress', () => {
       .get(`/api/v1/series/${seriesId}/episodes`)
       .expect(200);
     const episodeId = episodes.body[0].id as number;
+    await giveFile(app, episodeId, '01');
 
     // Mid-episode: 9 of 24 minutes played, so plenty remains.
     await report(app, episodeId, { positionSeconds: 540, durationSeconds: 1440 }).expect(204);
@@ -222,6 +241,7 @@ describe('GET /api/v1/series/:id/episodes — progress and thumbUrl', () => {
       .get(`/api/v1/series/${seriesId}/episodes`)
       .expect(200);
     const firstId = before.body[0].id as number;
+    await giveFile(app, firstId, '01');
 
     await report(app, firstId, { positionSeconds: 1500, durationSeconds: 1440 }).expect(204);
 
@@ -349,6 +369,9 @@ describe('episode list order (the data the TV list opens on)', () => {
     const seriesId = await addSeries(app);
     const ids = await episodeIds(app, seriesId);
 
+    await giveFile(app, ids[1]!, '02');
+    await giveFile(app, ids[2]!, '03');
+    await giveFile(app, ids[3]!, '04');
     await report(app, ids[1]!, { positionSeconds: 1440, durationSeconds: 1440 }).expect(204); // watched
     await report(app, ids[2]!, { positionSeconds: 400, durationSeconds: 1440 }).expect(204); // open
     await report(app, ids[3]!, { positionSeconds: 20, durationSeconds: 1440 }).expect(204); // open
@@ -364,6 +387,9 @@ describe('episode list order (the data the TV list opens on)', () => {
     const seriesId = await addSeries(app);
     const ids = await episodeIds(app, seriesId);
 
+    await giveFile(app, ids[0]!, '01');
+    await giveFile(app, ids[1]!, '02');
+    await giveFile(app, ids[2]!, '03');
     await report(app, ids[0]!, { positionSeconds: 1440, durationSeconds: 1440 }).expect(204);
     await report(app, ids[1]!, { positionSeconds: 1430, durationSeconds: 1440 }).expect(204);
     await report(app, ids[2]!, { positionSeconds: 1440, durationSeconds: 1440 }).expect(204);
@@ -427,6 +453,7 @@ describe('player progress floor (10 s of position)', () => {
     const app = await boot();
     const seriesId = await addSeries(app);
     const episodeId = await firstEpisodeId(app, seriesId);
+    await giveFile(app, episodeId, '01');
 
     await report(app, episodeId, { positionSeconds: 10, durationSeconds: 1440 }).expect(204);
     expect((await readProgress(app, episodeId)).status).toBe(404);
@@ -441,6 +468,7 @@ describe('player progress floor (10 s of position)', () => {
     const app = await boot();
     const seriesId = await addSeries(app);
     const episodeId = await firstEpisodeId(app, seriesId);
+    await giveFile(app, episodeId, '01');
 
     await report(app, episodeId, { positionSeconds: 600, durationSeconds: 1440 }).expect(204);
 
@@ -452,6 +480,7 @@ describe('player progress floor (10 s of position)', () => {
     const app = await boot();
     const seriesId = await addSeries(app);
     const episodeId = await firstEpisodeId(app, seriesId);
+    await giveFile(app, episodeId, '01');
 
     await report(app, episodeId, { positionSeconds: 500, durationSeconds: 1440 }).expect(204);
     await report(app, episodeId, { positionSeconds: 3, durationSeconds: 1440 }).expect(204);
@@ -464,6 +493,7 @@ describe('player progress floor (10 s of position)', () => {
     const app = await boot();
     const seriesId = await addSeries(app);
     const episodeId = await firstEpisodeId(app, seriesId);
+    await giveFile(app, episodeId, '01');
 
     await report(app, episodeId, { positionSeconds: 1400, durationSeconds: 1440 }).expect(204);
     expect((await readProgress(app, episodeId).expect(200)).body.watched).toBe(true);

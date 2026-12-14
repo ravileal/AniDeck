@@ -22,6 +22,7 @@ import type {
   NewSeries,
   QueueItem,
   QueueItemWithContext,
+  QueueState,
   Release,
   Series,
   SeriesUpdate,
@@ -614,6 +615,8 @@ interface EpisodeHarness {
 class FakeQueueRepository {
   readonly deleted: string[] = [];
   readonly trimmed: { id: string; episodes: number[] }[] = [];
+  readonly downloadRemoved: string[] = [];
+  readonly transitions: { id: string; to: string }[] = [];
   readonly unblocked: { seriesId: number; reason: string }[] = [];
   readonly unblockedHashes: string[][] = [];
   /** S8.3: the real blocklist state, mutated by `unblockSeries` and read back by the grab. */
@@ -640,6 +643,19 @@ class FakeQueueRepository {
 
   async clearEpisodeRemoved(): Promise<number> {
     return 0;
+  }
+
+  async markDownloadRemoved(id: string): Promise<QueueItem | null> {
+    this.downloadRemoved.push(id);
+    return this.items.find((item) => item.id === id) ?? null;
+  }
+
+  async transition(id: string, to: string): Promise<QueueItem | null> {
+    this.transitions.push({ id, to });
+    const item = this.items.find((entry) => entry.id === id);
+    if (item === undefined) return null;
+    item.state = to as QueueItem['state'];
+    return item;
   }
 
   async unblockInfoHashes(infoHashes: readonly string[]): Promise<number> {
@@ -802,6 +818,10 @@ const targetExistsGrab = (
         return updated;
       },
       listTransitions: async () => [],
+      list: async (filter?: { state?: QueueState }) =>
+        [...items.values()].filter(
+          (row) => filter?.state === undefined || row.state === filter.state,
+        ),
     },
   } as unknown as DatabaseContext;
   const publisher = {
@@ -1674,6 +1694,61 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
         // Episode 1 of the same torrent is still in the library: drop the file, keep the pack.
         torrent_action: 'keep',
       });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('trims the deleted episode from a live row the keep verdict preserves (S71)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-pack-live-'));
+    const first = join(directory, 'E01.mkv');
+    const second = join(directory, 'E02.mkv');
+    await writeFile(first, 'one');
+    await writeFile(second, 'two');
+    try {
+      const { service, published, queue } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({ id: 11, number: 1, hasFile: true, file: episodeFile(9, 11, first) }),
+          episode({ id: 12, number: 2, hasFile: true, file: episodeFile(10, 12, second) }),
+        ],
+        directory,
+        [queueItem({ episodes: [1, 2], state: 'downloading' })],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 2);
+
+      expect(published[0]?.payload).toMatchObject({ torrent_action: 'keep' });
+      // The live row stays downloading the pack, but the deleted number leaves its roster:
+      // a later grab/cancel reselect must never re-want the deleted file through this row.
+      expect(queue.trimmed).toEqual([{ id: 'queue-1', episodes: [1] }]);
+      expect(queue.transitions).toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('trims the deleted episode from a live row it retires (S71)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-pack-retire-'));
+    const second = join(directory, 'E02.mkv');
+    await writeFile(second, 'two');
+    try {
+      const { service, published, queue } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({ id: 11, number: 1, hasFile: false, file: null }),
+          episode({ id: 12, number: 2, hasFile: true, file: episodeFile(10, 12, second) }),
+        ],
+        directory,
+        [queueItem({ episodes: [1, 2], state: 'downloading' })],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 2);
+
+      expect(published[0]?.payload).toMatchObject({ torrent_action: 'remove' });
+      expect(queue.trimmed).toEqual([{ id: 'queue-1', episodes: [1] }]);
+      expect(queue.downloadRemoved).toEqual(['queue-1']);
+      expect(queue.transitions).toEqual([{ id: 'queue-1', to: 'cancelled' }]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

@@ -1390,7 +1390,7 @@ download id, and a key without it would make the hub drop all but the first even
 // download.files-selected (api -> executor; idempotency key `<download_id>:files:<indices>` or
 // `<download_id>:files:e<episodes>`; either key, never both)
 {"download_id":"<uuid>","info_hash":"abc...","files":[3,4,5]}       // replaces the selection (T9.20)
-{"download_id":"<uuid>","info_hash":"abc...","episodes":[4]}        // adds those episodes (T19.3)
+{"download_id":"<uuid>","info_hash":"abc...","episodes":[4]}        // full active set of the hash, applied as replace (T19.3 + S71)
 
 // airing.scan (hub activity `airing-scan`, every 30 min; consumed by the webhook subscriber
 // `anideck-airing` at http://api:8481/api/v1/events/airing.scan)

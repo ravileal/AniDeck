@@ -1,7 +1,13 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { LIVE_DOWNLOAD_STATES } from '@ravileal/anideck-domain';
 import { resolveWatchedRemainingRatio } from '../db/config.js';
-import { EPISODE_PROGRESS_REPOSITORY, EPISODE_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeProgressRepository, EpisodeRepository } from '../db/ports.js';
+import {
+  EPISODE_PROGRESS_REPOSITORY,
+  EPISODE_REPOSITORY,
+  QUEUE_REPOSITORY,
+} from '../db/nest.providers.js';
+import type { EpisodeProgressRepository, EpisodeRepository, QueueRepository } from '../db/ports.js';
+import type { Episode } from '../db/types.js';
 import { countsAsProgress, isWatched } from './progress.dto.js';
 import type { EpisodeProgressReportDto } from './progress.dto.js';
 
@@ -26,18 +32,46 @@ import type { EpisodeProgressReportDto } from './progress.dto.js';
  */
 @Injectable()
 export class EpisodeProgressService {
+  private readonly logger = new Logger(EpisodeProgressService.name);
+
   constructor(
     @Inject(EPISODE_PROGRESS_REPOSITORY) private readonly progress: EpisodeProgressRepository,
     @Inject(EPISODE_REPOSITORY) private readonly episodes: EpisodeRepository,
+    @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
   ) {}
 
   /** `POST …/progress` → 204. */
   async save(rawId: string, body: unknown): Promise<void> {
     const episodeId = requireEpisodeId(rawId);
     const input = parseReport(body);
-    await this.requireEpisode(episodeId);
+    const episode = await this.requireEpisode(episodeId);
     if (!countsAsProgress(input.positionSeconds)) return;
+    // S71: a report landing after the episode file was deleted must not resurrect the
+    // progress row the delete dropped. With no library file, only a live download of
+    // this episode (watch-while-downloading, importing included) makes the report
+    // real; otherwise it is accepted and discarded, like the floor rule above.
+    if (episode.file === null && !(await this.hasActiveDownload(episode))) {
+      this.logger.warn(
+        `progress report discarded for episode ${episode.id}: no file and no active download`,
+      );
+      return;
+    }
     await this.progress.upsert({ episodeId, ...input });
+  }
+
+  /** Any live row working on this episode (paused rows keep their live state). */
+  private async hasActiveDownload(episode: Episode): Promise<boolean> {
+    const perState = await Promise.all(
+      LIVE_DOWNLOAD_STATES.map((state) => this.queue.list({ state })),
+    );
+    return perState
+      .flat()
+      .some(
+        (row) =>
+          row.seriesId === episode.seriesId &&
+          row.season === episode.season &&
+          row.episodes.includes(episode.number),
+      );
   }
 
   /** `GET …/progress` → the report plus the derived `watched`; 404 when never played. */
@@ -60,10 +94,12 @@ export class EpisodeProgressService {
     };
   }
 
-  private async requireEpisode(episodeId: number): Promise<void> {
-    if ((await this.episodes.findById(episodeId)) === null) {
+  private async requireEpisode(episodeId: number): Promise<Episode> {
+    const episode = await this.episodes.findById(episodeId);
+    if (episode === null) {
       throw new NotFoundException({ error: 'not_found' });
     }
+    return episode;
   }
 }
 
