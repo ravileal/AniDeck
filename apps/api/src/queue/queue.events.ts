@@ -227,7 +227,11 @@ export class QueueEventService implements OnApplicationBootstrap {
       // probe answers while the download client is still at 0%) is transient by contract — the
       // row goes back to `downloading` with the reason visible, and the watchdog/recovery
       // completes it again once the files actually land. Failing it here stranded the grab.
-      if (failure.code === IMPORT_ERRORS.downloadDirMissing) {
+      // `requested_files_missing` is the same race on a shared pack torrent (stale 100%).
+      if (
+        failure.code === IMPORT_ERRORS.downloadDirMissing ||
+        failure.code === IMPORT_ERRORS.requestedFilesMissing
+      ) {
         this.logger.warn(
           `import of download ${item.id} deferred: ${failure.code} (payload not on disk yet)`,
         );

@@ -9,7 +9,9 @@
  * Failure policy: every import error is represented by a stable code (`ImportFailure.code`), so
  * `queue_items.last_error` remains machine-readable. `download_dir_missing` means the payload `dir`
  * resolved below neither `DOWNLOADS_PATH` nor, with `ANIME_INPLACE=1`, `LIBRARY_PATH`, and is
- * transient (the torrent may still be finishing); every other failure blocks the infohash so the
+ * transient (the torrent may still be finishing), as is `requested_files_missing` (the payload
+ * resolved but holds none of the requested episodes yet — a completion fired on a stale 100% of
+ * a shared pack torrent); every other failure blocks the infohash so the
  * grab endpoint refuses a download that can only fail again.
  *
  * T47 adds the player half of "imported": after the files are placed the player is asked to open
@@ -97,7 +99,7 @@ export class ImporterService implements ImporterPort {
       // In-place: the full path the downloader chose is already the final library path.
       keepSourceName: location.inPlace,
     });
-    if (plan.episodes.length === 0) throw new ImportFailure(IMPORT_ERRORS.noVideoFiles);
+    if (plan.episodes.length === 0) throw emptyPlanFailure(item.episodes);
 
     const placement = await this.core.place(plan);
     const conflict = placement.conflicts[0];
@@ -124,3 +126,13 @@ export class ImporterService implements ImporterPort {
  */
 const isPackOrBatch = (parsed: ParsedReleaseData | undefined): boolean =>
   parsed?.['isSeasonPack'] === true || parsed?.['isBatch'] === true;
+
+/**
+ * Videos are on disk but none of them is an episode this row requested: the payload belongs to
+ * an earlier wanted subset of the same pack and the requested files have not landed yet, so the
+ * deferral is transient. A row that named no episodes keeps the fatal `no_video_files`.
+ */
+const emptyPlanFailure = (requested: readonly number[]): ImportFailure =>
+  new ImportFailure(
+    requested.length > 0 ? IMPORT_ERRORS.requestedFilesMissing : IMPORT_ERRORS.noVideoFiles,
+  );

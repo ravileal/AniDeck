@@ -231,7 +231,9 @@ hardlinks; `hardlink` falls back to copy across devices and `auto` links only wh
 matches.
 
 Failures set the queue row to `failed`, record `last_error`, and write a `blocklist` row for
-the infohash (except `download_dir_missing` and `target_exists`, which stay retryable). A later
+the infohash (except `download_dir_missing`, `requested_files_missing` and `target_exists`,
+which stay retryable; the first two defer the row back to `downloading` until the payload —
+or the requested episode files of a pack — actually land on disk). A later
 grab of a blocklisted infohash answers `409 {"error":"release_blocked"}`. "No peers right now"
 is transient too, so the watchdog never blocklists a hash for it (T39): the swap chain bounds
 the retries, and a release that lost its seeds for a few minutes can be grabbed again.

@@ -1209,7 +1209,7 @@
       "statements": 6
     },
     "apps/api/src/importer/importer.errors.ts": {
-      "lines": 50,
+      "lines": 58,
       "functionLines": 5,
       "complexity": 4,
       "cognitive": 3,
@@ -1234,6 +1234,13 @@
       "depth": 2,
       "params": 4,
       "statements": 12
+    },
+    "apps/api/src/importer/importer.pack-complete.spec.ts": {
+      "complexity": 6,
+      "cognitive": 4,
+      "depth": 2,
+      "params": 3,
+      "statements": 37
     },
     "apps/api/src/importer/importer.providers.ts": {
       "lines": 35,
@@ -1263,7 +1270,7 @@
       "statements": 18
     },
     "apps/api/src/importer/importer.service.ts": {
-      "lines": 126,
+      "lines": 138,
       "functionLines": 44,
       "complexity": 7,
       "cognitive": 5,
@@ -2291,7 +2298,7 @@
       "statements": 3
     },
     "apps/api/src/queue/queue.events.ts": {
-      "lines": 361,
+      "lines": 365,
       "functionLines": 80,
       "complexity": 12,
       "cognitive": 12,
@@ -9755,8 +9762,8 @@
     "keyVersion": 2,
     "percentage": 0.212,
     "clones": 16,
-    "lines": 91313,
-    "tokens": 509682,
+    "lines": 91337,
+    "tokens": 509730,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
