@@ -37,3 +37,18 @@ Corrigir no anime2 (codigo AniDeck) a falha de import em torrent de pack ja comp
 ## Entrega ao manager
 
 Causa raiz, arquivos tocados, worktree/branch/commit, comandos executados e numeros medidos, bloqueios. Marco resumido em 1-2 linhas em `/home/ravi/.local/state/nrv-orch/runs/anideck-pack-fluxo/status.md` e anunciado no canal `anideck-pack-fluxo` para `manager-anideck-pack-fluxo`. Se ambiguo, perguntar ao manager antes de escrever codigo.
+
+## Atualizacao de escopo (manager, msg 22) — E2E jornada completa projetado
+
+Evidencia do operator (msg 18, mesmo item `974f54de`): o E2E desta frente passa a cobrir a jornada completa — grab de episodio unico de pack, wanted so dele, download, import, playback no arquivo certo e delete sem orfaos. Pernas de wanted recomputado dos ativos do hash e de delete (progresso, thumbs e rows) sao da frente 1 em paralelo: sao dependencias nomeadas abaixo, nao sao corrigidas aqui. Import assincrono e recovery existente preservados; ausencia definitiva segue terminando pelo watchdog/timeout existente (vereditos ruins seguem strikes/swap/fail em `torrent-watchdog.service.ts:222-243`, intocados) — o defer transient so dispara no sinal de conclusao sobre torrent `complete`, nunca substitui o caminho de saude ruim.
+
+| Perna | Transicao (antes/durante/depois) | Dono | Estado medido |
+| --- | --- | --- | --- |
+| L1 grab ep. unico do pack | antes: sem row; durante: row `published` ep. [n]; depois: `download.queued` entregue | api existente | sandbox E2E PASS (fixture single 202) |
+| L2 wanted so dele | antes: wanted do subconjunto anterior; durante: recomputa dos ativos do hash; depois: wanted = so o pedido da row viva | **frente 1** | bloqueado — dependencia nomeada, nao corrigir aqui |
+| L3 download/selecao | antes: torrent presente/percentDone stale; durante: executor aplica files-wanted do pedido; depois: arquivo do pedido 100% | executor media-stack (`transmission-add`) | nao re-rodado nesta frente (repo externo); janela stale provada viva em PK2.2 |
+| L4 import ja completo | antes: sinal prematuro sem o arquivo; durante: defer `downloading` sem blocklist; depois: arquivo cai -> `imported` idempotente | **esta frente** | done: jornada `importer.pack-complete.spec.ts` 3/3 (antes/durante/depois pos/neg) + sandbox import PASS |
+| L5 playback arquivo certo | antes: sem file row; durante: resolver vivo no indice nomeado; depois: file row do episodio pedido | existente (S70) | pin medido: pack944 queue-route 2 passed (indice 0, nao o maior 59); step E2E com fixture pack pendente de L2/L3 |
+| L6 delete sem orfaos | antes: file row presente; durante: delete/limpeza; depois: zero rows/thumbs orfas do episodio | **frente 1** | bloqueado — dependencia nomeada, nao corrigir aqui |
+
+Bloqueio restante para o passe final completo: L2+L6 (frente 1) e re-rodada de L3/L5 com fixture pack real apos integracao pelo manager.
