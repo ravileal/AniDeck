@@ -1453,8 +1453,12 @@ download id, and a key without it would make the hub drop all but the first even
   judged. The retry of a preparation failure is a new playback read of that row, not a download.
 - Failure sets queue state `failed`, `last_error`, and writes a `blocklist` row (`info_hash` unique,
   `series_id`, `release_id`, `reason`, `created_at`) so the same infohash is not grabbed again.
-  `download_dir_missing` and `target_exists` are transient and never blocklisted (a clashing file is
-  the user's to delete; blocking it turned "delete and download again" into a permanent 409);
+  `download_dir_missing`, `requested_files_missing` and `target_exists` are transient and never
+  blocklisted (a clashing file is
+  the user's to delete; blocking it turned "delete and download again" into a permanent 409;
+  `requested_files_missing` means the payload resolved but holds none of the requested episodes
+  yet — a completion fired on a stale 100% of a shared pack torrent before the requested files
+  landed — so the row defers to `downloading` and a later completion imports it);
   `no_video_files` and any other import exception are blocklisted. `no_healthy_peers` is **not** a
   blocklist reason either (T39): it only means the watchdog found no peers at that instant, and the
   peers come back — the swap chain bounds the retries instead. The T39 migration deletes the rows

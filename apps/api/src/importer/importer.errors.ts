@@ -13,6 +13,11 @@ export const IMPORT_ERRORS = {
    * as a second root, so the old copy flow keeps failing exactly as before when it is off.
    */
   downloadDirMissing: 'download_dir_missing',
+  /**
+   * The payload resolved, but none of the requested episodes is in it yet: a completion fired
+   * on a stale 100% of a shared pack torrent before the requested files were even selected.
+   */
+  requestedFilesMissing: 'requested_files_missing',
   targetExists: 'target_exists',
   noVideoFiles: 'no_video_files',
   seriesNotFound: 'series_not_found',
@@ -28,9 +33,12 @@ export type ImportErrorCode = (typeof IMPORT_ERRORS)[keyof typeof IMPORT_ERRORS]
  * `target_exists` belongs here (T25.1): it means a *different* file already occupies the target
  * path, which the user resolves by deleting that file from the series screen. Blocking the infohash
  * for it turned "excluir e baixar de novo" into a permanent `409 release_blocked`.
+ * `requested_files_missing` belongs here too: the completion fired before the requested
+ * files landed, and blocking would refuse a pack still downloading correctly.
  */
 export const RETRYABLE_IMPORT_ERRORS: ReadonlySet<string> = new Set([
   IMPORT_ERRORS.downloadDirMissing,
+  IMPORT_ERRORS.requestedFilesMissing,
   IMPORT_ERRORS.targetExists,
 ]);
 
