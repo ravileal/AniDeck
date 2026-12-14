@@ -993,3 +993,12 @@ Run anideck-pack-fluxo, executor-2. Spec: spec/2-import-e2e.md. Repo /home/ravi/
 - [blocked] PK2.8-L6: perna delete sem orfaos (progresso, thumbs e rows) — dependencia nomeada da frente 1 (manager msg 30: nao corrigir aqui); passe final = passo 6 executavel em `spec/2-import-e2e.md` apos integracao
 - [done] PK2.9: jornada completa montada no spec/TODO (passos executaveis L1-L6 com observaveis e assercoes pos/neg por fase em `spec/2-import-e2e.md`) com fix PK2.4 refletido como done e pernas pendentes sem done sem prova; condicoes da msg 22 conferidas (defer so no sinal complete padrao download_dir_missing sem block, reprocesso idempotente pinado, vereditos ruins de saude seguem strikes/swap/fail do watchdog intocado; import assincrono e recovery preservados)
 
+## Integração pack-flow (manager, run anideck-pack-fluxo)
+
+Branch `integration/pack-flow-anideck` sobre `develop@d92c41a`: merges locais `396dc676` (frente 1) e `665b8485` (frente 2, incluída a microcorreção de docs), HEAD de integração `8479c01b`; media-stack na branch `fix/active-set-wanted-e1` `9db26fd` sobre `fc62f23`. Sem push, merge para a branch padrão ou deploy sem ok explícito do operator.
+
+- [done] Reviews: reviewer separado APPROVE na frente 1 e delta-APPROVE em C1–C3; reviewer separado APPROVE na frente 2; passe final L1–L6 PASS por perna no HEAD integrado (AniDeck focados 232 passed em 10 arquivos; media journey 30/30, select 14/14, add 50/51 com a única falha pré-existente de label)
+- [done] Gate do gestor na árvore integrada: `node scripts/gate.sh` → `GATE: PASS` 8/10 (api 170 arquivos, 2230 testes); suítes do media-stack refeitas; `scripts/e2e-sandbox.sh` → `E2E: PASS` duas vezes, a segunda com os scripts do media-stack-e1 montados no executor
+- [done] PK2.8-L2/L6 fecham pelo passe final integrado (wanted recomputado dos ativos do hash e delete sem órfãos no lado AniDeck; purge físico de thumbs segue no player liveplay via stop persistido)
+- Resíduos nomeados: grab de season sem episodes explícito inalterado; plano parcial importa o subconjunto presente (planner pré-existente); falha pré-existente de label no transmission-add; tags GHCR do sandbox `event-hub:1.4.0`/`liveplay:0.1.0` inexistentes (overrides locais não commitados); blocklist viva do hash em produção é ação do operator fora do código
+
