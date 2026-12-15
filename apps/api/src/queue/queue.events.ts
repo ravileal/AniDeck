@@ -8,6 +8,7 @@
 import { BadGatewayException, Logger } from '@nestjs/common';
 import type { OnApplicationBootstrap } from '@nestjs/common';
 import { IMPORT_ELIGIBLE_STATES, normaliseInfoHash } from '@ravileal/anideck-domain';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { QueueItem } from '../db/types.js';
 import { IMPORT_ERRORS, toFailure } from '../importer/importer.errors.js';
 import { findEpisodeDownload } from '../series/series.episodes.js';
@@ -19,7 +20,19 @@ import type {
   SubtitleStatusPayload,
 } from './queue.contracts.js';
 import type { QueueEventDeps } from './queue.ports.js';
+import { recomputeWantedAfterTerminal } from './active-episodes.js';
+import type { TransmissionPort } from './transmission.port.js';
 import { fetchWithTrace } from '../common/trace-fetch.js';
+
+/**
+ * The subscriber deps plus the spec-53 recompute collaborators. Optional so every existing
+ * construction site (tests, boot wiring predating the recompute) keeps compiling; an absent
+ * publisher/client makes the recompute warn-and-skip instead of failing the import.
+ */
+export type QueueEventServiceDeps = QueueEventDeps & {
+  readonly publisher?: EventPublisherPort | null;
+  readonly transmission?: TransmissionPort | null;
+};
 
 /** The two terminal answers `complete` can give before the importer is involved. */
 const completionState = (item: QueueItem): CompletionOutcome | null => {
@@ -79,7 +92,7 @@ export class QueueEventService implements OnApplicationBootstrap {
   /** The boot sweep in flight, if any; concurrent callers join it instead of sweeping twice. */
   private sweepRun: Promise<void> | null = null;
 
-  constructor(private readonly deps: QueueEventDeps) {}
+  constructor(private readonly deps: QueueEventServiceDeps) {}
 
   /**
    * Nest's hook: start the stuck-`importing` sweep, never await it — the boot must not wait for
@@ -212,15 +225,34 @@ export class QueueEventService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * Spec 53: once the row is terminal, its torrent's wanted set no longer has a publisher —
+   * republish the still-active union (or drop the entry when nobody is left). Never throws:
+   * the transition already landed and must stay intact.
+   */
+  private async recomputeWanted(item: QueueItem): Promise<void> {
+    await recomputeWantedAfterTerminal(
+      {
+        queue: this.deps.queue,
+        publisher: this.deps.publisher ?? null,
+        transmission: this.deps.transmission ?? null,
+        warn: (message) => this.logger.warn(message),
+      },
+      item,
+    );
+  }
+
   /** The background half of `complete()`: the import and its final transition, on the row. */
   private async runImport(item: QueueItem, payload: DownloadCompletedPayload): Promise<void> {
     try {
       const result = await this.deps.importer.import(item, payload);
       if (!result.imported) {
         await this.deps.queue.transition(item.id, 'failed', { lastError: IMPORT_FAILED });
+        await this.recomputeWanted(item);
         return;
       }
       await this.deps.queue.transition(item.id, 'imported', { lastError: null });
+      await this.recomputeWanted(item);
     } catch (error) {
       const failure = toFailure(error);
       // A completion that fires before the payload is on disk (grab/watch race: the player or a
@@ -242,6 +274,7 @@ export class QueueEventService implements OnApplicationBootstrap {
       await this.deps.queue.transition(item.id, 'failed', {
         lastError: failure.code === '' ? IMPORT_FAILED : failure.code,
       });
+      await this.recomputeWanted(item);
     }
   }
 

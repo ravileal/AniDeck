@@ -1,5 +1,7 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
@@ -10,6 +12,7 @@ import type { TorrentHealth } from './dto/torrent-health.dto.js';
 import { isFinished } from './queue.completion-recovery.js';
 import { QueueEventService } from './queue.events.js';
 import { reconcileMissingTorrents } from './queue.reconcile.js';
+import { recomputeWantedAfterTerminal } from './active-episodes.js';
 import { dueRows, describe, isPaused, isStalledDownload } from './torrent-watchdog.rows.js';
 import { NO_HEALTHY_PEERS, TorrentSwapService } from './torrent-swap.service.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
@@ -67,6 +70,15 @@ export class TorrentWatchdogService implements OnModuleInit {
   /** Completion is domain work, never a republished hub event; property-injected like the client. */
   @Inject(QueueEventService)
   private events!: QueueEventService;
+
+  /**
+   * The spec-53 wanted recompute the watchdog fires after its own terminals (`failed` when the
+   * chain is exhausted, `swapped` once the swap service answered). Optional like the other
+   * property injections: a stack without a publisher warns-and-skips instead of failing the pass.
+   */
+  @Optional()
+  @Inject(EVENT_PUBLISHER)
+  private publisher?: EventPublisherPort;
 
   constructor(
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
@@ -252,12 +264,32 @@ export class TorrentWatchdogService implements OnModuleInit {
         `chain ${chainId} exhausted ${performed} swap(s); marking ${current.id} failed`,
       );
       await this.queue.transition(current.id, 'failed', { lastError: NO_HEALTHY_PEERS });
+      await this.recomputeWanted(current);
       return 'fail';
     }
 
     const swapped = await this.swaps.swap(current, health);
     if (swapped === null) return this.keepProbing(current, health, now);
+    await this.recomputeWanted(current);
     return 'swap';
+  }
+
+  /**
+   * Spec 53: the row just turned terminal under the watchdog (`failed`/`swapped` above), so the
+   * torrent's wanted set is recomputed from the rows still active on its hash. The import
+   * terminals the watchdog merely triggers through `complete()` recompute inside
+   * `QueueEventService` instead — this hook never duplicates that publish. Never throws.
+   */
+  private async recomputeWanted(row: QueueItem): Promise<void> {
+    await recomputeWantedAfterTerminal(
+      {
+        queue: this.queue,
+        publisher: this.publisher ?? null,
+        transmission: this.transmission ?? null,
+        warn: (message) => this.logger.warn(message),
+      },
+      row,
+    );
   }
 
   /**

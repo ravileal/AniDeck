@@ -2090,13 +2090,13 @@
       "statements": 13
     },
     "apps/api/src/queue/active-episodes.ts": {
-      "lines": 52,
-      "functionLines": 16,
-      "complexity": 4,
-      "cognitive": 1,
-      "depth": 1,
+      "lines": 126,
+      "functionLines": 48,
+      "complexity": 12,
+      "cognitive": 10,
+      "depth": 3,
       "params": 3,
-      "statements": 3
+      "statements": 20
     },
     "apps/api/src/queue/download-completed.controller.ts": {
       "lines": 33,
@@ -2365,7 +2365,7 @@
       "statements": 3
     },
     "apps/api/src/queue/queue.events.ts": {
-      "lines": 365,
+      "lines": 398,
       "functionLines": 80,
       "complexity": 12,
       "cognitive": 12,
@@ -2442,7 +2442,7 @@
       "statements": 0
     },
     "apps/api/src/queue/queue.providers.ts": {
-      "lines": 89,
+      "lines": 95,
       "functionLines": 10,
       "complexity": 1,
       "cognitive": 0,
@@ -2629,7 +2629,7 @@
       "statements": 25
     },
     "apps/api/src/queue/torrent-watchdog.service.ts": {
-      "lines": 281,
+      "lines": 313,
       "functionLines": 51,
       "complexity": 11,
       "cognitive": 9,
@@ -2722,6 +2722,13 @@
       "depth": 4,
       "params": 2,
       "statements": 11
+    },
+    "apps/api/src/queue/wanted-recompute.spec.ts": {
+      "complexity": 5,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 3,
+      "statements": 23
     },
     "apps/api/src/queue/watchdog-clock.module.ts": {
       "lines": 19,
@@ -9845,8 +9852,8 @@
     "keyVersion": 2,
     "percentage": 0.21,
     "clones": 16,
-    "lines": 92345,
-    "tokens": 514523,
+    "lines": 92490,
+    "tokens": 515155,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

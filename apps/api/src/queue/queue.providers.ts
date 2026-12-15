@@ -73,9 +73,15 @@ export const queueProviders: Provider[] = [
   },
   {
     provide: QueueEventService,
-    inject: [QUEUE_ROWS, IMPORT_PORT, APP_CONFIG],
-    useFactory: (rows: QueueRows, importer: ImporterPort, config: AppConfig): QueueEventService =>
-      new QueueEventService({ queue: rows.queue, importer, config }),
+    inject: [QUEUE_ROWS, IMPORT_PORT, APP_CONFIG, EVENT_PUBLISHER, TRANSMISSION_PORT],
+    useFactory: (
+      rows: QueueRows,
+      importer: ImporterPort,
+      config: AppConfig,
+      publisher: EventPublisherPort,
+      transmission: TransmissionPort,
+    ): QueueEventService =>
+      new QueueEventService({ queue: rows.queue, importer, config, publisher, transmission }),
   },
   {
     provide: QueueService,
