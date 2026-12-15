@@ -154,6 +154,8 @@ services:
       # there is the split `deployment-env.spec.ts` pins. Default 1 matches the api's own default
       # and the sandbox's transmission settings (sandbox-up.sh forces incomplete-dir=false).
       ANIME_INPLACE: ${ANIME_INPLACE:-1}
+      # RPC sem credencial: a whitelist e' o controle de acesso quando o publish sai do loopback.
+      WHITELIST: ${TRANSMISSION_WHITELIST:-127.0.0.1,::1,172.*,192.168.1.*}
       # no USER/PASS on purpose: the sandbox RPC is unauthenticated, so it is published
       # on 127.0.0.1 only (never on the LAN). Prod keeps its own credentials.
     ports:
