@@ -397,7 +397,11 @@ describe('episode delete purge (spec 49)', () => {
       seeded.episodes.map((row) => toEpisodeDto(row, { download: downloadDto(seeded.item) })),
     );
     expect(before[0]?.progress).toMatchObject({ positionSeconds: 100 });
-    expect(before[0]?.thumbUrl).toContain(`/thumb/${HASH}/0?`);
+    // Spec 52: the covering download is `imported` (not live), so the torrent source no longer
+    // wins over the library file — the imported episode answers its library thumb, still
+    // versioned by the episode_files id. (Under spec 49 this pinned `/thumb/<HASH>/0?`.)
+    expect(before[0]?.thumbUrl).toContain('/thumb/local/');
+    expect(before[0]?.thumbUrl).not.toContain(`/thumb/${HASH}/0?`);
     expect(before[0]?.thumbUrl).toContain(`v=${first.file.id}`);
     expect(transmission.removed).toEqual([]);
     expect(player.purgeCalls).toEqual([]);

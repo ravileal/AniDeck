@@ -123,6 +123,33 @@ const dto = (episode: Episode, download: EpisodeDto['download'] = null): Episode
 const enricher = (configOverride: AppConfig = config): EpisodeListEnricher =>
   new EpisodeListEnricher(context.progress, context.episodes, player, configOverride);
 
+type DownloadState = NonNullable<EpisodeDto['download']>['state'];
+
+/** Spec 52 fixtures: the covering download as the DTO spells it (paused rows keep their state). */
+const downloadDto = (
+  state: DownloadState,
+  queueItemId = 'q-1',
+  infoHash: string | null = 'hash123',
+): NonNullable<EpisodeDto['download']> => ({
+  queueItemId,
+  state,
+  infoHash,
+  phase: state === 'published' ? 'queued' : state,
+  prepareError: null,
+  lastError: null,
+  jumpedAt: null,
+});
+
+const playerTorrentWithShowFiles: PlayerTorrent = {
+  hash: 'hash123',
+  name: 'Show S01',
+  percentDone: 0.4,
+  files: [
+    { index: 0, name: 'Show - 01.mkv', length: 700, bytesCompleted: 100 },
+    { index: 1, name: 'Show - 02.mkv', length: 900, bytesCompleted: 200 },
+  ],
+};
+
 describe('EpisodeListEnricher', () => {
   it('carries the stored progress and derives watched from the 15% rule', async () => {
     const { seriesId, rows } = await seed(null);
@@ -134,9 +161,11 @@ describe('EpisodeListEnricher', () => {
       durationSeconds: 1000,
     });
 
+    // Spec 52: progress is shown only with a live source — here the covering download is still
+    // downloading (watch-while-downloading), so the stored row legitimately answers.
     const enriched = await enricher().enrich(
       seriesId,
-      rows.map((row) => dto(row)),
+      rows.map((row, index) => dto(row, index === 0 ? downloadDto('downloading') : null)),
     );
 
     expect(enriched[0]?.progress).toEqual({
@@ -270,10 +299,12 @@ describe('EpisodeListEnricher', () => {
     );
 
     // Duration unknown (no progress row) → the contract's 30 s fallback; the index comes from the
-    // torrent path the row knows (`Show - 01.mkv`), not from the largest video. Spec 49 D5: the
-    // torrent thumb also carries the episode_files.id when the row exists.
+    // torrent path the row knows (`Show - 01.mkv`), not from the largest video. Spec 52: the torrent
+    // thumb is versioned per download cycle by the covering row's id (`q-1`), superseding the spec
+    // 49 episode_files.id version the torrent source used to borrow.
+    expect(first.file?.id).toBeDefined();
     expect(enriched[0]?.thumbUrl).toBe(
-      `http://player.test:8498/thumb/hash123/0?token=tok&t=30&v=${first.file?.id}`,
+      'http://player.test:8498/thumb/hash123/0?token=tok&t=30&v=q-1',
     );
     // The second episode names a torrent the player does not carry and has no file: nothing to show.
     expect(enriched[1]?.thumbUrl).toBeNull();
@@ -307,10 +338,15 @@ describe('EpisodeListEnricher', () => {
       ),
     );
 
-    expect(enriched[0]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/0?token=tok&t=30');
-    expect(enriched[1]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/1?token=tok&t=30');
-    // Spec 49 D5 compat: no episode_files row → no cache-bust parameter at all.
-    expect(enriched[0]?.thumbUrl).not.toContain('&v=');
+    expect(enriched[0]?.thumbUrl).toBe(
+      'http://player.test:8498/thumb/hash123/0?token=tok&t=30&v=q-1',
+    );
+    expect(enriched[1]?.thumbUrl).toBe(
+      'http://player.test:8498/thumb/hash123/1?token=tok&t=30&v=q-1',
+    );
+    // Spec 52: with no episode_files row the torrent thumb is still versioned — by the covering
+    // download's id — instead of going unversioned as under the spec 49 compat rule.
+    expect(enriched[0]?.thumbUrl).toContain('&v=q-1');
   });
 
   it('answers null when the episode has nothing playable', async () => {
@@ -401,8 +437,9 @@ describe('EpisodeListEnricher', () => {
       ),
     );
 
+    // Spec 52: the winning torrent source versions by its download cycle (`q-1`), not the file id.
     expect(enriched[0]?.thumbUrl).toBe(
-      `http://player.test:8498/thumb/hash123/2?token=tok&t=30&v=${rows[0]?.file?.id}`,
+      'http://player.test:8498/thumb/hash123/2?token=tok&t=30&v=q-1',
     );
   });
 
@@ -439,5 +476,142 @@ describe('EpisodeListEnricher', () => {
     expect(enriched[0]?.thumbUrl).toBe(
       `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=30&v=${rows[0]?.file?.id}`,
     );
+  });
+
+  // Spec 52 — thumb e progresso só com fonte viva: download morto sem arquivo publica resíduo.
+
+  it.each(['cancelled', 'failed', 'swapped'] as const)(
+    'spec52 G1: %s download without a file shows neither torrent thumb nor stored progress',
+    async (state) => {
+      const { seriesId, rows } = await seed(null);
+      const first = rows[0];
+      if (first === undefined) throw new Error('missing row');
+      await context.progress.upsert({
+        episodeId: first.id,
+        positionSeconds: 900,
+        durationSeconds: 1000,
+      });
+      player.torrents = [playerTorrentWithShowFiles];
+
+      const enriched = await enricher().enrich(
+        seriesId,
+        rows.map((row) => dto(row, downloadDto(state))),
+      );
+
+      // Antes do fix: thumb de torrent presente (hash na lista do player) e progresso da row órfã.
+      expect(enriched.map((episode) => episode.thumbUrl)).toEqual([null, null]);
+      expect(enriched.map((episode) => episode.progress)).toEqual([null, null]);
+      expect(enriched[0]?.watched).toBe(false);
+      // Gate de leitura, não purge: a row de progresso continua no banco.
+      expect((await context.progress.listBySeries(seriesId)).has(first.id)).toBe(true);
+    },
+  );
+
+  it.each(['queued', 'published', 'downloading', 'importing'] as const)(
+    'spec52 G2: %s download without a file keeps the torrent thumb with v=<download id> and the progress',
+    async (state) => {
+      const { seriesId, rows } = await seed(null);
+      const first = rows[0];
+      if (first === undefined) throw new Error('missing row');
+      await context.progress.upsert({
+        episodeId: first.id,
+        positionSeconds: 900,
+        durationSeconds: 1000,
+      });
+      player.torrents = [playerTorrentWithShowFiles];
+
+      const enriched = await enricher().enrich(
+        seriesId,
+        rows.map((row) => dto(row, downloadDto(state, 'q-live'))),
+      );
+
+      // Watch-while-downloading legítimo: o download vivo sustenta thumb (com v= do ciclo) e progresso.
+      expect(enriched[0]?.thumbUrl).toBe(
+        'http://player.test:8498/thumb/hash123/0?token=tok&t=100&v=q-live',
+      );
+      expect(enriched[0]?.progress).toEqual({
+        positionSeconds: 900,
+        durationSeconds: 1000,
+        watched: true,
+      });
+      expect(enriched[1]?.thumbUrl).toBe(
+        'http://player.test:8498/thumb/hash123/1?token=tok&t=30&v=q-live',
+      );
+      expect(enriched[1]?.progress).toBeNull();
+    },
+  );
+
+  it('spec52: the torrent thumb version is stable within a download cycle and changes with a new one', async () => {
+    const { seriesId, rows } = await seed(null);
+    player.torrents = [playerTorrentWithShowFiles];
+    const cycle = (queueItemId: string) =>
+      enricher().enrich(
+        seriesId,
+        rows.map((row) => dto(row, downloadDto('downloading', queueItemId))),
+      );
+
+    const first = await cycle('q-cycle-1');
+    const again = await cycle('q-cycle-1');
+    const renewed = await cycle('q-cycle-2');
+
+    expect(again[0]?.thumbUrl).toBe(first[0]?.thumbUrl);
+    expect(first[0]?.thumbUrl).toContain('&v=q-cycle-1');
+    expect(renewed[0]?.thumbUrl).toContain('&v=q-cycle-2');
+    expect(renewed[0]?.thumbUrl).not.toBe(first[0]?.thumbUrl);
+  });
+
+  it('spec52 G3: an imported episode keeps the library thumb with v=<fileId> and its progress, even when the player still lists the old torrent', async () => {
+    mkdirSync(join(library, 'Show'), { recursive: true });
+    const file = join(library, 'Show', 'EP01.mkv');
+    writeFileSync(file, 'x');
+    const { seriesId, rows } = await seed(file);
+    const first = rows[0];
+    if (first === undefined) throw new Error('missing row');
+    await context.progress.upsert({
+      episodeId: first.id,
+      positionSeconds: 10,
+      durationSeconds: 1440,
+    });
+    player.torrents = [playerTorrentWithShowFiles];
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row) => dto(row, downloadDto('imported'))),
+    );
+
+    expect(enriched[0]?.thumbUrl).toBe(
+      `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=144&v=${first.file?.id}`,
+    );
+    expect(enriched[0]?.progress).toEqual({
+      positionSeconds: 10,
+      durationSeconds: 1440,
+      watched: false,
+    });
+  });
+
+  it('spec52: a cancelled download with a library file keeps the library thumb and progress (only the torrent source is gated)', async () => {
+    mkdirSync(join(library, 'Show'), { recursive: true });
+    const file = join(library, 'Show', 'EP01.mkv');
+    writeFileSync(file, 'x');
+    const { seriesId, rows } = await seed(file);
+    const first = rows[0];
+    if (first === undefined) throw new Error('missing row');
+    await context.progress.upsert({
+      episodeId: first.id,
+      positionSeconds: 10,
+      durationSeconds: 1440,
+    });
+    player.torrents = [playerTorrentWithShowFiles];
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row) => dto(row, downloadDto('cancelled'))),
+    );
+
+    expect(enriched[0]?.thumbUrl).toBe(
+      `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=144&v=${first.file?.id}`,
+    );
+    expect(enriched[0]?.thumbUrl).not.toContain('/thumb/hash123/');
+    expect(enriched[0]?.progress).not.toBeNull();
   });
 });

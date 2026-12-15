@@ -1997,7 +1997,7 @@
       "statements": 5
     },
     "apps/api/src/player/thumb.ts": {
-      "lines": 139,
+      "lines": 141,
       "functionLines": 25,
       "complexity": 10,
       "cognitive": 13,
@@ -2009,17 +2009,17 @@
       "complexity": 9,
       "cognitive": 2,
       "depth": 1,
-      "params": 2,
+      "params": 3,
       "statements": 19
     },
     "apps/api/src/progress/episode-list.enricher.ts": {
-      "lines": 153,
-      "functionLines": 43,
-      "complexity": 9,
-      "cognitive": 3,
+      "lines": 172,
+      "functionLines": 47,
+      "complexity": 13,
+      "cognitive": 4,
       "depth": 2,
       "params": 4,
-      "statements": 7
+      "statements": 9
     },
     "apps/api/src/progress/episode-progress.controller.ts": {
       "lines": 57,
@@ -3554,7 +3554,7 @@
       "statements": 11
     },
     "apps/api/src/series/series.removal.episode.spec.ts": {
-      "complexity": 9,
+      "complexity": 10,
       "cognitive": 4,
       "depth": 2,
       "params": 2,
@@ -9845,8 +9845,8 @@
     "keyVersion": 2,
     "percentage": 0.21,
     "clones": 16,
-    "lines": 92324,
-    "tokens": 514451,
+    "lines": 92345,
+    "tokens": 514523,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

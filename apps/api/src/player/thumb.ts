@@ -52,7 +52,7 @@ export const playerAssetUrl = (
   path: string,
   seconds: number,
   origin?: string,
-  version?: number | null,
+  version?: number | string | null,
 ): string | null => {
   const base = resolvePlayerBase(config.playerUrl, origin);
   if (base === '') return null;
@@ -61,6 +61,8 @@ export const playerAssetUrl = (
   query.set('t', String(seconds));
   // Spec 49: cache-bust. The player serves the JPEG with a long `Cache-Control`, so a reimported
   // episode (new `episode_files.id`) must name a new URL or the TV keeps the old frame.
+  // Spec 52: the torrent source versions by the covering download's id instead (a string), so a
+  // new download cycle naming the same hash also names a new URL — hence `string` joins `number`.
   if (version !== undefined && version !== null) query.set('v', String(version));
   return `${base}${path}?${query.toString()}`;
 };
@@ -72,7 +74,7 @@ export const torrentThumbUrl = (
   fileIndex: number,
   seconds: number,
   origin?: string,
-  version?: number | null,
+  version?: number | string | null,
 ): string | null =>
   playerAssetUrl(
     config,

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { isLiveDownloadState } from '@ravileal/anideck-domain';
 import { normaliseInfoHashOrNull } from '../../../../packages/domain/src/hash.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
@@ -60,11 +61,15 @@ export class EpisodeListEnricher {
 
     return episodes.map((episode) => {
       const stored = episode.id === null ? null : (progressRows.get(episode.id) ?? null);
-      // The stored row is the progress of the *episode*, not of a file: playback while downloading
-      // has no library file yet and still reports a position. Deleting the file through the api
-      // drops this row (T45), so a deleted episode answers `null` here without this layer having to
-      // guess from `hasFile` — a guess that would also erase the progress of a live download.
-      const progress = progressOf(stored, ratio);
+      // Spec 52 — read gate, never a purge: the stored row is shown only while a live source holds
+      // it — a library file (imported, or deleted via the api which already drops the row, T45) or a
+      // covering download still live (`queued|published|downloading|importing`, paused included:
+      // pausing is a marker, the row keeps its in-flight state). Without either, an orphaned row
+      // from a cancelled/failed download stays in the database but the list answers `null`, so
+      // watch-while-downloading keeps its legitimate progress and residue stops being republished.
+      const hasLiveSource =
+        episode.hasFile || episode.file !== null || isLiveDownloadState(episode.download?.state);
+      const progress = hasLiveSource ? progressOf(stored, ratio) : null;
       return {
         ...episode,
         progress,
@@ -84,8 +89,12 @@ export class EpisodeListEnricher {
 
   /** The player's torrent list by infohash; `{}` when the feature is off, unset or unreachable. */
   private async torrents(episodes: readonly EpisodeDto[]): Promise<Map<string, PlayerTorrent>> {
+    // Spec 52: only a live covering download may name a torrent thumb, so a dead row's hash alone
+    // never costs a player round-trip.
     const wanted = episodes.some(
-      (episode) => normaliseInfoHashOrNull(episode.download?.infoHash) !== null,
+      (episode) =>
+        isLiveDownloadState(episode.download?.state) &&
+        normaliseInfoHashOrNull(episode.download?.infoHash) !== null,
     );
     // No public player, no player feature, or no episode with a torrent: nothing to ask about.
     if (!wanted || !this.config.playerEnabled || this.config.playerUrl === '') return new Map();
@@ -122,12 +131,17 @@ interface ThumbRequest {
 
 /**
  * Where a frame comes from, in the order the sources win — the branch chain this class used to
- * spell out, as data: the torrent the player carries (what is playing, library file or not), then
- * the library file. A source that cannot name a frame answers `null` and hands over; both validate
- * first — the torrent against the player's own list, the file inside `LIBRARY_PATH`.
+ * spell out, as data: the torrent the player carries under a *live* covering download (spec 52:
+ * `queued|published|downloading|importing`, paused included), then the library file. A source that
+ * cannot name a frame answers `null` and hands over; both validate first — the torrent against the
+ * player's own list, the file inside `LIBRARY_PATH`.
  */
 const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string | null)[] = [
   (config, { episode, progress, sourcePath, fileId, torrents, origin }) => {
+    // Spec 52: a cancelled/failed/swapped (or imported) covering row never names a torrent frame —
+    // the hash may still sit in the player's list, but the source is dead, so the library source
+    // below (when a file exists) is the one that answers.
+    if (!isLiveDownloadState(episode.download?.state)) return null;
     const hash = normaliseInfoHashOrNull(episode.download?.infoHash);
     const torrent = hash === null ? undefined : torrents.get(hash);
     if (torrent === undefined || hash === null) return null;
@@ -137,7 +151,12 @@ const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string 
     });
     if (index === null) return null;
     const seconds = thumbSeconds(progress?.durationSeconds ?? null);
-    return torrentThumbUrl(config, hash, index, seconds, origin, fileId);
+    // Spec 52: the torrent frame is versioned per download cycle by the covering row's own id
+    // (`download.queueItemId`, already on the DTO — no new field), so a re-download naming the same
+    // hash/index cannot inherit the previous cycle's cached JPEG. The episode_files id (spec 49)
+    // remains only as the fallback for a hand-built row without a covering download.
+    const version = episode.download?.queueItemId ?? fileId;
+    return torrentThumbUrl(config, hash, index, seconds, origin, version);
   },
   (config, { episode, progress, fileId, origin }) => {
     const path = episode.file?.path ?? null;
