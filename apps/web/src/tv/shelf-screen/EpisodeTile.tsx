@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { titleInitials } from '../../api/series';
 import type { TvHomeCard } from './types';
@@ -30,7 +31,13 @@ export function EpisodeTile({
     .filter((part): part is string => part !== null && part !== '')
     .join(', ');
   // The still is the episode's own 16:9 frame; without one the series' wide art is the same shape.
-  const art = card.still ?? card.wide ?? card.cover;
+  // Spec 53: a load error advances the same chain (still → wide → poster → initials) instead of
+  // painting the browser's broken-image icon — a still 404s while its bytes are still downloading.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const art =
+    [card.still, card.wide, card.cover].find(
+      (src): src is string => src !== null && !failed.has(src),
+    ) ?? null;
 
   return (
     <div className="tv-tile-slot tv-episode-slot">
@@ -53,7 +60,14 @@ export function EpisodeTile({
               {titleInitials(card.title)}
             </span>
           ) : (
-            <img src={art} alt="" loading="lazy" />
+            <img
+              src={art}
+              alt=""
+              loading="lazy"
+              onError={() => {
+                setFailed((prev) => new Set(prev).add(art));
+              }}
+            />
           )}
           <span className="tv-episode-scrim" aria-hidden="true" />
           {card.badge === null ? null : (

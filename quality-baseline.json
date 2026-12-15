@@ -7186,13 +7186,13 @@
       "statements": 2
     },
     "apps/web/src/tv/episode/episode-card/media-item/thumb.tsx": {
-      "lines": 30,
-      "functionLines": 26,
-      "complexity": 3,
-      "cognitive": 2,
+      "lines": 42,
+      "functionLines": 37,
+      "complexity": 5,
+      "cognitive": 3,
       "depth": 0,
       "params": 1,
-      "statements": 1
+      "statements": 4
     },
     "apps/web/src/tv/episode/episode-card/plain.tsx": {
       "lines": 177,
@@ -8389,20 +8389,20 @@
       "statements": 3
     },
     "apps/web/src/tv/shelf-screen/EpisodeTile.test.tsx": {
-      "complexity": 6,
-      "cognitive": 0,
-      "depth": 0,
+      "complexity": 7,
+      "cognitive": 3,
+      "depth": 1,
       "params": 3,
-      "statements": 13
+      "statements": 17
     },
     "apps/web/src/tv/shelf-screen/EpisodeTile.tsx": {
-      "lines": 86,
-      "functionLines": 65,
-      "complexity": 11,
+      "lines": 100,
+      "functionLines": 78,
+      "complexity": 10,
       "cognitive": 7,
       "depth": 0,
       "params": 1,
-      "statements": 3
+      "statements": 4
     },
     "apps/web/src/tv/shelf-screen/SectionNode.tsx": {
       "lines": 64,
@@ -9852,8 +9852,8 @@
     "keyVersion": 2,
     "percentage": 0.21,
     "clones": 16,
-    "lines": 92490,
-    "tokens": 515155,
+    "lines": 92516,
+    "tokens": 515292,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

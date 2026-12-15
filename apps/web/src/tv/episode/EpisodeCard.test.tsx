@@ -463,6 +463,35 @@ describe('the still skin', () => {
     expect(node.getAttribute('data-playable')).toBe('false');
   });
 
+  it('a still that fails to load falls back to the episode number (spec 53, U1/U2)', () => {
+    const node = renderStill(MOVING_CARD, {
+      number: 14,
+      thumbUrl: 'http://player.local:8498/thumb/abc123/13?t=30&v=q-14',
+    });
+
+    // ANTES/U2: the still is painted and the numeric box is nowhere.
+    const img = node.querySelector('img[data-tv-thumb]');
+    if (!(img instanceof HTMLImageElement)) throw new Error('still missing before the error');
+    expect(img.getAttribute('src')).toContain('/thumb/abc123/13');
+    expect(node.querySelector('.tv-series-thumb-fallback')).toBeNull();
+
+    // DURANTE: the player answers 404 (frame bytes not covered yet).
+    fireEvent.error(img);
+
+    // DEPOIS/U1: the broken image is gone and the episode number takes its place.
+    expect(node.querySelector('img[data-tv-thumb]')).toBeNull();
+    expect(node.querySelector('.tv-series-thumb-fallback')?.textContent).toBe('14');
+
+    // Recovery: a new still URL (new download cycle) is tried again, not stuck on the box.
+    cleanup();
+    const recovered = renderStill(MOVING_CARD, {
+      number: 14,
+      thumbUrl: 'http://player.local:8498/thumb/abc123/13?t=30&v=q-15',
+    });
+    expect(recovered.querySelector('img[data-tv-thumb]')?.getAttribute('src')).toContain('v=q-15');
+    expect(recovered.querySelector('.tv-series-thumb-fallback')).toBeNull();
+  });
+
   it('downloaded: delete corner stays and the still remains the play control', () => {
     const on = handlers();
     let cardClicks = 0;

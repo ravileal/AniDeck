@@ -96,6 +96,35 @@ describe('<EpisodeTile />', () => {
     expect(document.querySelector('.tv-tile-initials')?.textContent).toBe('YK');
   });
 
+  it('advances the same fallback chain on load error: still, wide, poster, initials (spec 53)', () => {
+    renderTile();
+    // ANTES: the episode still is painted, no initials behind it.
+    const still = document.querySelector('img');
+    if (!(still instanceof HTMLImageElement)) throw new Error('still missing before the error');
+    expect(still.getAttribute('src')).toBe('https://img.invalid/still-4.jpg');
+    expect(document.querySelector('.tv-tile-initials')).toBeNull();
+
+    // DURANTE→DEPOIS, one step at a time: each 404 hands over to the next art.
+    fireEvent.error(still);
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      'https://img.invalid/banner-4.jpg',
+    );
+    expect(document.querySelector('.tv-tile-initials')).toBeNull();
+
+    const wide = document.querySelector('img');
+    if (!(wide instanceof HTMLImageElement)) throw new Error('wide art missing');
+    fireEvent.error(wide);
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      'https://img.invalid/cover-4.jpg',
+    );
+
+    const poster = document.querySelector('img');
+    if (!(poster instanceof HTMLImageElement)) throw new Error('poster missing');
+    fireEvent.error(poster);
+    expect(document.querySelector('img')).toBeNull();
+    expect(document.querySelector('.tv-tile-initials')?.textContent).toBe('YK');
+  });
+
   it('carries the ring contract: card id, kind, focused and dimmed flags', () => {
     renderTile({}, true, false);
     const tile = screen.getByRole('button', { name: /Yagate Kimi ni Naru/ });
