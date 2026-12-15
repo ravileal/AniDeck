@@ -423,13 +423,52 @@ describe('TorrentWatchdogService.runOnce', () => {
 
     const [itemAtSwap] = harness.swap.mock.calls[0] as [QueueItem, TorrentHealth];
     expect(itemAtSwap.strikes).toBe(2);
-    expect(harness.transition).not.toHaveBeenCalled();
-    expect(harness.rows[0]).toMatchObject({ state: 'published', strikes: 0 });
+    // DL-13: o progresso observado emite downloading uma vez antes do swap.
+    expect(harness.transition).toHaveBeenCalledTimes(1);
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'downloading', {});
+    expect(harness.rows[0]).toMatchObject({ state: 'downloading', strikes: 0 });
     expect(harness.updateHealth).toHaveBeenLastCalledWith(
       'queue-1',
       expect.objectContaining({ verdict: 'no_peers', strikes: 0 }),
     );
     expect(tick).toMatchObject({ probed: 1, swaps: 0 });
+  });
+
+  it('emits downloading once when progress is observed on a published row (DL-13)', async () => {
+    const harness = build([row()], {
+      healths: health({
+        verdict: 'healthy',
+        peersConnected: 2,
+        percent: 10,
+        rateDownload: 5000,
+        idleSeconds: 0,
+      }),
+    });
+
+    await harness.service.runOnce(NOW);
+    expect(harness.transition).toHaveBeenCalledTimes(1);
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'downloading', {});
+    expect(harness.rows[0]).toMatchObject({ state: 'downloading' });
+
+    await harness.service.runOnce(NOW);
+    expect(harness.transition).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not emit downloading without observed progress', async () => {
+    const harness = build([row()], {
+      healths: health({
+        verdict: 'healthy',
+        peersConnected: 2,
+        percent: 0,
+        rateDownload: 0,
+        idleSeconds: 0,
+      }),
+    });
+
+    await harness.service.runOnce(NOW);
+
+    expect(harness.transition).not.toHaveBeenCalled();
+    expect(harness.rows[0]).toMatchObject({ state: 'published' });
   });
 
   it('accuses a stalled download the probe still calls healthy, and swaps at the threshold (S56)', async () => {
@@ -468,8 +507,10 @@ describe('TorrentWatchdogService.runOnce', () => {
     await harness.service.runOnce(NOW);
 
     expect(harness.swap).not.toHaveBeenCalled();
-    expect(harness.transition).not.toHaveBeenCalled();
-    expect(harness.rows[0]).toMatchObject({ state: 'published', strikes: 0 });
+    // DL-13: progresso observado emite downloading uma vez (sem swap/fail).
+    expect(harness.transition).toHaveBeenCalledTimes(1);
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'downloading', {});
+    expect(harness.rows[0]).toMatchObject({ state: 'downloading', strikes: 0 });
   });
 
   it('leaves the strikes untouched when the probe answers nothing', async () => {

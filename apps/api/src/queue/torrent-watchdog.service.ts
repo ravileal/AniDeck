@@ -252,6 +252,15 @@ export class TorrentWatchdogService implements OnModuleInit {
       return 'probed';
     }
 
+    // DL-13: o acompanhamento emite published -> downloading uma vez quando
+    // o probe testemunha progresso (percentual ou taxa) num item publicado
+    // com torrent em voo. O guarda de estado impede repetir por amostra e
+    // regredir; pausados nem chegam aqui (dueRows os exclui). Concluir so'
+    // no 100% segue no isFinished acima (DL-03).
+    if (current.state === 'published' && (health.percent > 0 || health.rateDownload > 0)) {
+      await this.queue.transition(current.id, 'downloading', {});
+    }
+
     if (!bad || strikes < this.config.torrentWatchdogStrikes) return 'probed';
 
     // S56 teto: this cap is the ONLY health failure — a chain that already performed the maximum
