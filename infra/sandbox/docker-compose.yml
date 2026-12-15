@@ -156,8 +156,8 @@ services:
       ANIME_INPLACE: ${ANIME_INPLACE:-1}
       # RPC sem credencial: a whitelist e' o controle de acesso quando o publish sai do loopback.
       WHITELIST: ${TRANSMISSION_WHITELIST:-127.0.0.1,::1,172.*.*.*,192.168.*.*}
-      # no USER/PASS on purpose: the sandbox RPC is unauthenticated, so it is published
-      # on 127.0.0.1 only (never on the LAN). Prod keeps its own credentials.
+      # no USER/PASS on purpose: the sandbox RPC is unauthenticated. Default publish is
+      # loopback-only; a LAN bind (used by the prod nginx tx2 vhost) requires the WHITELIST above.
     ports:
       - '${TRANSMISSION_BIND:-127.0.0.1}:${TRANSMISSION_RPC_PORT:-8491}:9091'
     volumes:
