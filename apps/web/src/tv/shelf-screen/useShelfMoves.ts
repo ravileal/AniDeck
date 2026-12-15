@@ -1,17 +1,19 @@
 import { useCallback } from 'react';
+import { focusTvSearchField } from '../focus/dom';
 import type { TvStage } from '../tvStage';
-import { columnOf, lineOf } from '../useTvFocus';
 import { enterIndex, inlineIndex, lineIndex, stopOf } from './stops';
 import type { FlatStop } from './stops';
 import type { TvHomeSection } from './types';
 
 /**
- * ↑/↓ and ←/→ over three grids sharing one ring (T66 §1).
+ * ↑/↓ and ←/→ over the band and the two carousels sharing one ring.
  *
- * Two moves wear each key, in this order: first inside the section (a line of *this* grid, measured
- * by its own column count), then — only at the edge — the neighbouring section. The arithmetic is
- * `stops.ts`; this hook is the wiring: which section the viewer stands in, and which card the move
- * lands on. Leaving for the rail is not a move at all, so it goes back out through `handOver`.
+ * Two moves wear each key, in this order: first inside the section (a line of *this* row, measured
+ * by its own column count), then — only at the edge — the neighbouring section. The band is the
+ * third case: it holds one entry at a time, so ←/→ are its pager and the ring never leaves the
+ * card. The bar sits above the page: ↑ on the very first row hands the ring back to it through
+ * `handOver`, which is the shell's `stage.enterRail`. ← is never a hand-over any more — the bar has
+ * no left column to return from.
  */
 export interface ShelfMovesOptions {
   view: readonly TvHomeSection[];
@@ -21,8 +23,10 @@ export interface ShelfMovesOptions {
   stage: TvStage;
   focusCard: (id: string) => void;
   activateAt: (section: number, index: number) => void;
-  /** ← on the leftmost column of a shell: the rail takes the ring and remembers the line. */
-  handOver: (section: number, line: number) => void;
+  /** ↑ on the first row of a shell: the bar takes the ring and remembers the card. */
+  handOver: (section: number, index: number) => void;
+  /** ←/→ on the band: the pager walks its entries in place, wrapping. */
+  cycleBand: (direction: -1 | 1) => void;
 }
 
 export interface ShelfMoves {
@@ -33,8 +37,17 @@ export interface ShelfMoves {
 }
 
 export function useShelfMoves(options: ShelfMovesOptions): ShelfMoves {
-  const { view, flat, focusedId, columnsForSection, stage, focusCard, activateAt, handOver } =
-    options;
+  const {
+    view,
+    flat,
+    focusedId,
+    columnsForSection,
+    stage,
+    focusCard,
+    activateAt,
+    handOver,
+    cycleBand,
+  } = options;
 
   const focusIn = useCallback(
     (section: number, index: number): void => {
@@ -69,8 +82,9 @@ export function useShelfMoves(options: ShelfMovesOptions): ShelfMoves {
   );
 
   /**
-   * ↑/↓. At the top/bottom line the press belongs to the neighbouring section: ↑ on the very first
-   * line of the page is the top of the page and does nothing, ↓ on the last one is the end of it.
+   * ↑/↓. At the top/bottom line the press belongs to the neighbouring section; ↑ on the very first
+   * row is the bar above the page (only a screen mounted inside a shell has one), ↓ on the last is
+   * the end of the page.
    */
   const vertical = useCallback(
     (direction: -1 | 1): void => {
@@ -92,18 +106,36 @@ export function useShelfMoves(options: ShelfMovesOptions): ShelfMoves {
         return;
       }
 
+      if (direction < 0 && here.section === 0 && stage.hasRail) {
+        /* S54 item 2: ↑ on the search wall is not a way to the menu — it gives the caret back
+         * to the field (a no-op with the field closed), never a hand-over to the bar. */
+        if (section.id === 'search') {
+          if (focusTvSearchField()) stage.claimRing('field');
+          return;
+        }
+        handOver(here.section, here.index);
+        return;
+      }
+
       crossInto(here, columns, direction);
     },
-    [columnsForSection, crossInto, flat, focusCard, focusIn, focusedId, view],
+    [
+      columnsForSection,
+      crossInto,
+      flat,
+      focusCard,
+      focusIn,
+      focusedId,
+      handOver,
+      stage.hasRail,
+      view,
+    ],
   );
 
   /**
-   * ←/→. Inside a grid they walk the line and stay there. At either end of a line the press clamps:
-   * the sections are stacked, so the one below is not the neighbour of a line's last card — `→` on
-   * the only card of «Lançando recentemente» used to drop the ring into the library, two rows down.
-   * The one exception is the left edge, and it is T66 §1: a `←` on the leftmost column belongs to
-   * the rail that sits there, and only a screen mounted inside a shell has a rail to hand it to.
-   * The sections themselves are reached with ↑/↓, which is where they really are.
+   * ←/→. Inside a row they walk the line and stay there; at either end the press clamps, because
+   * the sections are stacked and the one below is not the neighbour of a line's last card. The band
+   * has no line to walk: the two keys page its entries in place.
    */
   const horizontal = useCallback(
     (direction: -1 | 1): void => {
@@ -112,17 +144,16 @@ export function useShelfMoves(options: ShelfMovesOptions): ShelfMoves {
       if (here === null) return;
       const section = view[here.section];
       if (section === undefined) return;
-
-      const columns = columnsForSection(here.section);
-      if (direction < 0 && columnOf(here.index, columns) === 0 && stage.hasRail) {
-        handOver(here.section, lineOf(here.index, columns));
+      if (section.kind === 'band') {
+        cycleBand(direction);
         return;
       }
 
+      const columns = columnsForSection(here.section);
       const inside = inlineIndex(section.cards.length, columns, here.index, direction);
       if (inside !== null) focusIn(here.section, inside);
     },
-    [columnsForSection, focusIn, focusedId, handOver, stage.hasRail, view],
+    [columnsForSection, cycleBand, focusIn, focusedId, flat, view],
   );
 
   const activate = useCallback((): void => {

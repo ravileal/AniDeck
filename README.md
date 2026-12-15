@@ -1,4 +1,4 @@
-# anime-tracker
+# AniDeck
 
 Self-hosted anime library manager: the anime-only successor to the Sonarr flow. AniList
 provides the metadata, Nyaa and TokyoTosho provide RSS releases, the app publishes a download
@@ -135,7 +135,7 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 |---|---|---|
 | `API_PORT` | `8481` | api listen port |
 | `API_HOST` | `0.0.0.0` | api bind address |
-| `DB_PATH` | `./data/anime-tracker.db` | knex/better-sqlite3 file (directory created if missing) |
+| `DB_PATH` | `./data/anideck.db` | knex/better-sqlite3 file (directory created if missing) |
 | `HUB_URL` | `http://127.0.0.1:8095` | hub client and `/health` probe (sandbox: `http://hub:8095`) |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
@@ -143,6 +143,7 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data root (sandbox: `/downloads`) |
 | `WEB_DIST` | `../web/dist` | static bundle served at `/` (sandbox: `/web`) |
 | `IMPORT_MODE` | `copy` | `copy`, `hardlink` or `auto` (hardlink only on the same device) |
+| `ANIME_INDEXERS` | `nyaa,tokyotosho` | comma-separated enabled indexer ids (registry names); unknown/research-only fails boot naming the valid ones, empty keeps all implemented |
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` |
 
 The sandbox's own knobs (`HUB_PORT`, `SANDBOX_DOWNLOADS`, `HUB_EXECUTOR_IMAGE`, …) are in
@@ -230,7 +231,9 @@ hardlinks; `hardlink` falls back to copy across devices and `auto` links only wh
 matches.
 
 Failures set the queue row to `failed`, record `last_error`, and write a `blocklist` row for
-the infohash (except `download_dir_missing` and `target_exists`, which stay retryable). A later
+the infohash (except `download_dir_missing`, `requested_files_missing` and `target_exists`,
+which stay retryable; the first two defer the row back to `downloading` until the payload —
+or the requested episode files of a pack — actually land on disk). A later
 grab of a blocklisted infohash answers `409 {"error":"release_blocked"}`. "No peers right now"
 is transient too, so the watchdog never blocklists a hash for it (T39): the swap chain bounds
 the retries, and a release that lost its seeds for a few minutes can be grabbed again.

@@ -47,5 +47,12 @@ export interface SubtitleStatusOutcome extends Record<string, unknown> {
 export interface CompletionOutcome extends Record<string, unknown> {
   ok: true;
   imported: boolean;
-  reason?: 'unknown_download' | 'already_imported' | 'not_eligible' | 'import_failed';
+  reason?:
+    | 'unknown_download'
+    | 'already_imported'
+    | 'already_importing'
+    | 'accepted'
+    | 'not_eligible'
+    | 'import_failed'
+    | 'download_dir_missing';
 }

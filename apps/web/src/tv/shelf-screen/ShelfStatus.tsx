@@ -1,11 +1,15 @@
 import type { ReactElement } from 'react';
 import type { ApiError } from '../../api/client';
+import { TvLoading } from '../TvLoading';
 
 /**
  * The library's three status lines, painted above the wall.
  *
  * While a query owns the wall they would sit above the results talking about a shelf that is not
  * there (T66 §2), so `hidden` takes them all out at once instead of each line testing the search.
+ *
+ * The wait itself is not a line of this file any more: it is the one `TvLoading` block (operator's
+ * correction 10, run anime-tracker-ui-v5).
  */
 export interface ShelfStatusProps {
   error: ApiError | null;
@@ -33,11 +37,7 @@ export function ShelfStatus({
         </p>
       )}
 
-      {loading ? (
-        <p className="tv-home-status" role="status">
-          Carregando…
-        </p>
-      ) : null}
+      {loading ? <TvLoading /> : null}
 
       {empty ? (
         <p className="tv-home-status" role="status">

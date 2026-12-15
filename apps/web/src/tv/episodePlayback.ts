@@ -1,3 +1,4 @@
+import { isLiveDownloadState } from '../../../../packages/domain/src/playback-rules.js';
 import type { PlaybackDTO } from '../api/types';
 import type { TvEpisode } from './tvSeriesApi';
 
@@ -29,17 +30,13 @@ export interface PlaybackAnswer {
 }
 
 /**
- * The non-terminal states of the download pipeline, in which bytes can still arrive for an episode
- * that has no file yet. `imported`, `failed`, `cancelled` and `swapped` are settled: a settled
- * download is not a reason to call an episode playable — with no file on disk there is nothing to
- * serve, which is exactly the `imported`-but-file-gone state the card got wrong.
+ * `true` while the episode's covering download is still on its way. The canonical list includes
+ * `importing`: bytes are all here but the file has not landed. `imported` with no file is settled
+ * and must never make the card call the episode playable.
  */
-const LIVE_DOWNLOAD_STATES: readonly string[] = ['queued', 'published', 'downloading', 'importing'];
-
-/** `true` while the episode's covering download is still on its way. */
 export function hasLiveDownload(episode: Pick<TvEpisode, 'download'>): boolean {
   const download = episode.download ?? null;
-  return download !== null && LIVE_DOWNLOAD_STATES.includes(download.state);
+  return download !== null && isLiveDownloadState(download.state);
 }
 
 /**

@@ -1,6 +1,6 @@
 # Transmission fixtures (recorded)
 
-Captured 2026-12-01 from the sandbox client (`anime-sandbox-transmission`, RPC on
+Captured 2026-12-01 from the sandbox client (`anideck-sandbox-transmission`, RPC on
 `127.0.0.1:8491`) with the exact request the api sends
 (`{"method":"torrent-get","arguments":{"ids":[8],"fields":["id","name","files","fileStats"]}}`),
 after the `409` handshake. Prettier re-indented the bodies; no field and no value was added,

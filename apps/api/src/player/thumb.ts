@@ -1,4 +1,5 @@
 import type { AppConfig } from '../config/config.js';
+import { fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
 import { resolvePlayerBase } from './player-base.js';
 import type { PlayerTorrent } from './player.port.js';
 
@@ -51,12 +52,18 @@ export const playerAssetUrl = (
   path: string,
   seconds: number,
   origin?: string,
+  version?: number | string | null,
 ): string | null => {
   const base = resolvePlayerBase(config.playerUrl, origin);
   if (base === '') return null;
   const query = new URLSearchParams();
   if (config.playerToken !== '') query.set('token', config.playerToken);
   query.set('t', String(seconds));
+  // Spec 49: cache-bust. The player serves the JPEG with a long `Cache-Control`, so a reimported
+  // episode (new `episode_files.id`) must name a new URL or the TV keeps the old frame.
+  // Spec 52: the torrent source versions by the covering download's id instead (a string), so a
+  // new download cycle naming the same hash also names a new URL — hence `string` joins `number`.
+  if (version !== undefined && version !== null) query.set('v', String(version));
   return `${base}${path}?${query.toString()}`;
 };
 
@@ -67,12 +74,14 @@ export const torrentThumbUrl = (
   fileIndex: number,
   seconds: number,
   origin?: string,
+  version?: number | string | null,
 ): string | null =>
   playerAssetUrl(
     config,
     `/thumb/${encodeURIComponent(hash)}/${Math.trunc(fileIndex)}`,
     seconds,
     origin,
+    version,
   );
 
 /** `/thumb/local/<ref>?…` for a file already in the library. */
@@ -81,23 +90,34 @@ export const localThumbUrl = (
   ref: string,
   seconds: number,
   origin?: string,
-): string | null => playerAssetUrl(config, `/thumb/local/${ref}`, seconds, origin);
+  version?: number | null,
+): string | null => playerAssetUrl(config, `/thumb/local/${ref}`, seconds, origin, version);
 
 const VIDEO_EXTENSIONS = /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts)$/i;
 
 const basename = (path: string): string => path.replace(/\\/g, '/').split('/').pop()?.trim() ?? '';
 
+/** The episode a playback/thumb request is asking for, by number and season. */
+export interface RequestedEpisode {
+  episode: number;
+  season: number;
+}
+
 /**
  * Index of the video file inside a torrent — the `{index}` of every player route.
  *
- * The same rule the playback route uses: the file the row knows by name when it has one
- * (`episode_files.source_path`), else the largest video of the torrent. Here it is a preview rather
- * than a promise: an index the player cannot serve answers 404 and the screen falls back to its
- * neutral box, so no second "is this the right file" rule is invented.
+ * The file the row knows by name wins when it has one (`episode_files.source_path`). Without it,
+ * an episode that was asked for is matched by the number its torrent file names (the canonical
+ * `fileNamesEpisode` over the basename, so a pack folder cannot leak an episode into every file):
+ * exactly one named file is that episode, and none — or several — refuses (`null`) instead of
+ * guessing, which in a pack used to play the largest video. A one-video torrent needs no name:
+ * that file is the only candidate. With no episode asked for at all, the historical largest-video
+ * fallback stands (a queue row covering a whole pack names no single file).
  */
 export const pickVideoIndex = (
   torrent: PlayerTorrent,
   torrentPath: string | null,
+  requested?: RequestedEpisode | null,
 ): number | null => {
   const videos = torrent.files.filter((file) => VIDEO_EXTENSIONS.test(file.name));
   if (videos.length === 0) return null;
@@ -106,6 +126,15 @@ export const pickVideoIndex = (
     const wanted = basename(torrentPath);
     const match = videos.find((file) => basename(file.name) === wanted);
     if (match !== undefined) return match.index;
+  }
+
+  if (requested !== undefined && requested !== null) {
+    const named = videos.filter((file) =>
+      fileNamesEpisode(basename(file.name), requested.episode, requested.season),
+    );
+    if (named.length === 1) return named[0]!.index;
+    if (named.length > 1) return null;
+    return videos.length === 1 ? videos[0]!.index : null;
   }
 
   return videos.reduce((best, file) => (file.length > best.length ? file : best)).index;

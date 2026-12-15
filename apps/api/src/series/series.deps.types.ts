@@ -1,5 +1,5 @@
 import type { Logger } from '@nestjs/common';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
 import type {
   EpisodeRepository,

@@ -1,26 +1,25 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { QueuePhase, QueueState } from '../db/types.js';
-import { ACTIVE_QUEUE_STATES, queuePhaseOf } from '../db/types.js';
+import type { QueueItem } from '../db/types.js';
 import type { PlaybackDto } from '../player/dto/playback.dto.js';
 import { isPackRelease } from '../series/series.selection.js';
 import type { EpisodeDto } from '../series/series.dto.js';
 import type { WatchDeps } from './watch.deps.js';
 import type { WatchEpisodeDto } from './watch.dto.js';
 import { magnetForRelease, torrentUrlOf } from './watch.magnet.js';
-import { resumeFactsOf } from './watch.resume.js';
+import { isResumableDownload, resumeFactsOf } from './watch.resume.js';
 import type { WatchReleaseSelector } from './watch.select.js';
 
 /**
  * `POST /api/v1/series/:id/episodes/:season/:number/watch` — "assistir enquanto baixa"
  * (T37 F5, reworked by T71).
  *
- * The route guarantees a queue item for that episode and hands the torrent to the player's own
- * client, but it **never waits for the player**. That wait was the measured defect: the add alone
- * may take a minute for the player to answer, the sum of the player calls passed the web client's
- * 30 s budget, and the screen showed "Sem conexão com o tracker / signal is aborted without reason"
- * while the server finished the add and playback worked afterwards.
+ * The route hands the torrent to the player's own client without waiting for the **add**: that wait
+ * was the measured defect (the add alone may take a minute, the player calls passed the client's
+ * 30 s budget, and the screen printed "Sem conexão com o tracker" while playback worked afterwards).
+ * The one branch that still talks to the player is the library-file one — `forEpisode`/`forQueue`
+ * confirms the path — because no torrent is being added there.
  *
- * So the answer is one of three, and none of them waits on the player:
+ * So the answer is one of three, and none of them waits for a torrent add:
  *
  * 1. **200 + playback** — the episode already has a library file. Nothing is queued and nothing is
  *    downloaded: the player serves the path, and the answer is the `/playback` one.
@@ -80,12 +79,9 @@ export class WatchService {
       };
     }
 
-    // T53: an explicit download is the user's decision, so the stopwatch follows it instead of
-    // refusing the action. The flag exists to say "the tracker follows this on its own", not "the
-    // user may not ask for it"; a synthetic row has no id to write (T45).
-    if (isLiveQueueRow(episode.download?.state) && queueItemId !== null) {
-      return this.resume(episode, queueItemId, origin);
-    }
+    // The removal stamp lives on the row, not the DTO: read it before deciding to resume.
+    const row = queueItemId === null ? null : await this.deps.queue.findById(queueItemId);
+    if (isResumableDownload(episode, row)) return this.resume(episode, row, row.id, origin);
 
     return this.grab(episode, seriesId, season, number, origin);
   }
@@ -101,10 +97,10 @@ export class WatchService {
    */
   private async resume(
     episode: EpisodeDto,
+    row: QueueItem | null,
     queueItemId: string,
     origin?: string,
   ): Promise<{ status: 200; body: WatchEpisodeDto }> {
-    const row = await this.deps.queue.findById(queueItemId);
     const facts = resumeFactsOf(episode, row);
     if (facts.magnet === null) {
       this.logger.warn(
@@ -252,28 +248,5 @@ export class WatchService {
     throw new NotFoundException({ error: 'not_found' });
   }
 }
-
-/**
- * States that mean "the queue already has work for this episode".
- *
- * `queued`, `published` and `downloading` are the api's own `ACTIVE_QUEUE_STATES`: a row the grab
- * would refuse to duplicate, and the row whose playback the player can carry while it downloads.
- * A paused row is one of them with `pausedAt` set — it is still a download the user has not given
- * up on, and the wait is exactly what "assistir enquanto baixa" has to honour.
- *
- * **T53 removed `importing` and `imported` from this list.** They are settled rows: the row that
- * imported an episode stays behind after the user deletes the file, and treating it as "already
- * queued" made the re-download impossible — the screen answered 200 with a row that would never
- * produce a file again, and the episode could never be downloaded a second time. An episode with
- * no file is grabbed again; the settled row keeps its history and the new one carries the download.
- */
-const LIVE_QUEUE_STATES: readonly QueueState[] = ACTIVE_QUEUE_STATES;
-
-const isLiveQueueRow = (state: QueueState | undefined): boolean =>
-  state !== undefined && LIVE_QUEUE_STATES.includes(state);
-
-/** Phase of a row the caller already read; `queued` is the honest answer for a missing one. */
-export const phaseOfState = (state: QueueState | undefined): QueuePhase =>
-  queuePhaseOf(state ?? 'queued', null);
 
 export type { SelectedRelease, ReleaseDtoOfWatch } from './watch.select.js';

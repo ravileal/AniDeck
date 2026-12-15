@@ -36,6 +36,26 @@ describe('dayDistanceLabel', () => {
     expect(dayDistanceLabel(NOW - 5 * 24 * HOUR, NOW)).toBe('há 5 dias');
     expect(dayDistanceLabel(NOW + 6 * 24 * HOUR, NOW)).toBe('em 6 dias');
   });
+
+  it('counts calendar days in the viewer timezone, not elapsed hours', () => {
+    // Local wall-clock instants (month is 0-based): the same assertions in any timezone.
+    // Yesterday late evening seen after midnight: 2h ago, but yesterday by the calendar.
+    expect(
+      dayDistanceLabel(new Date(2026, 10, 12, 23).getTime(), new Date(2026, 10, 13, 1).getTime()),
+    ).toBe('ontem');
+    // Today early morning seen at night: 22h ago, still today by the calendar.
+    expect(
+      dayDistanceLabel(new Date(2026, 10, 13, 1).getTime(), new Date(2026, 10, 13, 23).getTime()),
+    ).toBe('hoje');
+    // Today late evening seen in the morning: 22h ahead, but still today by the calendar.
+    expect(
+      dayDistanceLabel(new Date(2026, 10, 13, 23).getTime(), new Date(2026, 10, 13, 1).getTime()),
+    ).toBe('hoje');
+    // Tomorrow early morning seen tonight: 2h ahead, tomorrow by the calendar.
+    expect(
+      dayDistanceLabel(new Date(2026, 10, 14, 1).getTime(), new Date(2026, 10, 13, 23).getTime()),
+    ).toBe('amanhã');
+  });
 });
 
 describe('watchedPercent', () => {

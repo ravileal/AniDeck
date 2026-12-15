@@ -9,7 +9,7 @@ substituem o CI: o CI roda o gate completo (`scripts/gate.sh`), que agora inclui
 |---|---|---|
 | manual | `pnpm quality` | métricas do ESLint + duplicação do jscpd + ciclos do dependency-cruiser, comparadas com as baselines |
 | manual | `node scripts/contract-drift.mjs --strict` | deriva de contrato (DTO, rotas, call sites) contra `contracts-drift-baseline.json` |
-| manual | `node --test scripts/*.test.mjs` | os próprios medidores (`check-player-contract`, `contract-drift`, `change-coupling`) |
+| manual | `node --test scripts/*.test.mjs` | os próprios medidores (`check-player-contract`, `contract-drift`, `change-coupling`, `sandbox-env`) |
 | manual | `pnpm visual` | contrato visual das telas (Playwright + Chromium), comparado com `tests/visual/baseline.json` |
 | manual | `pnpm tv-nav` | navegação por setas do modo TV num Chromium real, comparada com `tests/tv-nav/graph/<tela>.json` |
 | manual | `VISUAL=1 pnpm run gate` | o gate completo **com** os dois contratos de browser, quando o Chromium está instalado |
@@ -465,7 +465,7 @@ visuais na mesma semana: o jsdom não faz *layout*, então `getComputedStyle` de
 inline e uma grade pode cair de seis para cinco colunas sem quebrar nenhum teste. O contrato mede as
 mesmas telas num Chromium de verdade e compara os números com uma baseline versionada.
 
-O que é medido, por tela e por viewport (`1280x800` e `1440x900`):
+O que é medido, por tela e por viewport (`1280x800`, `1440x900`, `1920x1080` e `3840x2160`):
 
 - contagem de colunas e `gap` do grid principal;
 - a caixa (`x/y/w/h`, arredondada a 1 px) de um conjunto de seletores estáveis — hero, título, card,
@@ -482,8 +482,9 @@ comparados com tolerância **zero** (caixas já arredondadas a 1 px).
 ### Rodar
 
 ```
-pnpm visual                      # 8 medições (4 telas × 2 viewports)
+pnpm visual                      # 52 medições (13 rotas × 4 viewports)
 pnpm visual --project 1280x800   # só um viewport
+pnpm visual --project 3840x2160  # o painel 4K
 VISUAL=1 pnpm run gate           # o gate completo, com o passo visual
 ```
 
@@ -495,6 +496,30 @@ requisição é respondida por `tests/visual/fixtures/` via `page.route`: `/api/
 Os números são de um Chromium headless (scrollbars de overlay), então o viewport é a largura útil:
 em 1440 a biblioteca resolve 7 colunas. O que importa é baseline e medição usarem o mesmo browser; em
 1280 as seis colunas valem com ou sem scrollbar clássica.
+
+### O painel 4K
+
+O quarto viewport (`3840x2160`, `deviceScaleFactor: 1`) existe porque é o que um aparelho webOS
+reporta na TV da sala: o navegador do controle recebe 3840 px de largura útil, não 1920. Medir só
+até 1080p deixava a tela que o dono realmente vê fora do contrato, e foi ali que a splash podia
+transbordar sem ninguém notar.
+
+O que ele acrescenta, medido nesta árvore:
+
+- a biblioteca resolve **8 colunas** a 3840 (6 a 1280/1440/1920), então a contagem de colunas ganha
+  um valor de referência no tamanho da TV;
+- `overflowX` é **0 nas 13 rotas** a 3840, igual às demais larguras — nenhuma tela ganha barra
+  horizontal no painel 4K;
+- as métricas de texto não mudam com a largura: `minFont` e `below12` são idênticos aos de 1280 (por
+  exemplo `/scoring` 8 px e 28 nós abaixo de 12 px em todos os viewports) — o viewport novo mede
+  layout, não escala tipografia.
+
+A splash de `/tv` é medida fora da baseline, porque ela vive 3 s e desmonta: o contrato de geometria
+mede a tela depois que os dados pintam. A prova dela é a medição do próprio frame, com o `pnpm
+visual` ativo: em 1920x1080 o frame cobre 1920×1080 em `(0,0)` com `overflowX: 0`; em 3840x2160
+cobre 3840×2160 em `(0,0)`, `overflowX: 0`, e o lockup fica centrado (x 924 + 1992/2 = 1920,
+y 521,7 + 1120,5/2 = 1081,9 em 2160). O asset é vetorial (`logoNatural` 1600×900), então o mesmo
+arquivo desenha em 1080p e em 4K sem perder borda.
 
 ### Atualizar a baseline
 
@@ -515,8 +540,10 @@ server. O gate também roda em clone limpo e em imagem de CI sem Chromium; trans
 vermelha ensinaria a ignorar o gate. Com `VISUAL=1` e sem browser, o passo aparece como
 `skipped (no chromium)` na linha final, nunca como sucesso silencioso.
 
-Custo medido: ~5 s para as 8 medições — ~3,2 s de parede por viewport (4 telas, 0,4–0,85 s cada,
-mais a inicialização do runner), depois do primeiro carregamento do Vite.
+Custo medido: ~5 s para as medições de um viewport — ~3,2 s de parede por viewport (as rotas de
+baseline, 0,4–0,85 s cada, mais a inicialização do runner), depois do primeiro carregamento do Vite.
+A execução dos 13 testes de baseline em 1920x1080 fecha em ~38 s; em 3840x2160 o mesmo conjunto
+consome ~38 s, porque o custo dominante é o carregamento das fixtures, não a rasterização.
 
 ## O contrato de navegação da TV
 

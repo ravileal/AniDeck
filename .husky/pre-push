@@ -2,4 +2,50 @@
 # Quality before the push: metric ratchet + cross-file duplication. The full gate (lint,
 # typecheck, quality, contracts — the script meters and the drift baseline —, test, player
 # contract) still runs on CI.
-pnpm -s quality
+pnpm -s quality || exit 1
+
+# Deploy trigger: only on push to origin/<trigger branch> (default origin/develop),
+# queue the hub pipeline in gated mode (default pipeline anime-tracker with
+# mode=gated: the hub checks out the trigger branch, runs the full gate lane and
+# builds the image — a local daemon image is never used). Best-effort: a
+# missing/unreachable hub only warns and never blocks the push. Config comes from the
+# process env or the local (gitignored) .env: EVENT_HUB_URL,
+# EVENT_HUB_TRIGGER_PIPELINE, EVENT_HUB_TRIGGER_BRANCH, EVENT_HUB_TRIGGER_REMOTE.
+hub_url="${EVENT_HUB_URL:-}"
+trigger_pipeline="${EVENT_HUB_TRIGGER_PIPELINE:-anime-tracker}"
+trigger_branch="${EVENT_HUB_TRIGGER_BRANCH:-develop}"
+trigger_remote="${EVENT_HUB_TRIGGER_REMOTE:-origin}"
+if [ -f .env ]; then
+  v=$(sed -n 's/^EVENT_HUB_URL=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  [ -n "$v" ] && hub_url="$v"
+  v=$(sed -n 's/^EVENT_HUB_TRIGGER_PIPELINE=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  [ -n "$v" ] && trigger_pipeline="$v"
+  v=$(sed -n 's/^EVENT_HUB_TRIGGER_BRANCH=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  [ -n "$v" ] && trigger_branch="$v"
+  v=$(sed -n 's/^EVENT_HUB_TRIGGER_REMOTE=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  [ -n "$v" ] && trigger_remote="$v"
+fi
+
+# Pre-push receives "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin
+# and "<remote name> <remote url>" as arguments. Only an update whose REMOTE ref is the
+# trigger branch on the trigger remote counts — a local develop pushed elsewhere does not.
+push_refs=$(cat)
+if [ "${1:-origin}" != "$trigger_remote" ]; then
+  exit 0
+fi
+if ! printf '%s\n' "$push_refs" | awk -v b="refs/heads/${trigger_branch}" '$3 == b {found=1} END {exit !found}'; then
+  exit 0
+fi
+local_sha=$(printf '%s\n' "$push_refs" | awk -v b="refs/heads/${trigger_branch}" '$3 == b {print $2; exit}')
+if [ -z "$hub_url" ]; then
+  echo "hub trigger: EVENT_HUB_URL unset; skipping deploy trigger" >&2
+  exit 0
+fi
+if curl -fsS --max-time 10 -X POST "${hub_url%/}/pipelines/${trigger_pipeline}/run" \
+     -H 'Content-Type: application/json' \
+     -d "{\"mode\":\"gated\",\"ref\":\"${trigger_branch}\",\"commit\":\"${local_sha}\"}" >/dev/null; then
+  echo "hub trigger: pipeline ${trigger_pipeline} queued (push to ${trigger_remote}/${trigger_branch})"
+else
+  echo "hub trigger: warning: could not reach hub at ${hub_url}; push continues" >&2
+fi
+exit 0

@@ -15,15 +15,18 @@
  */
 
 import type { ImportPlan } from './map.types.js';
-import { placeOne } from './copy.place.js';
+import { inspectOne, writeOne, type InspectedEpisode } from './copy.place.js';
 import type { ImportResult, PlaceOptions } from './copy.types.js';
 
 export * from './copy.types.js';
 export { sha256File } from './copy.fs.js';
 
 /**
- * Place every planned episode. Per-file conflicts and skips are collected; an unexpected I/O error
- * (permissions, source vanished) throws so the queue layer can mark the import failed.
+ * Place every planned episode, in two passes. The first pass only reads the filesystem and decides
+ * skips/conflicts; the write pass runs **only** when the first pass found no conflict. This is what
+ * keeps a divergent sibling in a pack from leaving an earlier episode on disk with no `episode_files`
+ * row. An unexpected I/O error (permissions, source vanished) throws so the queue layer can mark
+ * the import failed.
  */
 export async function placeFile(
   plan: ImportPlan,
@@ -37,8 +40,15 @@ export async function placeFile(
     totalBytes: 0,
   };
 
+  const pending: InspectedEpisode[] = [];
   for (const episode of plan.episodes) {
-    await placeOne(episode, options.mode, result);
+    const inspected = await inspectOne(episode, result);
+    if (!inspected.settled) pending.push(inspected);
+  }
+  if (result.conflicts.length > 0) return result;
+
+  for (const inspected of pending) {
+    await writeOne(inspected, options.mode, result);
   }
 
   return result;

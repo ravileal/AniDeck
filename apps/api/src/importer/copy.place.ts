@@ -94,19 +94,37 @@ async function placeWith(
   result.placed.push({ ...episode, size, sha256, method });
 }
 
-export async function placeOne(
+/** What the read-only inspection pass learned about one episode. */
+export interface InspectedEpisode {
+  readonly episode: PlannedEpisode;
+  readonly size: number;
+  /** Already skipped or in conflict: this episode must not take part in the write pass. */
+  readonly settled: boolean;
+}
+
+/**
+ * Read-only pass: hash what is already there and record skips/conflicts. Nothing is created here,
+ * so a conflict discovered later in the plan cannot leave an earlier file on disk without a row.
+ */
+export async function inspectOne(
   episode: PlannedEpisode,
+  result: ImportResult,
+): Promise<InspectedEpisode> {
+  const size = (await stat(episode.sourcePath)).size;
+  const settled =
+    (await skipInPlace(episode, size, result)) || (await settleExisting(episode, size, result));
+  return { episode, size, settled };
+}
+
+/** Write pass: only called after every episode has been inspected without a conflict. */
+export async function writeOne(
+  inspected: InspectedEpisode,
   mode: ImportMode,
   result: ImportResult,
 ): Promise<void> {
-  const sourceStat = await stat(episode.sourcePath);
-
-  if (await skipInPlace(episode, sourceStat.size, result)) return;
-  if (await settleExisting(episode, sourceStat.size, result)) return;
-
+  const { episode, size } = inspected;
   await mkdir(path.dirname(episode.targetPath), { recursive: true });
   const method = await chooseMethod(episode, mode, result);
-  await placeWith(episode, method, sourceStat.size, result);
-
-  result.totalBytes += sourceStat.size;
+  await placeWith(episode, method, size, result);
+  result.totalBytes += size;
 }

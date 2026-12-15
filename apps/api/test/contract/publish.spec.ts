@@ -217,6 +217,15 @@ describe('contracts/hub/topics — the versioning rule', () => {
     expect(issues).toContain('$.narrow_to_episodes');
   });
 
+  it('accepts download.files-selected with and without season, and refuses season below 1', () => {
+    const schema = schemaOf('download.files-selected');
+    const base = { download_id: 'x', info_hash: 'y', episodes: [1] };
+    expect(validate(schema, base)).toEqual([]);
+    expect(validate(schema, { ...base, season: 2 })).toEqual([]);
+    expect(validate(schema, { ...base, season: 0 }).length).toBeGreaterThan(0);
+    expect(validate(schema, { ...base, season: 1.5 }).length).toBeGreaterThan(0);
+  });
+
   it('refuses a payload that carries neither of the two mutually exclusive selections', () => {
     const schema = schemaOf('download.files-selected');
     const both = { download_id: 'x', info_hash: 'y', files: [0], episodes: [1] };

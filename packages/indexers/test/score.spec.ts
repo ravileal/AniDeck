@@ -44,14 +44,14 @@ function scoreRaw(
 }
 
 describe('scoreRelease — subtitle weights', () => {
-  it('accepts a PT-BR release and adds 30', () => {
+  it('accepts a PT-BR release and adds 46', () => {
     const result = score('[Group] Show - 01 [1080p][WEB-DL][x264][PT-BR]');
 
     expect(result.verdict).toBe('accepted');
     expect(result.rejectedReason).toBeNull();
     expect(result.reasons).toContain('subs:ptbr');
     expect(result.reasons).not.toContain('no_ptbr_signal');
-    expect(result.score).toBe(30 + 10 + 5 + 3);
+    expect(result.score).toBe(46 + 10 + 5 + 3);
   });
 
   it('accepts multi-subs on the top tier, still ranked below PT-BR', () => {
@@ -64,6 +64,41 @@ describe('scoreRelease — subtitle weights', () => {
     expect(multi.reasons).toContain('subs:multi');
     expect(multi.score).toBe(26 + 10);
     expect(multi.score).toBeLessThan(ptbr.score);
+  });
+
+  it('ranks a live PT-BR single-episode release above a higher-seeder multi of the same episode (D3, S01 measured pair)', () => {
+    // Measured pair from the coverage run (S01 S1E1): WF PT-BR 1080p H.264 WEB, 22 seeders
+    // scored 80 and lost to Judas multi 1080p H.265, 102 seeders, at 84 — the 4-point
+    // ptbr/multi gap was overturned by the seeder tier (+22 vs +12), season match (+3) and
+    // codec (+6 vs +3). The widened gap must flip exactly this pair.
+    const ptbrTitle =
+      "[WF] Kanojo no Tomodachi - 01 [1080p ADN WEB-DL AAC H.264][UNCENSORED]PT-BR] (My Girlfriend's Friend)";
+    const multiTitle =
+      "[Judas] Kanojo no Tomodachi (My Girlfriend's Friend) [Uncensored] - S01E01 [1080p][HEVC x265 10bit][Multi-Subs] (Weekly)";
+    const context = { season: 1, episode: 1 };
+    const ptbr = scoreRelease(
+      parseRelease(ptbrTitle),
+      makeRawRelease({ title: ptbrTitle, seeders: 22, category: 'Anime - Non-English-translated' }),
+      DEFAULT_SCORE_PROFILE,
+      context,
+    );
+    const multi = scoreRelease(
+      parseRelease(multiTitle),
+      makeRawRelease({ title: multiTitle, seeders: 102, category: 'Anime - English-translated' }),
+      DEFAULT_SCORE_PROFILE,
+      context,
+    );
+
+    expect(ptbr.verdict).toBe('accepted');
+    expect(multi.verdict).toBe('accepted');
+    expect(ptbr.score).toBeGreaterThan(multi.score);
+  });
+
+  it('never lets the seeder tiers alone overturn PT-BR over multi (gap exceeds the 22-vs-4 spread)', () => {
+    const ptbr = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { seeders: 1 });
+    const multi = scoreRaw('[Group] Show - 01 [1080p][Multi-Subs]', { seeders: 100 });
+
+    expect(ptbr.score).toBeGreaterThan(multi.score);
   });
 
   it('scores an unknown subtitle signal 0 and an English track 6', () => {
@@ -163,7 +198,7 @@ describe('scoreRelease — resolution, codec and source weights', () => {
     ['[Group] Show - 01 [480p][PT-BR]', -5],
     ['[Group] Show - 01 [PT-BR]', 0],
   ])('resolution weight for %s is %s', (title, weight) => {
-    expect(score(title).score).toBe(30 + weight);
+    expect(score(title).score).toBe(46 + weight);
   });
 
   it.each([
@@ -172,7 +207,7 @@ describe('scoreRelease — resolution, codec and source weights', () => {
     ['[Group] Show - 01 [PT-BR][x264]', 3],
     ['[Group] Show - 01 [PT-BR]', 0],
   ])('codec weight for %s is %s', (title, weight) => {
-    expect(score(title).score).toBe(30 + weight);
+    expect(score(title).score).toBe(46 + weight);
   });
 
   it.each([
@@ -182,7 +217,7 @@ describe('scoreRelease — resolution, codec and source weights', () => {
     ['[Group] Show - 01 [PT-BR][DVD]', 0],
     ['[Group] Show - 01 [PT-BR]', 0],
   ])('source weight for %s is %s', (title, weight) => {
-    expect(score(title).score).toBe(30 + weight);
+    expect(score(title).score).toBe(46 + weight);
   });
 
   it('reports the parsed signals as reasons', () => {
@@ -260,14 +295,14 @@ describe('scoreRelease — profile terms', () => {
     const result = score('[subsplease] Show - 01 [1080p][PT-BR]', profile);
 
     expect(result.reasons).toContain('preferred_group:SubsPlease');
-    expect(result.score).toBe(30 + 10 + 20);
+    expect(result.score).toBe(46 + 10 + 20);
   });
 
   it('ignores a group that is not preferred', () => {
     const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
       preferredGroups: ['SubsPlease'],
     });
-    expect(score('[Other] Show - 01 [1080p][PT-BR]', profile).score).toBe(30 + 10);
+    expect(score('[Other] Show - 01 [1080p][PT-BR]', profile).score).toBe(46 + 10);
   });
 
   it('adds 8 per preferred term found in the title', () => {
@@ -276,7 +311,7 @@ describe('scoreRelease — profile terms', () => {
     });
     const result = score('[Group] Show - 01 [PT-BR][Dual Audio][FLAC]', profile);
 
-    expect(result.score).toBe(30 + 8 + 8);
+    expect(result.score).toBe(46 + 8 + 8);
     expect(result.reasons).toContain('preferred_term:Dual Audio');
     expect(result.reasons).toContain('preferred_term:FLAC');
   });
@@ -289,7 +324,7 @@ describe('scoreRelease — size ceiling', () => {
   it('adds the bonus when the release fits', () => {
     const result = score('[Group] Show - 01 [1080p][PT-BR]', profile, twoGib);
     expect(result.reasons).toContain('size_within_limit');
-    expect(result.score).toBe(30 + 10 + 5);
+    expect(result.score).toBe(46 + 10 + 5);
   });
 
   it('penalises a release above the ceiling without rejecting it', () => {
@@ -297,7 +332,7 @@ describe('scoreRelease — size ceiling', () => {
 
     expect(result.verdict).toBe('accepted');
     expect(result.reasons).toContain('size_over_limit');
-    expect(result.score).toBe(30 + 10 - 20);
+    expect(result.score).toBe(46 + 10 - 20);
   });
 
   it('skips the size rules when the feed reported no size', () => {
@@ -409,7 +444,7 @@ describe('scoreRelease — tracker signals', () => {
   ])('adds %s seeders as %s', (seeders, weight) => {
     const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { seeders });
 
-    expect(result.score).toBe(30 + 10 + weight);
+    expect(result.score).toBe(46 + 10 + weight);
     if (weight === 0) expect(result.reasons).not.toContain('seeders:0');
     else expect(result.reasons).toContain(`seeders:${seeders}`);
   });
@@ -417,14 +452,14 @@ describe('scoreRelease — tracker signals', () => {
   it('ignores a missing seeder count', () => {
     const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { seeders: null });
 
-    expect(result.score).toBe(30 + 10);
+    expect(result.score).toBe(46 + 10);
     expect(result.reasons.some((reason) => reason.startsWith('seeders:'))).toBe(false);
   });
 
   it('adds 5 for a trusted release', () => {
     const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { trusted: true });
 
-    expect(result.score).toBe(30 + 10 + 5);
+    expect(result.score).toBe(46 + 10 + 5);
     expect(result.reasons).toContain('trusted');
   });
 
@@ -442,7 +477,7 @@ describe('scoreRelease — tracker signals', () => {
       category: 'Anime - Non-English-translated',
     });
 
-    expect(result.score).toBe(30 + 10 + 3);
+    expect(result.score).toBe(46 + 10 + 3);
     expect(result.reasons).toContain('category:non_english');
   });
 
@@ -463,7 +498,7 @@ describe('scoreRelease — tracker signals', () => {
   it('ignores a category with no translation label', () => {
     const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { category: 'Anime' });
 
-    expect(result.score).toBe(30 + 10);
+    expect(result.score).toBe(46 + 10);
     expect(result.reasons).not.toContain('category:non_english');
   });
 });
@@ -501,7 +536,7 @@ describe('scoreRelease — title gate', () => {
       'title_match:Shingeki no Kyojin',
       'resolution:1080p',
     ]);
-    expect(result.score).toBe(30 + 9 + 10);
+    expect(result.score).toBe(46 + 9 + 10);
   });
 
   it('rounds the title weight from the 0.75 token-sequence score', () => {
@@ -511,7 +546,7 @@ describe('scoreRelease — title gate', () => {
     const result = scoreRaw('Shingeki no Kyojin Final Season - 01 [PT-BR]', {}, tokenProfile);
 
     expect(result.reasons).toContain('title_match:Shingeki Kyojin');
-    expect(result.score).toBe(30 + 8);
+    expect(result.score).toBe(46 + 8);
   });
 
   it('matches a glob and a regex alias', () => {
@@ -560,9 +595,9 @@ describe('scoreRelease — episode context (T9.6)', () => {
     const film = scoreIn('[Group] Show Kanketsu-hen - The Last Attack [1080p][PT-BR]', EPISODE_ONE);
 
     expect(episode.reasons).toContain('episode:match');
-    expect(episode.score).toBe(30 + 10 + 8);
+    expect(episode.score).toBe(46 + 10 + 8);
     expect(film.reasons).not.toContain('episode:match');
-    expect(film.score).toBe(30 + 10);
+    expect(film.score).toBe(46 + 10);
     expect(episode.score).toBeGreaterThan(film.score);
     expect([film, episode].sort(compareScoredReleases).map((row) => row.score)).toEqual([
       episode.score,
@@ -603,7 +638,7 @@ describe('scoreRelease — episode context (T9.6)', () => {
 
     expect(batch.reasons).toContain('episode:match');
     expect(batch.reasons).not.toContain('episode:pack');
-    expect(batch.score).toBe(30 + 10 + 8);
+    expect(batch.score).toBe(46 + 10 + 8);
   });
 
   it('keeps a season-1 pack above a season-2 pack', () => {
@@ -612,8 +647,8 @@ describe('scoreRelease — episode context (T9.6)', () => {
 
     expect(seasonOne.reasons).toContain('season:match');
     expect(seasonTwo.reasons).toContain('season_mismatch');
-    expect(seasonOne.score).toBe(30 + 10 + 3);
-    expect(seasonTwo.score).toBe(30 + 10 - 10);
+    expect(seasonOne.score).toBe(46 + 10 + 3);
+    expect(seasonTwo.score).toBe(46 + 10 - 10);
     expect(compareScoredReleases(seasonOne, seasonTwo)).toBeLessThan(0);
   });
 
@@ -625,7 +660,7 @@ describe('scoreRelease — episode context (T9.6)', () => {
     expect(other.reasons[0]).toBe('episode_mismatch');
     expect(other.reasons).toContain('season:match');
     expect(other.reasons).not.toContain('episode:match');
-    expect(other.score).toBe(30 + 10 + 3);
+    expect(other.score).toBe(46 + 10 + 3);
   });
 
   it('penalises a season mismatch by 10', () => {
@@ -633,14 +668,14 @@ describe('scoreRelease — episode context (T9.6)', () => {
 
     expect(seasonTwo.reasons).toContain('season_mismatch');
     expect(seasonTwo.reasons).not.toContain('season:match');
-    expect(seasonTwo.score).toBe(30 + 10 + 8 - 10);
+    expect(seasonTwo.score).toBe(46 + 10 + 8 - 10);
     expect(seasonTwo.verdict).toBe('accepted');
   });
 
   it('keeps the pre-T9.6 output when no context is given', () => {
     const title = '[Group] Show - 01 [1080p][BD][HEVC][PT-BR]';
     const expected: ScoredRelease = {
-      score: 30 + 10 + 6 + 8,
+      score: 46 + 10 + 6 + 8,
       verdict: 'accepted',
       rejectedReason: null,
       reasons: ['subs:ptbr', 'resolution:1080p', 'codec:h265', 'source:BD'],
@@ -688,7 +723,7 @@ describe('scoreRelease — episode-context verdicts (T9.8, packs unblocked by T9
     expect(pack.rejectedReason).toBeNull();
     expect(pack.reasons).not.toContain('episode:pack');
     expect(pack.reasons).not.toContain('episode_pack');
-    expect(pack.score).toBe(51);
+    expect(pack.score).toBe(67);
     // Only the season in context moves the number: a pack is not charged for covering episodes.
     expect(pack.score).toBe(score(SEASON_PACK).score + 3);
   });
@@ -759,7 +794,7 @@ describe('scoreRelease — episode-context verdicts (T9.8, packs unblocked by T9
     expect(pack.verdict).toBe('accepted');
     expect(pack.rejectedReason).toBeNull();
     expect(pack.reasons).not.toContain('episode:pack');
-    expect(pack.score).toBe(48);
+    expect(pack.score).toBe(64);
   });
 
   it('still rejects a different episode with episode_mismatch', () => {
@@ -884,7 +919,7 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
       'source:BD',
       'audio:jpn',
     ]);
-    expect(result.score).toBe(30 + 10 + 6 + 8 + 7);
+    expect(result.score).toBe(46 + 10 + 6 + 8 + 7);
   });
 
   it('changes exactly the edited value weight', () => {
@@ -916,7 +951,7 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
     const result = scoreRelease(parsed, makeRawRelease({ title }), profile);
 
     expect(parsed.resolution).toBe('1080p');
-    expect(result.score).toBe(30);
+    expect(result.score).toBe(46);
     expect(result.reasons).toContain('resolution:1080p');
   });
 
@@ -935,9 +970,9 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
     const middle = scoreRaw(title, { seeders: 7 }, profile);
     const below = scoreRaw(title, { seeders: 1 }, profile);
 
-    expect(high.score).toBe(30 + 10 + 12);
-    expect(middle.score).toBe(30 + 10 + 4);
-    expect(below.score).toBe(30 + 10);
+    expect(high.score).toBe(46 + 10 + 12);
+    expect(middle.score).toBe(46 + 10 + 4);
+    expect(below.score).toBe(46 + 10);
     expect(high.reasons).toContain('seeders:120');
     expect(middle.reasons).toContain('seeders:7');
     expect(below.reasons.some((reason) => reason.startsWith('seeders:'))).toBe(false);
@@ -954,9 +989,9 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
       },
     });
 
-    expect(scoreRaw(title, { seeders: 80 }, profile).score).toBe(30 + 10 + 9);
-    expect(scoreRaw(title, { seeders: 120 }, profile).score).toBe(30 + 10 + 1);
-    expect(scoreRaw(title, { seeders: 0 }, profile).score).toBe(30 + 10);
+    expect(scoreRaw(title, { seeders: 80 }, profile).score).toBe(46 + 10 + 9);
+    expect(scoreRaw(title, { seeders: 120 }, profile).score).toBe(46 + 10 + 1);
+    expect(scoreRaw(title, { seeders: 0 }, profile).score).toBe(46 + 10);
   });
 
   it('uses the first value of the subs set as the PT-BR class for no_ptbr_signal', () => {
@@ -1006,7 +1041,7 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
     );
 
     expect(result.reasons).toContain('resolution:1440p');
-    expect(result.score).toBe(30 + 40);
+    expect(result.score).toBe(46 + 40);
   });
 
   it('scores a legacy stored release, which only carries the four aliases', () => {

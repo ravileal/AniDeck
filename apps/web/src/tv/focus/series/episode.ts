@@ -1,3 +1,4 @@
+import { isPlayableAnswer } from '../../../../../../packages/domain/src/playback-rules.js';
 import type { PlaybackDTO } from '../../../api/types';
 import { playbackTarget } from '../../../player/playbackTarget';
 import type { TvEpisodeProgress } from '../../tvSeriesApi';
@@ -61,10 +62,9 @@ export function initialEpisodeIndex(
  * card that says "assistir" and then opens the player's error screen is worse than one that says why.
  */
 export function isPlayablePlayback(playback: PlaybackDTO | null): boolean {
-  if (playback === null) return false;
-  if (playback.enabled !== true || playback.mode === 'none') return false;
-  // Since T38 the player is mounted from a `{baseUrl, token, target}` triple, not from a URL: the
-  // answer is playable when a target can be built, which is the same rule the mount itself applies.
+  if (!isPlayableAnswer(playback)) return false;
+  // Since T38 the player is mounted from `{baseUrl, token, target}`, so a mountable target and the
+  // shared verdict are the same rule the mount itself applies.
   return playbackTarget(playback) !== null;
 }
 

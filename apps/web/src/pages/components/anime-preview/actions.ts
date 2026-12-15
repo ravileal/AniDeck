@@ -17,6 +17,21 @@ import { addModeRows } from '../AnimeSearchPanel';
 /** Colour family of a stop; the screen's stylesheet decides what a tone looks like. */
 export type PreviewActionTone = 'neutral' | 'accent' | 'info' | 'danger';
 
+/**
+ * The glyph a stop leads with, as paint metadata (S61-A): which mark is the screen's own
+ * decision — the desktop rows keep their icons in `addModeRows`, the television screen paints
+ * this one in the same stroke. `open` is the already-tracked entry, and the three add modes
+ * keep the verbs the desktop rows already carry. (S64: leaving the preview is the screen's
+ * own Voltar pill now, not a stop of this list.)
+ */
+export type PreviewActionIcon = 'download' | 'follow' | 'add' | 'open';
+
+const ICON_BY_MODE: Record<AddMode, PreviewActionIcon> = {
+  all: 'download',
+  future: 'follow',
+  none: 'add',
+};
+
 export interface PreviewAction {
   key: string;
   label: string;
@@ -24,54 +39,44 @@ export interface PreviewAction {
   /** `null` means the stop is painted disabled (the add is in flight). */
   run: (() => void) | null;
   tone: PreviewActionTone;
+  icon: PreviewActionIcon;
 }
 
 export interface PreviewActionOptions {
-  /** The add is in flight: every add stop is disabled, `back` is not. */
+  /** The add is in flight: every add stop is disabled. */
   adding: boolean;
-  /** Leaves the preview without adding anything. */
-  onLeave: () => void;
   /** Opens the tracked series this entry already is. */
   onOpen: (seriesId: number) => void;
   onAdd: (mode: AddMode) => void;
 }
 
-/** The stops of one entry: always `back`, then either `open` or the add modes. */
+/** The stops of one entry: either `open`, or the add modes. Leaving is not a stop (S64). */
 export function previewActions(
   entry: AnimePreviewDTO | null,
-  { adding, onLeave, onOpen, onAdd }: PreviewActionOptions,
+  { adding, onOpen, onAdd }: PreviewActionOptions,
 ): PreviewAction[] {
-  const back: PreviewAction = {
-    key: 'back',
-    label: 'Voltar para a estante',
-    description: 'sai desta prévia sem adicionar nada',
-    run: onLeave,
-    tone: 'neutral',
-  };
-  if (entry === null) return [back];
+  if (entry === null) return [];
 
   if (entry.trackedSeriesId !== null) {
     const tracked = entry.trackedSeriesId;
     return [
-      back,
       {
         key: 'open',
         label: 'Abrir na biblioteca',
         description: 'esta série já está na biblioteca',
         run: () => onOpen(tracked),
         tone: 'accent',
+        icon: 'open',
       },
     ];
   }
 
-  return [
-    back,
-    ...addModeRows(entry).map((row) => ({
-      key: row.mode,
-      label: row.label,
-      description: row.description,
-      run: adding ? null : () => onAdd(row.mode),
-      tone: row.tone,
-    })),
-  ];
+  return addModeRows(entry).map((row) => ({
+    key: row.mode,
+    label: row.label,
+    description: row.description,
+    run: adding ? null : () => onAdd(row.mode),
+    tone: row.tone,
+    icon: ICON_BY_MODE[row.mode],
+  }));
 }

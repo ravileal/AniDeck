@@ -16,7 +16,7 @@ describe('seed CLI module', () => {
   });
 
   it('runs the seed through DB_PATH, migrating first', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'anime-tracker-seed-'));
+    const dir = mkdtempSync(join(tmpdir(), 'anideck-seed-'));
     dirs.push(dir);
     const path = join(dir, 'seeded.db');
     const previous = process.env.DB_PATH;

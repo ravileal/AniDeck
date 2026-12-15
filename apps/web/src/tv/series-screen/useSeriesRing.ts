@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
+import { isInRail } from '../focus/dom';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import { useRowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
@@ -11,10 +12,11 @@ import {
 import { tvFocusMemory, tvSeriesFocus } from '../tvFocusMemory';
 import { tvSeriesStopMap } from '../tvSeriesScreen';
 import type { TvChip } from '../tvSeriesScreen';
+import { useTvStage } from '../tvStage';
 import { useTvFocus } from '../useTvFocus';
 import type { TvFocus, TvFocusApi, TvStopMap } from '../useTvFocus';
 import type { TvSeriesDetail } from '../tvSeriesApi';
-import { CHIP_ROW, EPISODE_ROW, REMOVE_ROW } from '../tvSeriesScreen';
+import { BACK_ROW, CHIP_ROW, EPISODE_ROW, REMOVE_ROW } from '../tvSeriesScreen';
 import { stopIndexOf } from './screenData';
 
 /**
@@ -144,8 +146,59 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
   });
 
   /**
-   * Every press on a row's own control counts as the viewer taking the screen (T83 §3).
+   * The bar above the screen (run anime-tracker-ui-v3): `↑` hands the ring to the navigation — on
+   * the back row, and (run anime-tracker-ui-v6, defeito 4) on the **first episode**, so the seam
+   * `episódio → barra` is the home's own `↑` on the first line.
    *
+   * Before this, the bar was only reachable through the back arrow: the stop map's first row had
+   * nothing above it, so `↑` clamped on the back button; and the episode row had no `up` at all, so
+   * a viewer standing on EP1 could not climb either. Now `↑` on EP1 hands the ring over, exactly
+   * like `↑` on the back row; on any other episode the same key keeps walking the list (the map's
+   * `up`), which is the negative half of the contract.
+   *
+   * The press is claimed in the capture phase, like the season's grammar, so `useTvFocus` never
+   * reads it; a press made *inside* the bar is the bar's (the guard `isInRail` answers for both
+   * navigations), and `↑` inside a row's corner is the corner's, so the hand-over only happens on
+   * the screen's own ring.
+   */
+  const stage = useTvStage();
+
+  /**
+   * The ring comes back from the bar (operator's v8 defect 3): while the bar owned it this screen
+   * painted **no** row, so the bar's `↓` finds no painted card to focus. The counter is the seam —
+   * the render that restores the paint also bumps `gridToken`, and the effect after it gives the
+   * browser's focus back to the row the ring kept.
+   */
+  const answeredGrid = useRef(0);
+  useEffect(() => {
+    if (stage.gridToken === answeredGrid.current) return;
+    answeredGrid.current = stage.gridToken;
+    if (stage.gridToken === 0 || stage.gridIntent !== 'rail') return;
+    pageRef.current
+      ?.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]')
+      ?.focus({ preventScroll: true });
+  }, [pageRef, stage.gridIntent, stage.gridToken]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'ArrowUp') return;
+      if (isInRail(event.target)) return;
+      if (subfocusRef.current?.current() !== null) return;
+      const at = ring.focused;
+      if (at === null) return;
+      const atBack = at.row === BACK_ROW;
+      const atFirstEpisode = at.row === EPISODE_ROW && at.index === 0;
+      if (!atBack && !atFirstEpisode) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stage.enterRail(0);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [ring.focused, stage, subfocusRef]);
+
+  /**
+   * Every press on a row's own control counts as the viewer taking the screen (T83 §3).
    * The ring follows the screen's "on deck" episode until the first interaction, because the first
    * paint's answer is not the answer of a moment later. A press on a control moves nothing, so it
    * used to leave that flag down — and the season read that follows a removal could carry the ring
@@ -163,19 +216,23 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
   const focusCard = ring.focusOn;
   const focusByPointer = useCallback(
     (focus: TvFocus): void => {
-      subfocusRef.current?.clear();
+      const current = ring.focused;
+      if (current?.row !== focus.row || current?.index !== focus.index) {
+        subfocusRef.current?.clear();
+      }
       focusCard(focus.row, focus.index);
     },
-    [focusCard, subfocusRef],
+    [focusCard, ring.focused, subfocusRef],
   );
   const activateByPointer = useCallback(
     (focus: TvFocus): void => {
       // A pointer is never "inside" a sub-control: it lands on the row, and on the row it activates
-      // the row.
-      focusByPointer(focus);
+      // the row. The body click also leaves the corners, even when the row was already focused.
+      subfocusRef.current?.clear();
+      focusCard(focus.row, focus.index);
       activate(focus, 'pointer');
     },
-    [activate, focusByPointer],
+    [activate, focusCard, subfocusRef],
   );
 
   /**

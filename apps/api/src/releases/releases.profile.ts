@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type { SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import { DATABASE_CONTEXT, SETTINGS_REPOSITORY } from '../db/nest.providers.js';
 import type { DatabaseContext } from '../db/index.js';

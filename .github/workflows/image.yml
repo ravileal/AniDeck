@@ -23,7 +23,7 @@ concurrency:
 env:
   # GHCR rejects uppercase path segments and repository_owner keeps the account's casing; the
   # owner here is lowercase already, so the tag is used verbatim as documented in the README.
-  IMAGE: ghcr.io/${{ github.repository_owner }}/anime-tracker-api
+  IMAGE: ghcr.io/${{ github.repository_owner }}/anideck-api
 
 jobs:
   publish:

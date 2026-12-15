@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
-import { canCancel } from '../../api/queue';
 import type { ApiError } from '../../api/client';
 import { useEpisodeTransfers } from '../episode/useEpisodeTransfers';
 import type { EpisodeData } from '../episode/useEpisodeData';
@@ -21,6 +20,9 @@ import type { SeriesRing } from './useSeriesRing';
 import type { SeriesSituationState } from './useSeriesSituation';
 import type { PendingState } from './pending';
 
+/** A screen built by a unit test needs no season read; only the live screen has one to re-run. */
+const noop = (): void => {};
+
 /** The season as the ring paints it, plus the failure dialog's open row (T87) — all readings. */
 export interface SeriesScreenOptions {
   seriesId: number;
@@ -32,6 +34,8 @@ export interface SeriesScreenOptions {
   error: ApiError | null;
   /** `true` once every identity of the season has an answer — an empty season needs it to speak. */
   answered: boolean;
+  /** Re-reads the season: the terminal queue frame asks for it, once per transition. */
+  reload?: () => void;
   situation: SeriesSituationState;
   actions: EpisodeActions;
   removal: SeriesRemoval;
@@ -67,6 +71,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     loading,
     error,
     answered,
+    reload,
     situation,
     actions,
     removal,
@@ -75,18 +80,11 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     pending,
     leaveToLibrary,
   } = options;
-  const anyDownloading = useMemo(
-    () =>
-      episodes.some(
-        (episode) =>
-          episode.download !== null &&
-          episode.download !== undefined &&
-          canCancel(episode.download.state),
-      ),
-    [episodes],
-  );
-  // The client's own verdict per row: the only evidence that may say a row is downloading.
-  const transfers = useEpisodeTransfers(seriesId, episodes, anyDownloading);
+  // The client's own verdict per row: the only evidence that may say a row is downloading. This is a
+  // continuous subscription: an operator can start a download while this screen is already open, and
+  // the season is not re-read until a row finishes — a gate on a cancelable row at mount (spec 14)
+  // would lose those frames forever. One hook keeps exactly one EventSource for the whole screen.
+  const transfers = useEpisodeTransfers(seriesId, episodes, true, reload ?? noop);
   const { removalKey, removingDelete, noticeKey, disarmDelete, deleteRow } = removal;
   /** T87: the failure's dialog is screen state now, because the ring's OK and the corner share it. */
   const [failureKey, setFailureKey] = useState<string | null>(null);

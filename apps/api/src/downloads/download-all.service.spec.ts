@@ -1,5 +1,5 @@
 import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
-import type { ParsedRelease } from '@ravileal/anime-tracker-indexers';
+import type { ParsedRelease } from '@ravileal/anideck-indexers';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../config/config.js';
 import type {
@@ -444,6 +444,7 @@ const config = {
   version: '0.0.0',
   transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
   corsOrigins: [],
+  indexers: ['nyaa', 'tokyotosho'],
 } as const satisfies AppConfig;
 
 const metadata = (anilistId: number): AnimeMetadata => ({

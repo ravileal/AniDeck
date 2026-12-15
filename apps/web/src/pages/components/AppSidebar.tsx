@@ -96,8 +96,8 @@ export function AppSidebar({ footer }: AppSidebarProps): ReactElement {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <Link
           to="/"
-          aria-label="anime-tracker"
-          title="anime-tracker"
+          aria-label="AniDeck"
+          title="AniDeck"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -111,7 +111,7 @@ export function AppSidebar({ footer }: AppSidebarProps): ReactElement {
         >
           <BrandMark />
           {expanded ? (
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>anime-tracker</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>AniDeck</span>
           ) : null}
         </Link>
 

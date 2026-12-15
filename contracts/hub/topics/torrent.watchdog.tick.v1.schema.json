@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/torrent.watchdog.tick.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/torrent.watchdog.tick.v1.schema.json",
   "title": "torrent.watchdog.tick v1",
   "description": "Published by the hub activity `torrent-watchdog-tick` every 60 s while a download is in flight, delivered to POST /api/v1/events/torrent.watchdog.tick. Informational: the pass reads the queue, never the event.",
   "type": "object",

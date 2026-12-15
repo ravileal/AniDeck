@@ -6,7 +6,7 @@ import { QueueEventService } from '../../queue/queue.events.js';
 import { QueueLifecycleService } from '../../queue/queue.lifecycle.js';
 import { QueueReadService } from '../../queue/queue.reads.js';
 import { QueueService } from '../../queue/queue.service.js';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { ImporterPort } from '../../queue/importer.port.js';
 import type { TransmissionPort } from '../../queue/transmission.port.js';
 import type { AppConfig } from '../../config/config.js';
@@ -25,7 +25,7 @@ let dir: string;
 let context: DatabaseContext;
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'anime-tracker-queue-context-'));
+  dir = mkdtempSync(join(tmpdir(), 'anideck-queue-context-'));
   context = await openDatabase({ path: join(dir, 'test.db'), migrate: true });
 });
 

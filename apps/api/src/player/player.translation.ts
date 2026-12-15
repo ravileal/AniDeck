@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { TranslationDispatcherPort, TranslationRequest } from './player.port.js';
 
 /**

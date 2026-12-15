@@ -7,7 +7,7 @@
  * `IndexerId` used to live here; it moved to `port.ts` (where the adapter contract lives) and is
  * re-exported so existing imports keep working.
  */
-export const INDEXERS_PACKAGE = '@ravileal/anime-tracker-indexers';
+export const INDEXERS_PACKAGE = '@ravileal/anideck-indexers';
 
 export type {
   IndexerAdapter,

@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,8 +6,10 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
+import { loadConfig } from '../config/config.js';
+import type { DatabaseContext } from '../db/index.js';
 import type {
   EpisodeRepository,
   ReleaseRepository,
@@ -15,14 +18,18 @@ import type {
 } from '../db/ports.js';
 import type {
   Episode,
+  NewQueueItem,
   NewSeries,
   QueueItem,
   QueueItemWithContext,
+  QueueState,
   Release,
   Series,
   SeriesUpdate,
 } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
+import { GrabService } from '../queue/grab.service.js';
+import type { TorrentWatchdogClock } from '../queue/torrent-watchdog.clock.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type {
   PlayerFileVerdict,
@@ -571,11 +578,19 @@ class FakeEpisodeRepository {
    */
   leaveFileAfterRemove = false;
 
+  /**
+   * S8.3: a concurrent writer that puts the bytes back between the unlink and the final check.
+   * The disk is the observable the delete must re-read; this hook is how the test makes the
+   * "204 with a file still on disk" state reachable instead of merely imagined.
+   */
+  onRemoveFile: (() => void) | null = null;
+
   /** One transaction in production; the double records it as one call and applies both writes. */
   async removeFile(id: number): Promise<boolean> {
     this.removedFiles.push(id);
     const row = this.rows.find((entry) => entry.id === id);
     if (row === undefined) return false;
+    this.onRemoveFile?.();
     if (this.leaveFileAfterRemove) return true;
     row.file = null;
     row.hasFile = false;
@@ -600,8 +615,14 @@ interface EpisodeHarness {
 class FakeQueueRepository {
   readonly deleted: string[] = [];
   readonly trimmed: { id: string; episodes: number[] }[] = [];
+  readonly downloadRemoved: string[] = [];
+  readonly transitions: { id: string; to: string }[] = [];
   readonly unblocked: { seriesId: number; reason: string }[] = [];
   readonly unblockedHashes: string[][] = [];
+  /** S8.3: the real blocklist state, mutated by `unblockSeries` and read back by the grab. */
+  blocked: { seriesId: number; infoHash: string; reason: string }[] = [];
+  /** S8.3: an injected failure of the required unblock — never a logged-and-swallowed error. */
+  unblockFails: Error | null = null;
 
   constructor(private items: QueueItem[] = []) {}
 
@@ -624,6 +645,19 @@ class FakeQueueRepository {
     return 0;
   }
 
+  async markDownloadRemoved(id: string): Promise<QueueItem | null> {
+    this.downloadRemoved.push(id);
+    return this.items.find((item) => item.id === id) ?? null;
+  }
+
+  async transition(id: string, to: string): Promise<QueueItem | null> {
+    this.transitions.push({ id, to });
+    const item = this.items.find((entry) => entry.id === id);
+    if (item === undefined) return null;
+    item.state = to as QueueItem['state'];
+    return item;
+  }
+
   async unblockInfoHashes(infoHashes: readonly string[]): Promise<number> {
     this.unblockedHashes.push([...infoHashes]);
     return 0;
@@ -635,7 +669,13 @@ class FakeQueueRepository {
 
   async unblockSeries(seriesId: number, reason: string): Promise<number> {
     this.unblocked.push({ seriesId, reason });
-    return 1;
+    if (this.unblockFails !== null) throw this.unblockFails;
+    const before = this.blocked.length;
+    // Mutate in place: the grab fake reads this same array, so the 409 disappearance is observed
+    // through the shared blocklist rather than through a re-pointed fake.
+    const kept = this.blocked.filter((row) => row.seriesId !== seriesId || row.reason !== reason);
+    this.blocked.splice(0, this.blocked.length, ...kept);
+    return before - this.blocked.length;
   }
 }
 
@@ -646,6 +686,8 @@ class FakeQueueRepository {
  */
 class FakePlayerSessions implements PlayerSessionPort {
   readonly released: (string | null | undefined)[][] = [];
+  /** Spec 49: torrent-index purges the delete asked for, in call order. */
+  readonly purged: [string, number][] = [];
   /** `true` = the player confirmed; `false` = it could not be told (the delete still succeeds). */
   complete = true;
   /** Simulates a port that throws, which the delete must swallow. */
@@ -661,6 +703,12 @@ class FakePlayerSessions implements PlayerSessionPort {
       pending: this.complete ? 0 : 1,
       incomplete: !this.complete,
     };
+  }
+
+  async purgeTorrentIndex(infoHash: string, index: number): Promise<boolean> {
+    this.purged.push([infoHash, index]);
+    if (this.failWith !== null) throw this.failWith;
+    return this.complete;
   }
 
   async retryPendingSessions(): Promise<number> {
@@ -711,6 +759,88 @@ const buildEpisodeHarness = (
     transmission: null,
   });
   return { service, episodes, queue: queueRepo, published, sessions: sessionPort };
+};
+
+/**
+ * S8.3: the real `GrabService` reading the very blocklist array the delete fake unblocks. One array,
+ * two consumers — a `409 release_blocked: target_exists` can only stop appearing when the DELETE
+ * actually removed the row, and the same `POST /queue` call is the observable on both sides.
+ */
+const targetExistsGrab = (
+  blocked: { seriesId: number; infoHash: string; reason: string }[],
+  release: Release,
+  published: { topic: string; payload: unknown; key: string }[],
+): { grab: GrabService; created: NewQueueItem[] } => {
+  const created: NewQueueItem[] = [];
+  const items = new Map<string, QueueItem>();
+  let next = 0;
+  const makeItem = (input: NewQueueItem): QueueItem => {
+    const item = {
+      id: `grab-${(next += 1)}`,
+      seriesId: input.seriesId,
+      releaseId: input.releaseId ?? null,
+      season: input.season ?? 1,
+      episodes: [...(input.episodes ?? [])],
+      magnet: input.magnet ?? null,
+      torrentUrl: input.torrentUrl ?? null,
+      infoHash: input.infoHash ?? null,
+      state: 'queued',
+      attempts: 0,
+      lastError: null,
+      queuePriority: 0,
+      jumpedAt: null,
+      createdAt: '2026-10-30T03:00:00.000Z',
+      updatedAt: '2026-10-30T03:00:00.000Z',
+    } as QueueItem;
+    items.set(item.id, item);
+    return item;
+  };
+  const database = {
+    knex: () => ({
+      where: (_column: string, value: string) => ({
+        first: async () => blocked.find((row) => row.infoHash === value),
+      }),
+    }),
+    releases: { findById: async () => release },
+    series: { findById: async () => seriesRow({ id: release.seriesId }) },
+    queue: {
+      findActiveByRelease: async () => null,
+      findActiveByEpisode: async () => null,
+      create: async (input: NewQueueItem) => {
+        created.push(input);
+        return makeItem(input);
+      },
+      transition: async (
+        id: string,
+        to: string,
+        options: { lastError?: string | null } = {},
+      ): Promise<QueueItem | null> => {
+        const item = items.get(id);
+        if (item === undefined) return null;
+        const updated = {
+          ...item,
+          state: to,
+          lastError: options.lastError === undefined ? item.lastError : options.lastError,
+        } as QueueItem;
+        items.set(id, updated);
+        return updated;
+      },
+      listTransitions: async () => [],
+      list: async (filter?: { state?: QueueState }) =>
+        [...items.values()].filter(
+          (row) => filter?.state === undefined || row.state === filter.state,
+        ),
+    },
+  } as unknown as DatabaseContext;
+  const publisher = {
+    publish: async (topic: string, payload: unknown, options: { idempotencyKey: string }) => {
+      published.push({ topic, payload, key: options.idempotencyKey });
+      return { eventId: published.length, status: 202 };
+    },
+  } as unknown as EventPublisherPort;
+  const clock = { wake: async () => undefined } as unknown as TorrentWatchdogClock;
+  const config = loadConfig({ LIBRARY_PATH: '/library', ANIME_INPLACE: '0' });
+  return { grab: new GrabService({ database, publisher, clock, config }), created };
 };
 
 /** Nest's error body, whatever exception type carried it. */
@@ -913,6 +1043,7 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
             // T25.3: the row names no other episode, so nothing is left to keep alive.
             torrent_path: null,
             torrent_action: 'remove',
+            torrent_delete_data: false,
           },
         },
       ]);
@@ -1170,6 +1301,187 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
   });
 });
 
+/**
+ * S8.3 — a `target_exists` refusal is a state of the system, not a log line. A delete that cannot
+ * clear it must not answer 204, and a delete that answers 204 must have proved the file is gone on
+ * disk as well as in the row. The three observables are measured before, during and after.
+ */
+describe('SeriesService — target_exists must not survive a delete (S8.3)', () => {
+  const HASH = 'abcdef0123456789abcdef0123456789abcdef01';
+  const blockedRow = { seriesId: 1, infoHash: HASH, reason: 'target_exists' };
+  const fileRow = (path: string) => ({
+    id: 9,
+    episodeId: 11,
+    path,
+    sourcePath: null,
+    size: 5,
+    quality: '1080p',
+    releaseGroup: 'SubsPlease',
+    importedAt: '2026-10-30T03:10:00.000Z',
+  });
+  const withFile = (path: string): Episode[] => [episode({ hasFile: true, file: fileRow(path) })];
+
+  /** The same refusal from the same grab, before or after the delete — one observable, two states. */
+  const blocked409 = async (grab: GrabService, created: NewQueueItem[]): Promise<void> => {
+    expect(await errorBody(grab.grab({ releaseId: 1 }))).toEqual({
+      error: 'release_blocked',
+      message: 'release_blocked: target_exists',
+    });
+    expect(created).toEqual([]);
+  };
+
+  /** The queue rows that a rejected unblock must never have deleted or trimmed. */
+  const expectRowsIntact = async (queue: FakeQueueRepository, ids: readonly string[]) => {
+    expect((await queue.listBySeriesWithContext()).map((item) => item.id)).toEqual([...ids]);
+    expect(queue.deleted).toEqual([]);
+    expect(queue.trimmed).toEqual([]);
+  };
+
+  /** No 204 may be backed by a dirty blocklist, a trimmed row, a file or a published removal. */
+  const expectUntouched = async (
+    episodes: FakeEpisodeRepository,
+    published: unknown[],
+    path: string,
+    queue: FakeQueueRepository,
+    ids: readonly string[],
+  ): Promise<void> => {
+    expect(queue.unblocked).toEqual([{ seriesId: 1, reason: 'target_exists' }]);
+    expect(queue.blocked).toEqual([blockedRow]);
+    expect(queue.unblockedHashes).toHaveLength(1);
+    await expectRowsIntact(queue, ids);
+    expect(episodes.removedFiles).toEqual([]);
+    expect(episodes.rows[0]).toMatchObject({ hasFile: true });
+    expect(await fileExists(path)).toBe(true);
+    expect(published).toEqual([]);
+  };
+
+  const expectEnoentSuccess = async (path: string, directory: string): Promise<void> => {
+    const gone = buildEpisodeHarness(seriesRow({ id: 1 }), withFile(path), directory);
+    expect(await fileExists(path)).toBe(false);
+    await expect(gone.service.deleteEpisodeFile(1, 1, 1)).resolves.toBeUndefined();
+    expect(await fileExists(path)).toBe(false);
+    expect(gone.episodes.rows[0]).toMatchObject({ hasFile: false, file: null });
+    expect(gone.queue.unblocked).toEqual([{ seriesId: 1, reason: 'target_exists' }]);
+  };
+
+  const blockedGrab = (path: string, directory: string) => {
+    const queue = new FakeQueueRepository();
+    queue.blocked = [{ ...blockedRow }];
+    const published: { topic: string; payload: unknown; key: string }[] = [];
+    const { service } = buildEpisodeHarness(seriesRow({ id: 1 }), withFile(path), directory, queue);
+    const release = {
+      ...(queueItem().release as Release),
+      id: 1,
+      seriesId: 1,
+      infoHash: HASH,
+      parsed: { season: 1, episodes: [1] } as Release['parsed'],
+    };
+    const { grab, created } = targetExistsGrab(queue.blocked, release, published);
+    return { service, queue, grab, created };
+  };
+
+  it('propagates a failed target_exists unblock and writes nothing — no false 204', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-target-exists-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const queue = new FakeQueueRepository([
+        queueItem({ id: 'queue-single', episodes: [1], state: 'imported' }),
+        queueItem({ id: 'queue-pack', episodes: [1, 2], state: 'imported' }),
+      ]);
+      queue.blocked = [{ ...blockedRow }];
+      queue.unblockFails = new Error('blocklist write failed');
+      const { service, episodes, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        withFile(path),
+        directory,
+        queue,
+      );
+
+      // ANTES: the refusal, both queue rows and the episode's file are all still visible.
+      expect(queue.blocked).toHaveLength(1);
+      expect(await fileExists(path)).toBe(true);
+      expect(episodes.rows[0]).toMatchObject({ hasFile: true });
+      await expectRowsIntact(queue, ['queue-single', 'queue-pack']);
+
+      await expect(service.deleteEpisodeFile(1, 1, 1)).rejects.toThrow('blocklist write failed');
+
+      // DEPOIS: the required unblock failed before any row was settled, so the blocklist keeps
+      // its refusal, both rows are intact, the file stays and no event claims a removal.
+      await expectUntouched(episodes, published, path, queue, ['queue-single', 'queue-pack']);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('counts ENOENT as success but refuses a delete whose file is still on disk', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-target-exists-'));
+    const missing = join(directory, 'gone.mkv');
+    const restored = join(directory, 'restored.mkv');
+    await writeFile(restored, 'video');
+    const restoredDuringDelete: boolean[] = [];
+    try {
+      // ANTES/DEPOIS — ENOENT: the file is already gone, and the delete still clears both writes.
+      await expectEnoentSuccess(missing, directory);
+
+      // DURANTE: a concurrent writer puts the bytes back after the unlink. The row says no file,
+      // but the disk still has one — the state a 204 must never describe.
+      const present = buildEpisodeHarness(seriesRow({ id: 1 }), withFile(restored), directory);
+      present.episodes.onRemoveFile = () => {
+        restoredDuringDelete.push(true);
+        writeFileSync(restored, 'video');
+      };
+      expect(await fileExists(restored)).toBe(true);
+      expect(await errorBody(present.service.deleteEpisodeFile(1, 1, 1))).toEqual({
+        error: 'file_not_removed',
+      });
+      expect(restoredDuringDelete).toEqual([true]);
+      expect(await fileExists(restored)).toBe(true);
+      expect(present.published).toEqual([]);
+      expect(present.queue.unblocked).toEqual([{ seriesId: 1, reason: 'target_exists' }]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the same 409 while a failed unblock left the refusal row in place', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-target-exists-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const { service, queue, grab, created } = blockedGrab(path, directory);
+      // ANTES: the honest 409, with no queue row written behind it.
+      await blocked409(grab, created);
+      // DURANTE: a delete whose unblock fails cannot pretend the refusal went away.
+      queue.unblockFails = new Error('blocklist write failed');
+      await expect(service.deleteEpisodeFile(1, 1, 1)).rejects.toThrow('blocklist write failed');
+      expect(queue.blocked).toEqual([blockedRow]);
+      await blocked409(grab, created);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('enqueues the same release after a successful DELETE cleared the refusal', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-target-exists-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const { service, queue, grab, created } = blockedGrab(path, directory);
+      await blocked409(grab, created);
+      // DEPOIS: the same DELETE now clears the row; the same grab enqueues with no stale error.
+      await expect(service.deleteEpisodeFile(1, 1, 1)).resolves.toBeUndefined();
+      expect(queue.blocked).toEqual([]);
+      const outcome = await grab.grab({ releaseId: 1 });
+      expect(outcome.created).toBe(true);
+      expect(outcome.item.lastError).toBeNull();
+      expect(created).toHaveLength(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('SeriesService — deleting a series removes its torrents (T25.2)', () => {
   const episodeFile = (id: number, episodeId: number, path: string) => ({
     id,
@@ -1237,6 +1549,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
           // Sole file of its torrent: the client may drop it.
           torrent_path: null,
           torrent_action: 'remove',
+          torrent_delete_data: true,
         },
         key: 'file:9:removed',
       });
@@ -1247,6 +1560,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
         download_id: 'queue-2',
         torrent_path: null,
         torrent_action: 'remove',
+        torrent_delete_data: true,
       });
       expect(published[2]?.payload).toMatchObject({ event: 'SeriesDelete', deleted_files: true });
       expect(await fileExists(first)).toBe(false);
@@ -1396,6 +1710,66 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
     }
   });
 
+  it('trims the deleted episode from a live row the keep verdict preserves (S71)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-pack-live-'));
+    const first = join(directory, 'E01.mkv');
+    const second = join(directory, 'E02.mkv');
+    await writeFile(first, 'one');
+    await writeFile(second, 'two');
+    try {
+      const { service, published, queue } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({ id: 11, number: 1, hasFile: true, file: episodeFile(9, 11, first) }),
+          episode({ id: 12, number: 2, hasFile: true, file: episodeFile(10, 12, second) }),
+        ],
+        directory,
+        [queueItem({ episodes: [1, 2], state: 'downloading' })],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 2);
+
+      expect(published[0]?.payload).toMatchObject({ torrent_action: 'keep' });
+      // The live row stays downloading the pack, but the deleted number leaves its roster:
+      // a later grab/cancel reselect must never re-want the deleted file through this row.
+      expect(queue.trimmed).toEqual([{ id: 'queue-1', episodes: [1] }]);
+      expect(queue.transitions).toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('trims the deleted episode from a live row it keeps alive for its active sibling (spec 50)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-pack-retire-'));
+    const second = join(directory, 'E02.mkv');
+    await writeFile(second, 'two');
+    try {
+      const { service, published, queue } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({ id: 11, number: 1, hasFile: false, file: null }),
+          episode({ id: 12, number: 2, hasFile: true, file: episodeFile(10, 12, second) }),
+        ],
+        directory,
+        [queueItem({ episodes: [1, 2], state: 'downloading' })],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 2);
+
+      // Spec 50: the live row still names episode 1, so the torrent stays — the delete only
+      // trims episode 2 from its roster. Nothing is retired and no download is stamped removed.
+      expect(published[0]?.payload).toMatchObject({
+        torrent_action: 'keep',
+        torrent_delete_data: false,
+      });
+      expect(queue.trimmed).toEqual([{ id: 'queue-1', episodes: [1] }]);
+      expect(queue.downloadRemoved).toEqual([]);
+      expect(queue.transitions).toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('removes the torrent when the deleted file was the last of the pack', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'anime-pack-'));
     const first = join(directory, 'E01.mkv');
@@ -1440,7 +1814,13 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
         directory,
         [
           queueItem({ id: 'queue-pack', episodes: [2, 3] }),
-          queueItem({ id: 'queue-single', episodes: [1] }),
+          // A genuinely separate torrent: its own hash, so episode 1's file is not pack data.
+          queueItem({
+            id: 'queue-single',
+            episodes: [1],
+            infoHash: '2222222222222222222222222222222222222222',
+            release: null,
+          }),
         ],
       );
 
@@ -1477,8 +1857,8 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
 
       const removed = published.filter((entry) => entry.topic === 'file.removed');
       expect(removed.map((entry) => entry.payload)).toMatchObject([
-        { episodes: [1], torrent_action: 'keep' },
-        { episodes: [2], torrent_action: 'remove' },
+        { episodes: [1], torrent_action: 'keep', torrent_delete_data: false },
+        { episodes: [2], torrent_action: 'remove', torrent_delete_data: true },
       ]);
     } finally {
       await rm(directory, { recursive: true, force: true });

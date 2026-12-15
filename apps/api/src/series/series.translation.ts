@@ -1,6 +1,7 @@
 import type { Provider } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
+import { fetchWithTrace } from '../common/trace-fetch.js';
 
 /**
  * The stack translator, as the metadata refresh needs it (T41).
@@ -13,7 +14,7 @@ import type { AppConfig } from '../config/config.js';
  */
 
 /** DI token; inject with `@Inject(TRANSLATOR_CLIENT)`. */
-export const TRANSLATOR_CLIENT = Symbol('ANIME_TRACKER_TRANSLATOR_CLIENT');
+export const TRANSLATOR_CLIENT = Symbol('ANIDECK_TRANSLATOR_CLIENT');
 
 /** Budget of one translation call. A 2 000-character synopsis is well under the model's latency. */
 export const TRANSLATOR_TIMEOUT_MS = 30_000;
@@ -50,7 +51,7 @@ export class TranslatorClient implements TranslatorPort {
 
   private async translateChunk(text: string): Promise<string | null> {
     try {
-      const response = await fetch(`${this.url}/cues`, {
+      const response = await fetchWithTrace(`${this.url}/cues`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({ cues: [{ id: '0', start: 0, end: 0, text }] }),

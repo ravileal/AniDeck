@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# T8.1 — end-to-end proof of the anime-tracker sandbox.
+# T8.1 — end-to-end proof of the AniDeck sandbox.
 #
 # Boots (or validates) the isolated compose stack and walks one real release
 # through every hop of the pipeline, asserting each one:
@@ -157,12 +157,12 @@ FIXTURE_MAX_BYTES=409600
 TRACKER_URL="http://127.0.0.1:$TRANSMISSION_RPC_PORT/announce"
 FIXTURE_HOST_FILE="$SANDBOX_DOWNLOADS/anime/$FIXTURE_NAME"
 FIXTURE_CONTAINER_FILE="/downloads/anime/$FIXTURE_NAME"
-TORRENT_CONTAINER_FILE=/tmp/anime-tracker-t81-fixture.torrent
+TORRENT_CONTAINER_FILE=/tmp/anideck-t81-fixture.torrent
 
 HUB_DB="$SANDBOX_DIR/data/hub/event-hub.db"
-API_DB="$SANDBOX_DIR/data/api/anime-tracker.db"
+API_DB="$SANDBOX_DIR/data/api/anideck.db"
 
-TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/anime-tracker-e2e.XXXXXX")
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/anideck-e2e.XXXXXX")
 # The queue-stream step keeps one SSE client in the background; `fail` exits through this trap too,
 # so the client is killed and its files removed on every path, not only on success.
 STREAM_PID=
@@ -188,10 +188,10 @@ command -v ffprobe >/dev/null || fail bootstrap "ffprobe is not installed (fixtu
 compose_service_id() { "${COMPOSE[@]}" ps -q "$1" 2>/dev/null | head -n 1; }
 
 ensure_api_image() {
-	if docker image inspect anime-tracker-api:local >/dev/null 2>&1; then
+	if docker image inspect anideck-api:local >/dev/null 2>&1; then
 		return 0
 	fi
-	printf '[e2e] building anime-tracker-api:local (first run)\n'
+	printf '[e2e] building anideck-api:local (first run)\n'
 	"${COMPOSE[@]}" build api
 }
 
@@ -985,7 +985,7 @@ while [ "$SECONDS" -lt "$deadline" ]; do
 	sleep 3
 done
 if [ -z "$pt_track_line" ]; then
-	translator_tail=$(docker logs --since "$RUN_STARTED_AT" --tail 5 anime-sandbox-translator 2>&1 |
+	translator_tail=$(docker logs --since "$RUN_STARTED_AT" --tail 5 anideck-sandbox-translator 2>&1 |
 		tr '\n' '|' || true)
 	fail translate "$EXPECTED_PATH has no Portuguese subtitle track after 120s (subtitle tracks: $(ffprobe -v error -select_streams s -show_entries stream=index:stream_tags=language,title -of csv=p=0 "$EXPECTED_PATH" 2>/dev/null | tr '\n' ' ')); translator log tail: ${translator_tail:-unavailable}"
 fi
@@ -1011,8 +1011,8 @@ PT_SAMPLE=$(awk 'NF && $0 !~ /^[0-9]+$/ && $0 !~ /-->/ && $0 !~ /^[0-9]{2}:/ {pr
 deadline=$((SECONDS + 30))
 TRANSLATE_LINE=
 while [ -z "$TRANSLATE_LINE" ] && [ "$SECONDS" -lt "$deadline" ]; do
-	translator_logs=$(docker logs --since "$RUN_STARTED_AT" anime-sandbox-translator 2>&1) ||
-		fail translate "docker logs anime-sandbox-translator failed (is the translator service running?)"
+	translator_logs=$(docker logs --since "$RUN_STARTED_AT" anideck-sandbox-translator 2>&1) ||
+		fail translate "docker logs anideck-sandbox-translator failed (is the translator service running?)"
 	printf '%s\n' "$translator_logs" >"$TMP_DIR/translator.log"
 	TRANSLATE_LINE=$(python3 - "$TMP_DIR/translator.log" "$FIXTURE_IMPORTED_NAME" <<'PY'
 import re, sys
@@ -1091,7 +1091,7 @@ try:
 except Exception:
     rows = []
 for row in rows:
-    if row.get("event_id") != int(sys.argv[2]) or row.get("subscriber") != "anime-tracker-airing":
+    if row.get("event_id") != int(sys.argv[2]) or row.get("subscriber") != "anideck-airing":
         continue
     print(f"{row.get('id')}|{row.get('status')}|{row.get('attempts')}|{row.get('output') or ''}|{row.get('last_error') or ''}")
     break
@@ -1123,7 +1123,7 @@ IFS='|' read -r AIRING_DELIVERY_ID _ AIRING_ATTEMPTS AIRING_OUTPUT AIRING_ERROR 
 AIRING_HTTP=$(sqlite3 "file:$HUB_DB?mode=ro" \
 	"SELECT coalesce(status_http, 0) FROM attempts WHERE delivery_id = $AIRING_DELIVERY_ID ORDER BY attempt_number DESC LIMIT 1;" 2>/dev/null || true)
 AIRING_FRAGMENT=${AIRING_OUTPUT:-http ${AIRING_HTTP:-0}}
-ok "airing (activity airing-scan every 30 min, run event $AIRING_EVENT_ID 202, delivery $AIRING_DELIVERY_ID anime-tracker-airing delivered in $AIRING_ATTEMPTS attempt(s), api $AIRING_FRAGMENT)"
+ok "airing (activity airing-scan every 30 min, run event $AIRING_EVENT_ID 202, delivery $AIRING_DELIVERY_ID anideck-airing delivered in $AIRING_ATTEMPTS attempt(s), api $AIRING_FRAGMENT)"
 
 # --- 13. scheduled auto-download (T10.5) ---------------------------------------------
 # The activity does not only refresh: a due episode of a monitored series with auto_download on is
@@ -1141,7 +1141,7 @@ FIXTURE_E02_NAME='[E2E] Yagate Kimi ni Naru - S01E02 [BD][1080p][x265][PT-BR][E2
 E02_GUID='e2e:t10.5:fixture-e02'
 E02_HOST_FILE="$SANDBOX_DOWNLOADS/anime/$FIXTURE_E02_NAME"
 E02_CONTAINER_FILE="/downloads/anime/$FIXTURE_E02_NAME"
-E02_TORRENT_CONTAINER_FILE=/tmp/anime-tracker-t105-fixture-e02.torrent
+E02_TORRENT_CONTAINER_FILE=/tmp/anideck-t105-fixture-e02.torrent
 
 # Zeros on purpose (T13.4): this step asserts queue mechanics, not media, and a real MKV would only
 # make it slower. Nothing indexes or translates it, so it must stay a file with no streams at all.
@@ -1365,7 +1365,7 @@ try:
 except Exception:
     rows = []
 for row in rows:
-    if row.get("event_id") != int(sys.argv[2]) or row.get("subscriber") != "anime-tracker-airing":
+    if row.get("event_id") != int(sys.argv[2]) or row.get("subscriber") != "anideck-airing":
         continue
     print(f"{row.get('status')}|{row.get('last_error') or ''}")
     break

@@ -3,7 +3,7 @@ import * as domain from './index.js';
 
 describe('domain package', () => {
   it('is wired under its workspace name', () => {
-    expect(domain.DOMAIN_PACKAGE).toBe('@ravileal/anime-tracker-domain');
+    expect(domain.DOMAIN_PACKAGE).toBe('@ravileal/anideck-domain');
   });
 
   it('exports the whole shared vocabulary from the barrel', () => {
@@ -12,9 +12,11 @@ describe('domain package', () => {
       'CANCELLED_BY_USER',
       'DOMAIN_PACKAGE',
       'DomainError',
+      'GRAB_ACTIVE_STATES',
       'IMPORT_ELIGIBLE_STATES',
       'InvalidQueueStateError',
       'InvalidTransitionError',
+      'LIVE_DOWNLOAD_STATES',
       'QUEUE_STATES',
       'RETRY_STATE',
       'TRANSITIONS',
@@ -23,10 +25,15 @@ describe('domain package', () => {
       'canTransition',
       'cancelQueueItem',
       'episodeKey',
+      'isGrabActiveState',
+      'isLiveDownloadState',
+      'isPlayableAnswer',
       'isQueueState',
       'isTerminal',
+      'isWatchableNow',
       'nextStates',
       'normaliseInfoHash',
+      'normaliseInfoHashOrNull',
       'shouldImport',
       'validateQueueState',
     ]);

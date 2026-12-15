@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/media.added.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/media.added.v1.schema.json",
   "title": "media.added v1",
   "description": "Published when a series is tracked (POST /api/v1/series). `path` is the series folder under LIBRARY_PATH. Idempotency key `series:<id>:added`.",
   "type": "object",

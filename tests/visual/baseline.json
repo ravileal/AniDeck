@@ -178,14 +178,14 @@
   },
   "/tv@1280x800": {
     "grid": {
-      "columns": 4,
-      "gap": 24,
-      "width": 1192,
+      "columns": 5,
+      "gap": 22,
+      "width": 1280,
       "box": {
-        "x": 88,
-        "y": 639,
-        "w": 1192,
-        "h": 1803
+        "x": 0,
+        "y": 438,
+        "w": 1280,
+        "h": 1068
       }
     },
     "boxes": {
@@ -196,37 +196,37 @@
         "h": 800
       },
       "home": {
-        "x": 88,
-        "y": 0,
-        "w": 1192,
-        "h": 800
+        "x": 0,
+        "y": 88,
+        "w": 1280,
+        "h": 712
       },
-      "rail": {
+      "nav": {
         "x": 0,
         "y": 0,
-        "w": 88,
-        "h": 800
+        "w": 1280,
+        "h": 88
       },
       "recent": {
-        "x": 88,
-        "y": 24,
-        "w": 1192,
-        "h": 538
+        "x": 0,
+        "y": 100,
+        "w": 1280,
+        "h": 276
       },
       "shelf": {
-        "x": 88,
-        "y": 594,
-        "w": 1192,
-        "h": 1849
+        "x": 0,
+        "y": 394,
+        "w": 1280,
+        "h": 1112
       },
       "shelfTile": {
-        "x": 136,
-        "y": 639,
-        "w": 256,
-        "h": 433
+        "x": 64,
+        "y": 452,
+        "w": 180,
+        "h": 330
       }
     },
-    "minFont": 17,
+    "minFont": 13,
     "below12": {
       "count": 0,
       "sizes": {}
@@ -234,9 +234,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #060e18 ×1 (aside)",
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×15 (span)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×16 (button)",
+      "borderColor #ffffff ×1 (div)"
     ]
   },
   "/@1440x900": {
@@ -371,14 +371,14 @@
   },
   "/tv@1440x900": {
     "grid": {
-      "columns": 6,
-      "gap": 24,
-      "width": 1352,
+      "columns": 5,
+      "gap": 28,
+      "width": 1440,
       "box": {
-        "x": 88,
-        "y": 539,
-        "w": 1352,
-        "h": 1046
+        "x": 0,
+        "y": 460,
+        "w": 1440,
+        "h": 1203
       }
     },
     "boxes": {
@@ -389,37 +389,37 @@
         "h": 900
       },
       "home": {
-        "x": 88,
-        "y": 0,
-        "w": 1352,
-        "h": 900
+        "x": 0,
+        "y": 88,
+        "w": 1440,
+        "h": 812
       },
-      "rail": {
+      "nav": {
         "x": 0,
         "y": 0,
-        "w": 88,
-        "h": 900
+        "w": 1440,
+        "h": 88
       },
       "recent": {
-        "x": 88,
-        "y": 24,
-        "w": 1352,
-        "h": 438
+        "x": 0,
+        "y": 100,
+        "w": 1440,
+        "h": 298
       },
       "shelf": {
-        "x": 88,
-        "y": 494,
-        "w": 1352,
-        "h": 1092
+        "x": 0,
+        "y": 416,
+        "w": 1440,
+        "h": 1247
       },
       "shelfTile": {
-        "x": 136,
-        "y": 539,
-        "w": 189,
-        "h": 333
+        "x": 64,
+        "y": 474,
+        "w": 210,
+        "h": 375
       }
     },
-    "minFont": 17,
+    "minFont": 13,
     "below12": {
       "count": 0,
       "sizes": {}
@@ -427,9 +427,9 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #060e18 ×1 (aside)",
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×15 (span)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×16 (button)",
+      "borderColor #ffffff ×1 (div)"
     ]
   },
   "/queue@1440x900": {
@@ -771,50 +771,52 @@
     "boxes": {
       "preview": {
         "x": 0,
-        "y": 0,
+        "y": 88,
         "w": 1440,
-        "h": 900
+        "h": 812
       },
       "body": {
-        "x": 48,
-        "y": 48,
-        "w": 1344,
-        "h": 804
+        "x": 163,
+        "y": 233,
+        "w": 1114,
+        "h": 595
       },
       "poster": {
-        "x": 48,
-        "y": 48,
-        "w": 280,
-        "h": 420
+        "x": 163,
+        "y": 233,
+        "w": 360,
+        "h": 540
       },
       "title": {
-        "x": 368,
-        "y": 89,
+        "x": 563,
+        "y": 281,
         "w": 714,
-        "h": 47
+        "h": 60
       },
       "actions": {
-        "x": 368,
-        "y": 366,
+        "x": 563,
+        "y": 611,
         "w": 714,
-        "h": 324
+        "h": 217
       },
       "firstAction": {
-        "x": 368,
-        "y": 366,
+        "x": 563,
+        "y": 611,
         "w": 714,
-        "h": 100
+        "h": 102
       }
     },
-    "minFont": 17,
+    "minFont": 18,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (section)",
-      "backgroundColor #ffffff ×3 (img)"
+      "backgroundColor #08111c ×4 (section)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×2 (button)",
+      "borderColor #ffffff ×4 (div)"
     ]
   },
   "/tv/play@1440x900": {
@@ -845,9 +847,9 @@
         "h": 73
       },
       "back": {
-        "x": 588,
+        "x": 657,
         "y": 462,
-        "w": 265,
+        "w": 127,
         "h": 72
       }
     },
@@ -866,12 +868,12 @@
     "grid": {
       "columns": 6,
       "gap": 24,
-      "width": 1352,
+      "width": 1440,
       "box": {
-        "x": 88,
-        "y": 142,
-        "w": 1352,
-        "h": 1763
+        "x": 0,
+        "y": 236,
+        "w": 1440,
+        "h": 1643
       }
     },
     "boxes": {
@@ -881,55 +883,54 @@
         "w": 1440,
         "h": 900
       },
-      "rail": {
+      "nav": {
         "x": 0,
         "y": 0,
-        "w": 88,
-        "h": 900
+        "w": 1440,
+        "h": 88
       },
       "season": {
-        "x": 88,
-        "y": 0,
-        "w": 1352,
-        "h": 900
+        "x": 0,
+        "y": 88,
+        "w": 1440,
+        "h": 812
       },
       "head": {
-        "x": 88,
-        "y": 24,
-        "w": 1352,
-        "h": 94
+        "x": 0,
+        "y": 120,
+        "w": 1440,
+        "h": 88
       },
       "wall": {
-        "x": 88,
-        "y": 142,
-        "w": 1352,
-        "h": 1763
+        "x": 0,
+        "y": 236,
+        "w": 1440,
+        "h": 1643
       },
       "firstTile": {
-        "x": 136,
-        "y": 142,
-        "w": 189,
-        "h": 423
+        "x": 64,
+        "y": 236,
+        "w": 199,
+        "h": 381
       },
       "foot": {
-        "x": 88,
-        "y": 1928,
-        "w": 1352,
-        "h": 72
+        "x": 0,
+        "y": 1906,
+        "w": 1440,
+        "h": 96
       }
     },
-    "minFont": 14,
+    "minFont": 13,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #040a12 ×2 (span)",
-      "backgroundColor #060e18 ×1 (aside)",
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×42 (button)",
-      "color #ffffff ×1 (p)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×3 (button)",
+      "borderColor #ffffff ×1 (div)",
+      "color #0b0d12 ×1 (button)"
     ]
   },
   "/tv/series/2@1440x900": {
@@ -937,61 +938,61 @@
     "boxes": {
       "series": {
         "x": 0,
-        "y": 0,
+        "y": 88,
         "w": 1440,
-        "h": 900
+        "h": 812
       },
       "info": {
         "x": 64,
-        "y": 48,
+        "y": 136,
         "w": 682,
-        "h": 804
+        "h": 716
       },
       "title": {
         "x": 64,
-        "y": 217,
+        "y": 261,
         "w": 682,
         "h": 96
       },
       "meta": {
         "x": 64,
-        "y": 331,
+        "y": 375,
         "w": 682,
         "h": 29
       },
       "next": {
         "x": 64,
-        "y": 377,
+        "y": 421,
         "w": 682,
         "h": 33
       },
       "chips": {
         "x": 64,
-        "y": 542,
+        "y": 586,
         "w": 682,
         "h": 58
       },
       "firstChip": {
         "x": 64,
-        "y": 542,
+        "y": 586,
         "w": 173,
         "h": 58
       },
       "list": {
         "x": 799,
-        "y": 102,
+        "y": 184,
         "w": 577,
-        "h": 750
+        "h": 668
       },
       "firstRow": {
         "x": 807,
-        "y": -126,
+        "y": -85,
         "w": 561,
         "h": 125
       },
       "resumedRow": {
         "x": 803,
-        "y": 413,
+        "y": 454,
         "w": 568,
         "h": 127
       }
@@ -1003,16 +1004,14 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×1 (p)",
-      "backgroundColor #090b10 ×13 (span)",
-      "backgroundColor #0a0c10 ×1 (button)",
-      "backgroundColor #ffffff ×46 (li)",
-      "borderColor #ffffff ×5 (button)",
+      "backgroundColor #090b10 ×14 (div)",
+      "backgroundColor #0a0c10 ×2 (button)",
+      "backgroundColor #ffffff ×47 (button)",
+      "borderColor #ffffff ×6 (div)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
-      "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×36 (li)"
+      "color #e8eef6 ×35 (li)"
     ]
   },
   "/anilist/16498@1280x800": {
@@ -1307,50 +1306,52 @@
     "boxes": {
       "preview": {
         "x": 0,
-        "y": 0,
+        "y": 88,
         "w": 1280,
-        "h": 800
+        "h": 712
       },
       "body": {
-        "x": 48,
-        "y": 48,
-        "w": 1184,
-        "h": 704
+        "x": 83,
+        "y": 210,
+        "w": 1114,
+        "h": 595
       },
       "poster": {
-        "x": 48,
-        "y": 48,
-        "w": 280,
-        "h": 420
+        "x": 83,
+        "y": 210,
+        "w": 360,
+        "h": 540
       },
       "title": {
-        "x": 368,
-        "y": 89,
+        "x": 483,
+        "y": 258,
         "w": 714,
-        "h": 47
+        "h": 60
       },
       "actions": {
-        "x": 368,
-        "y": 366,
+        "x": 483,
+        "y": 588,
         "w": 714,
-        "h": 324
+        "h": 217
       },
       "firstAction": {
-        "x": 368,
-        "y": 366,
+        "x": 483,
+        "y": 588,
         "w": 714,
-        "h": 100
+        "h": 102
       }
     },
-    "minFont": 17,
+    "minFont": 18,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (section)",
-      "backgroundColor #ffffff ×3 (img)"
+      "backgroundColor #08111c ×4 (section)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×2 (button)",
+      "borderColor #ffffff ×4 (div)"
     ]
   },
   "/tv/play@1280x800": {
@@ -1381,9 +1382,9 @@
         "h": 73
       },
       "back": {
-        "x": 508,
+        "x": 577,
         "y": 412,
-        "w": 265,
+        "w": 127,
         "h": 72
       }
     },
@@ -1402,12 +1403,12 @@
     "grid": {
       "columns": 4,
       "gap": 24,
-      "width": 1192,
+      "width": 1280,
       "box": {
-        "x": 88,
-        "y": 142,
-        "w": 1192,
-        "h": 2709
+        "x": 0,
+        "y": 236,
+        "w": 1280,
+        "h": 2598
       }
     },
     "boxes": {
@@ -1417,55 +1418,54 @@
         "w": 1280,
         "h": 800
       },
-      "rail": {
+      "nav": {
         "x": 0,
         "y": 0,
-        "w": 88,
-        "h": 800
+        "w": 1280,
+        "h": 88
       },
       "season": {
-        "x": 88,
-        "y": 0,
-        "w": 1192,
-        "h": 800
+        "x": 0,
+        "y": 88,
+        "w": 1280,
+        "h": 712
       },
       "head": {
-        "x": 88,
-        "y": 24,
-        "w": 1192,
-        "h": 94
+        "x": 0,
+        "y": 120,
+        "w": 1280,
+        "h": 88
       },
       "wall": {
-        "x": 88,
-        "y": 142,
-        "w": 1192,
-        "h": 2709
+        "x": 0,
+        "y": 236,
+        "w": 1280,
+        "h": 2598
       },
       "firstTile": {
-        "x": 136,
-        "y": 142,
-        "w": 256,
-        "h": 523
+        "x": 64,
+        "y": 236,
+        "w": 270,
+        "h": 488
       },
       "foot": {
-        "x": 88,
-        "y": 2875,
-        "w": 1192,
-        "h": 72
+        "x": 0,
+        "y": 2862,
+        "w": 1280,
+        "h": 96
       }
     },
-    "minFont": 14,
+    "minFont": 13,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #040a12 ×2 (span)",
-      "backgroundColor #060e18 ×1 (aside)",
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×42 (button)",
-      "color #ffffff ×1 (p)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×3 (button)",
+      "borderColor #ffffff ×1 (div)",
+      "color #0b0d12 ×1 (button)"
     ]
   },
   "/tv/series/2@1280x800": {
@@ -1473,61 +1473,61 @@
     "boxes": {
       "series": {
         "x": 0,
-        "y": 0,
+        "y": 88,
         "w": 1280,
-        "h": 800
+        "h": 712
       },
       "info": {
         "x": 64,
-        "y": 48,
+        "y": 136,
         "w": 599,
-        "h": 704
+        "h": 616
       },
       "title": {
         "x": 64,
-        "y": 172,
+        "y": 216,
         "w": 599,
         "h": 85
       },
       "meta": {
         "x": 64,
-        "y": 275,
+        "y": 319,
         "w": 599,
         "h": 29
       },
       "next": {
         "x": 64,
-        "y": 322,
+        "y": 366,
         "w": 599,
         "h": 33
       },
       "chips": {
         "x": 64,
-        "y": 487,
+        "y": 531,
         "w": 599,
         "h": 58
       },
       "firstChip": {
         "x": 64,
-        "y": 487,
+        "y": 531,
         "w": 173,
         "h": 58
       },
       "list": {
         "x": 709,
-        "y": 102,
+        "y": 184,
         "w": 507,
-        "h": 650
+        "h": 568
       },
       "firstRow": {
         "x": 717,
-        "y": -176,
+        "y": -135,
         "w": 491,
         "h": 125
       },
       "resumedRow": {
         "x": 714,
-        "y": 363,
+        "y": 404,
         "w": 497,
         "h": 127
       }
@@ -1539,16 +1539,14 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×1 (p)",
-      "backgroundColor #090b10 ×13 (span)",
-      "backgroundColor #0a0c10 ×1 (button)",
-      "backgroundColor #ffffff ×46 (li)",
-      "borderColor #ffffff ×5 (button)",
+      "backgroundColor #090b10 ×14 (div)",
+      "backgroundColor #0a0c10 ×2 (button)",
+      "backgroundColor #ffffff ×47 (button)",
+      "borderColor #ffffff ×6 (div)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
-      "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×36 (li)"
+      "color #e8eef6 ×35 (li)"
     ]
   },
   "/anilist/16498@1920x1080": {
@@ -2020,50 +2018,52 @@
     "boxes": {
       "preview": {
         "x": 0,
-        "y": 0,
+        "y": 88,
         "w": 1920,
-        "h": 1080
+        "h": 992
       },
       "body": {
-        "x": 48,
-        "y": 48,
-        "w": 1824,
-        "h": 984
+        "x": 403,
+        "y": 323,
+        "w": 1114,
+        "h": 595
       },
       "poster": {
-        "x": 48,
-        "y": 48,
-        "w": 280,
-        "h": 420
+        "x": 403,
+        "y": 323,
+        "w": 360,
+        "h": 540
       },
       "title": {
-        "x": 368,
-        "y": 89,
+        "x": 803,
+        "y": 371,
         "w": 714,
-        "h": 47
+        "h": 60
       },
       "actions": {
-        "x": 368,
-        "y": 366,
+        "x": 803,
+        "y": 701,
         "w": 714,
-        "h": 324
+        "h": 217
       },
       "firstAction": {
-        "x": 368,
-        "y": 366,
+        "x": 803,
+        "y": 701,
         "w": 714,
-        "h": 100
+        "h": 102
       }
     },
-    "minFont": 17,
+    "minFont": 18,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #08111c ×1 (section)",
-      "backgroundColor #ffffff ×3 (img)"
+      "backgroundColor #08111c ×4 (section)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×2 (button)",
+      "borderColor #ffffff ×4 (div)"
     ]
   },
   "/tv/play@1920x1080": {
@@ -2094,9 +2094,9 @@
         "h": 73
       },
       "back": {
-        "x": 828,
+        "x": 897,
         "y": 552,
-        "w": 265,
+        "w": 127,
         "h": 72
       }
     },
@@ -2115,12 +2115,12 @@
     "grid": {
       "columns": 6,
       "gap": 24,
-      "width": 1832,
+      "width": 1920,
       "box": {
-        "x": 88,
-        "y": 115,
-        "w": 1832,
-        "h": 2243
+        "x": 0,
+        "y": 214,
+        "w": 1920,
+        "h": 2123
       }
     },
     "boxes": {
@@ -2130,55 +2130,54 @@
         "w": 1920,
         "h": 1080
       },
-      "rail": {
+      "nav": {
         "x": 0,
         "y": 0,
-        "w": 88,
-        "h": 1080
+        "w": 1920,
+        "h": 88
       },
       "season": {
-        "x": 88,
-        "y": 0,
-        "w": 1832,
-        "h": 1080
+        "x": 0,
+        "y": 88,
+        "w": 1920,
+        "h": 992
       },
       "head": {
-        "x": 88,
-        "y": 24,
-        "w": 1832,
-        "h": 67
+        "x": 0,
+        "y": 120,
+        "w": 1920,
+        "h": 66
       },
       "wall": {
-        "x": 88,
-        "y": 115,
-        "w": 1832,
-        "h": 2243
+        "x": 0,
+        "y": 214,
+        "w": 1920,
+        "h": 2123
       },
       "firstTile": {
-        "x": 136,
-        "y": 115,
-        "w": 269,
-        "h": 543
+        "x": 64,
+        "y": 214,
+        "w": 279,
+        "h": 501
       },
       "foot": {
-        "x": 88,
-        "y": 2381,
-        "w": 1832,
-        "h": 72
+        "x": 0,
+        "y": 2365,
+        "w": 1920,
+        "h": 96
       }
     },
-    "minFont": 14,
+    "minFont": 13,
     "below12": {
       "count": 0,
       "sizes": {}
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #040a12 ×2 (span)",
-      "backgroundColor #060e18 ×1 (aside)",
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×42 (button)",
-      "color #ffffff ×1 (p)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×3 (button)",
+      "borderColor #ffffff ×1 (div)",
+      "color #0b0d12 ×1 (button)"
     ]
   },
   "/tv/series/2@1920x1080": {
@@ -2186,61 +2185,61 @@
     "boxes": {
       "series": {
         "x": 0,
-        "y": 0,
+        "y": 88,
         "w": 1920,
-        "h": 1080
+        "h": 992
       },
       "info": {
         "x": 64,
-        "y": 48,
+        "y": 136,
         "w": 932,
-        "h": 984
+        "h": 896
       },
       "title": {
         "x": 64,
-        "y": 292,
+        "y": 336,
         "w": 932,
         "h": 125
       },
       "meta": {
         "x": 64,
-        "y": 435,
+        "y": 479,
         "w": 932,
         "h": 29
       },
       "next": {
         "x": 64,
-        "y": 482,
+        "y": 526,
         "w": 932,
         "h": 33
       },
       "chips": {
         "x": 64,
-        "y": 647,
+        "y": 691,
         "w": 932,
         "h": 58
       },
       "firstChip": {
         "x": 64,
-        "y": 647,
+        "y": 691,
         "w": 173,
         "h": 58
       },
       "list": {
         "x": 1068,
-        "y": 102,
+        "y": 184,
         "w": 788,
-        "h": 930
+        "h": 848
       },
       "firstRow": {
         "x": 1076,
-        "y": -36,
+        "y": 5,
         "w": 772,
         "h": 125
       },
       "resumedRow": {
         "x": 1071,
-        "y": 503,
+        "y": 544,
         "w": 782,
         "h": 127
       }
@@ -2252,28 +2251,26 @@
     },
     "overflowX": 0,
     "offToken": [
-      "backgroundColor #000000 ×1 (p)",
-      "backgroundColor #090b10 ×13 (span)",
-      "backgroundColor #0a0c10 ×1 (button)",
-      "backgroundColor #ffffff ×46 (li)",
-      "borderColor #ffffff ×5 (button)",
+      "backgroundColor #090b10 ×14 (div)",
+      "backgroundColor #0a0c10 ×2 (button)",
+      "backgroundColor #ffffff ×47 (button)",
+      "borderColor #ffffff ×6 (div)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
-      "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×36 (li)"
+      "color #e8eef6 ×35 (li)"
     ]
   },
   "/tv@1920x1080": {
     "grid": {
-      "columns": 6,
-      "gap": 24,
-      "width": 1832,
+      "columns": 7,
+      "gap": 28,
+      "width": 1920,
       "box": {
-        "x": 88,
-        "y": 659,
-        "w": 1832,
-        "h": 1406
+        "x": 0,
+        "y": 460,
+        "w": 1920,
+        "h": 802
       }
     },
     "boxes": {
@@ -2284,37 +2281,37 @@
         "h": 1080
       },
       "home": {
-        "x": 88,
-        "y": 0,
-        "w": 1832,
-        "h": 1080
+        "x": 0,
+        "y": 88,
+        "w": 1920,
+        "h": 992
       },
-      "rail": {
+      "nav": {
         "x": 0,
         "y": 0,
-        "w": 88,
-        "h": 1080
+        "w": 1920,
+        "h": 88
       },
       "recent": {
-        "x": 88,
-        "y": 24,
-        "w": 1832,
-        "h": 558
+        "x": 0,
+        "y": 100,
+        "w": 1920,
+        "h": 298
       },
       "shelf": {
-        "x": 88,
-        "y": 614,
-        "w": 1832,
-        "h": 1452
+        "x": 0,
+        "y": 416,
+        "w": 1920,
+        "h": 846
       },
       "shelfTile": {
-        "x": 136,
-        "y": 659,
-        "w": 269,
-        "h": 453
+        "x": 64,
+        "y": 474,
+        "w": 210,
+        "h": 375
       }
     },
-    "minFont": 17,
+    "minFont": 13,
     "below12": {
       "count": 0,
       "sizes": {}
@@ -2322,9 +2319,784 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #000000 ×2 (span)",
-      "backgroundColor #060e18 ×1 (aside)",
-      "backgroundColor #08111c ×1 (div)",
-      "backgroundColor #ffffff ×15 (span)"
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×16 (button)",
+      "borderColor #ffffff ×1 (div)"
+    ]
+  },
+  "/anilist/16498@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 513
+      },
+      "header": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 55
+      },
+      "title": {
+        "x": 1218,
+        "y": 24,
+        "w": 193,
+        "h": 33
+      },
+      "subtitle": {
+        "x": 1218,
+        "y": 59,
+        "w": 193,
+        "h": 20
+      },
+      "add": {
+        "x": 2553,
+        "y": 24,
+        "w": 175,
+        "h": 36
+      },
+      "card": {
+        "x": 1176,
+        "y": 119,
+        "w": 1552,
+        "h": 418
+      }
+    },
+    "minFont": 11,
+    "below12": {
+      "count": 15,
+      "sizes": {
+        "11px": 15
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "color #04231d ×2 (button)"
+    ]
+  },
+  "/@3840x2160": {
+    "grid": {
+      "columns": 8,
+      "gap": 20,
+      "width": 1552,
+      "box": {
+        "x": 1176,
+        "y": 361,
+        "w": 1552,
+        "h": 900
+      }
+    },
+    "boxes": {
+      "page": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 1237
+      },
+      "header": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 56
+      },
+      "title": {
+        "x": 1176,
+        "y": 24,
+        "w": 247,
+        "h": 36
+      },
+      "resume": {
+        "x": 1176,
+        "y": 120,
+        "w": 1552,
+        "h": 181
+      },
+      "resumeCard": {
+        "x": 1176,
+        "y": 157,
+        "w": 1552,
+        "h": 144
+      },
+      "grid": {
+        "x": 1176,
+        "y": 361,
+        "w": 1552,
+        "h": 900
+      },
+      "card": {
+        "x": 1176,
+        "y": 361,
+        "w": 177,
+        "h": 383
+      },
+      "cardTitle": {
+        "x": 1178,
+        "y": 646,
+        "w": 173,
+        "h": 36
+      }
+    },
+    "minFont": 12,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "color #04231d ×2 (button)"
+    ]
+  },
+  "/nao-existe@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 167
+      },
+      "title": {
+        "x": 1871,
+        "y": 64,
+        "w": 161,
+        "h": 21
+      },
+      "description": {
+        "x": 1847,
+        "y": 93,
+        "w": 210,
+        "h": 18
+      },
+      "action": {
+        "x": 1859,
+        "y": 127,
+        "w": 186,
+        "h": 24
+      },
+      "link": {
+        "x": 1859,
+        "y": 128,
+        "w": 186,
+        "h": 22
+      }
+    },
+    "minFont": 12,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": []
+  },
+  "/queue@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 474
+      },
+      "header": {
+        "x": 1176,
+        "y": 25,
+        "w": 160,
+        "h": 27
+      },
+      "list": {
+        "x": 1176,
+        "y": 68,
+        "w": 1552,
+        "h": 430
+      },
+      "row": {
+        "x": 1176,
+        "y": 68,
+        "w": 1552,
+        "h": 137
+      },
+      "rowCard": {
+        "x": 1176,
+        "y": 68,
+        "w": 1552,
+        "h": 137
+      }
+    },
+    "minFont": 11,
+    "below12": {
+      "count": 12,
+      "sizes": {
+        "11px": 12
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #f59e0b ×3 (span)",
+      "color #f59e0b ×3 (span)"
+    ]
+  },
+  "/scoring@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 1409
+      },
+      "header": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 55
+      },
+      "title": {
+        "x": 1176,
+        "y": 24,
+        "w": 221,
+        "h": 33
+      },
+      "actions": {
+        "x": 2394,
+        "y": 24,
+        "w": 334,
+        "h": 36
+      },
+      "tabs": {
+        "x": 1176,
+        "y": 119,
+        "w": 1552,
+        "h": 36
+      },
+      "panel": {
+        "x": 1176,
+        "y": 171,
+        "w": 1552,
+        "h": 1262
+      },
+      "card": {
+        "x": 1176,
+        "y": 211,
+        "w": 1552,
+        "h": 926
+      }
+    },
+    "minFont": 8,
+    "below12": {
+      "count": 28,
+      "sizes": {
+        "11px": 18,
+        "8px": 10
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #4f7cff ×4 (span)",
+      "color #04231d ×2 (button)",
+      "color #4f7cff ×4 (span)",
+      "color #ffffff ×6 (button)"
+    ]
+  },
+  "/season@3840x2160": {
+    "grid": {
+      "columns": 5,
+      "gap": 16,
+      "width": 1552,
+      "box": {
+        "x": 1176,
+        "y": 171,
+        "w": 1552,
+        "h": 537
+      }
+    },
+    "boxes": {
+      "page": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 683
+      },
+      "header": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 55
+      },
+      "title": {
+        "x": 1176,
+        "y": 24,
+        "w": 317,
+        "h": 33
+      },
+      "subtitle": {
+        "x": 1176,
+        "y": 59,
+        "w": 317,
+        "h": 20
+      },
+      "tabs": {
+        "x": 1176,
+        "y": 119,
+        "w": 1552,
+        "h": 36
+      },
+      "wall": {
+        "x": 1176,
+        "y": 171,
+        "w": 1552,
+        "h": 537
+      },
+      "firstCard": {
+        "x": 1176,
+        "y": 171,
+        "w": 298,
+        "h": 537
+      }
+    },
+    "minFont": 11,
+    "below12": {
+      "count": 1,
+      "sizes": {
+        "11px": 1
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #22c55e ×1 (span)",
+      "color #22c55e ×1 (span)"
+    ]
+  },
+  "/series/2/scoring@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 1408
+      },
+      "header": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 55
+      },
+      "title": {
+        "x": 1218,
+        "y": 24,
+        "w": 489,
+        "h": 33
+      },
+      "actions": {
+        "x": 2394,
+        "y": 24,
+        "w": 334,
+        "h": 36
+      },
+      "tabs": {
+        "x": 1176,
+        "y": 202,
+        "w": 1552,
+        "h": 36
+      },
+      "panel": {
+        "x": 1176,
+        "y": 254,
+        "w": 1552,
+        "h": 1179
+      },
+      "card": {
+        "x": 1176,
+        "y": 333,
+        "w": 301,
+        "h": 586
+      }
+    },
+    "minFont": 8,
+    "below12": {
+      "count": 74,
+      "sizes": {
+        "8px": 62,
+        "11px": 12
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #182847 ×1 (div)",
+      "borderColor #4f7cff ×1 (div)",
+      "color #04231d ×2 (button)",
+      "color #4f7cff ×5 (div)"
+    ]
+  },
+  "/series/2@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 1251
+      },
+      "hero": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 230
+      },
+      "heroCard": {
+        "x": 1176,
+        "y": 24,
+        "w": 1552,
+        "h": 230
+      },
+      "title": {
+        "x": 1305,
+        "y": 71,
+        "w": 444,
+        "h": 36
+      },
+      "table": {
+        "x": 1198,
+        "y": 364,
+        "w": 1508,
+        "h": 889
+      },
+      "firstRow": {
+        "x": 1198,
+        "y": 401,
+        "w": 1508,
+        "h": 65
+      }
+    },
+    "minFont": 11,
+    "below12": {
+      "count": 18,
+      "sizes": {
+        "11px": 18
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #22c55e ×6 (span)",
+      "backgroundColor #7f7f7f ×13 (button)",
+      "backgroundColor #f59e0b ×1 (span)",
+      "backgroundColor #ffffff ×2 (span)",
+      "color #22c55e ×6 (span)",
+      "color #f59e0b ×1 (span)",
+      "color #ffffff ×4 (button)"
+    ]
+  },
+  "/tv/anilist/16498@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "preview": {
+        "x": 0,
+        "y": 88,
+        "w": 3840,
+        "h": 2072
+      },
+      "body": {
+        "x": 1363,
+        "y": 863,
+        "w": 1114,
+        "h": 595
+      },
+      "poster": {
+        "x": 1363,
+        "y": 863,
+        "w": 360,
+        "h": 540
+      },
+      "title": {
+        "x": 1763,
+        "y": 911,
+        "w": 714,
+        "h": 60
+      },
+      "actions": {
+        "x": 1763,
+        "y": 1241,
+        "w": 714,
+        "h": 217
+      },
+      "firstAction": {
+        "x": 1763,
+        "y": 1241,
+        "w": 714,
+        "h": 102
+      }
+    },
+    "minFont": 18,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #08111c ×4 (section)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×2 (button)",
+      "borderColor #ffffff ×4 (div)"
+    ]
+  },
+  "/tv/play@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "play": {
+        "x": 0,
+        "y": 0,
+        "w": 3840,
+        "h": 2160
+      },
+      "host": {
+        "x": 0,
+        "y": 0,
+        "w": 3840,
+        "h": 2160
+      },
+      "notice": {
+        "x": 0,
+        "y": 0,
+        "w": 3840,
+        "h": 2160
+      },
+      "text": {
+        "x": 1600,
+        "y": 996,
+        "w": 641,
+        "h": 73
+      },
+      "back": {
+        "x": 1857,
+        "y": 1092,
+        "w": 127,
+        "h": 72
+      }
+    },
+    "minFont": 24,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #000000 ×2 (section)",
+      "color #f4f4f5 ×3 (div)"
+    ]
+  },
+  "/tv/season@3840x2160": {
+    "grid": {
+      "columns": 6,
+      "gap": 24,
+      "width": 3840,
+      "box": {
+        "x": 0,
+        "y": 214,
+        "w": 3840,
+        "h": 4039
+      }
+    },
+    "boxes": {
+      "shell": {
+        "x": 0,
+        "y": 0,
+        "w": 3840,
+        "h": 2160
+      },
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "w": 3840,
+        "h": 88
+      },
+      "season": {
+        "x": 0,
+        "y": 88,
+        "w": 3840,
+        "h": 2072
+      },
+      "head": {
+        "x": 0,
+        "y": 120,
+        "w": 3840,
+        "h": 66
+      },
+      "wall": {
+        "x": 0,
+        "y": 214,
+        "w": 3840,
+        "h": 4039
+      },
+      "firstTile": {
+        "x": 64,
+        "y": 214,
+        "w": 599,
+        "h": 979
+      },
+      "foot": {
+        "x": 0,
+        "y": 4281,
+        "w": 3840,
+        "h": 96
+      }
+    },
+    "minFont": 13,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×3 (button)",
+      "borderColor #ffffff ×1 (div)",
+      "color #0b0d12 ×1 (button)"
+    ]
+  },
+  "/tv/series/2@3840x2160": {
+    "grid": null,
+    "boxes": {
+      "series": {
+        "x": 0,
+        "y": 88,
+        "w": 3840,
+        "h": 2072
+      },
+      "info": {
+        "x": 64,
+        "y": 136,
+        "w": 1930,
+        "h": 1976
+      },
+      "title": {
+        "x": 64,
+        "y": 908,
+        "w": 1930,
+        "h": 62
+      },
+      "meta": {
+        "x": 64,
+        "y": 988,
+        "w": 1930,
+        "h": 29
+      },
+      "next": {
+        "x": 64,
+        "y": 1035,
+        "w": 1930,
+        "h": 33
+      },
+      "chips": {
+        "x": 64,
+        "y": 1199,
+        "w": 1930,
+        "h": 58
+      },
+      "firstChip": {
+        "x": 64,
+        "y": 1199,
+        "w": 173,
+        "h": 58
+      },
+      "list": {
+        "x": 2143,
+        "y": 252,
+        "w": 1633,
+        "h": 1793
+      },
+      "firstRow": {
+        "x": 2151,
+        "y": 276,
+        "w": 1617,
+        "h": 125
+      },
+      "resumedRow": {
+        "x": 2141,
+        "y": 815,
+        "w": 1637,
+        "h": 127
+      }
+    },
+    "minFont": 13,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #090b10 ×14 (div)",
+      "backgroundColor #0a0c10 ×2 (button)",
+      "backgroundColor #ffffff ×47 (button)",
+      "borderColor #ffffff ×6 (div)",
+      "color #0b0d12 ×3 (span)",
+      "color #a7b0be ×13 (span)",
+      "color #c8d2e0 ×3 (span)",
+      "color #e8eef6 ×35 (li)"
+    ]
+  },
+  "/tv@3840x2160": {
+    "grid": {
+      "columns": 15,
+      "gap": 28,
+      "width": 3840,
+      "box": {
+        "x": 0,
+        "y": 460,
+        "w": 3840,
+        "h": 401
+      }
+    },
+    "boxes": {
+      "shell": {
+        "x": 0,
+        "y": 0,
+        "w": 3840,
+        "h": 2160
+      },
+      "home": {
+        "x": 0,
+        "y": 88,
+        "w": 3840,
+        "h": 2072
+      },
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "w": 3840,
+        "h": 88
+      },
+      "recent": {
+        "x": 0,
+        "y": 100,
+        "w": 3840,
+        "h": 298
+      },
+      "shelf": {
+        "x": 0,
+        "y": 416,
+        "w": 3840,
+        "h": 445
+      },
+      "shelfTile": {
+        "x": 64,
+        "y": 474,
+        "w": 210,
+        "h": 375
+      }
+    },
+    "minFont": 13,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #000000 ×2 (span)",
+      "backgroundColor #090b10 ×1 (div)",
+      "backgroundColor #ffffff ×16 (button)",
+      "borderColor #ffffff ×1 (div)"
     ]
   }
 }

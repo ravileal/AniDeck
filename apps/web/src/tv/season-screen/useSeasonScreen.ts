@@ -4,9 +4,9 @@ import { currentSeasonWindow, fetchSeries } from '../../api/series';
 import { useApi } from '../../state/useApi';
 import type { AnimeMetadataDTO } from '../../api/types';
 import { useTvReady } from '../TvShellPage';
+import { useTvPageHistory } from '../tvPageHistory';
 import type { SeasonViewProps } from './SeasonView';
 import { TV_SEASON_STOP_ROWS } from './seasonStopMap';
-import { useSeasonAdd } from './useSeasonAdd';
 import { useSeasonRingLoad, useSeasonSentinel } from './useSeasonLazyList';
 import { useSeasonRing } from './useSeasonRing';
 import { useSeasonRail } from './useSeasonRail';
@@ -35,9 +35,9 @@ export interface SeasonScreenOptions {
  * cour halfway down and coming back puts the viewer where they were.
  *
  * Nothing here decides *what* the screen says: the state lives in the hooks beside this file
- * (`useSeasonWindows` for the pages, `useSeasonAdd` for the one write, `useSeasonRing` for the
- * remote, `useSeasonRail` for the capture-phase grammar, `useSeasonScrollMemory` for the per-cour
- * offset) and `SeasonView` paints the object this returns.
+ * (`useSeasonWindows` for the pages, `useSeasonRing` for the remote, `useSeasonRail` for the
+ * capture-phase grammar, `useSeasonScrollMemory` for the per-cour offset) and `SeasonView` paints
+ * the object this returns.
  */
 export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonViewProps {
   const navigate = useNavigate();
@@ -82,7 +82,8 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
     [library.data],
   );
   const visible = active.entries;
-  const add = useSeasonAdd({ visible, tracked });
+  /* The library read is the only source of the «Na biblioteca» mark now (v8: no add verb here). */
+  const isOwned = useCallback((anilistId: number): boolean => tracked.has(anilistId), [tracked]);
 
   /**
    * The shell's splash leaves on the first answer: this screen is a `/tv` destination too, and a
@@ -103,9 +104,8 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
   const selectWindow = useCallback(
     (window: SeasonWindow): void => {
       moveWindow(window);
-      add.setInAdd(null);
     },
-    [add.setInAdd, moveWindow],
+    [moveWindow],
   );
 
   const selectTab = useCallback(
@@ -123,9 +123,11 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
     [navigate, search],
   );
 
+  /* S57: Voltar unwinds the visit stack (the shelf when reached from it); deep link falls back to it. */
+  const history = useTvPageHistory();
   const leaveForShelf = useCallback((): void => {
-    navigate({ pathname: '/tv', search });
-  }, [navigate, search]);
+    navigate(history.popReturn(`/tv${search}`));
+  }, [history, navigate, search]);
 
   /* --- the ring -------------------------------------------------------------- */
 
@@ -147,17 +149,8 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
   useSeasonRingLoad({ focused: ring.focused, tileCount: visible.length, loadMore });
   useSeasonScrollMemory({ activeKey, sectionRef, entryCount: visible.length });
 
-  /** A move of the ring — or another window — puts the action away. */
-  useEffect(() => {
-    add.setInAdd(null);
-  }, [activeKey, add.setInAdd, focusedIndex, focusedRow]);
-
   useSeasonRail({
-    addIndex: add.inAdd,
-    setAddIndex: add.setInAdd,
     visible,
-    add: add.add,
-    canAdd: add.canAdd,
     focused: ring.focused,
     columnsForRow,
     stage,
@@ -170,9 +163,10 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
   const emptyLabel =
     active.error !== null
       ? `Não foi possível carregar a temporada: ${active.error}`
-      : active.loading
-        ? 'Carregando…'
-        : 'Nenhum anime nesta temporada.';
+      : 'Nenhum anime nesta temporada.';
+
+  /* The wall is being read and has nothing yet: the screen paints the mode's one loading block. */
+  const loading = active.loading && visible.length === 0;
 
   const retry = useCallback((): void => {
     loadPage(selected, Math.max(1, active.page + 1));
@@ -190,15 +184,12 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
     ring,
     gridRow: TV_SEASON_STOP_ROWS.grid,
     emptyLabel,
-    addError: add.addError,
-    adding: add.adding,
-    inAdd: add.inAdd,
-    isOwned: add.isOwned,
+    loading,
+    isOwned,
     onFocus: ring.focusOn,
     onSelectTab: selectTab,
     onSelectWindow: selectWindow,
     onOpen: openPreview,
-    onAdd: add.add,
     onRetry: retry,
   };
 }

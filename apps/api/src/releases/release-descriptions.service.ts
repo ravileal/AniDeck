@@ -5,8 +5,8 @@ import {
   descriptionSubtitleVerdict,
   fetchReleaseDescription,
   supportsDescription,
-} from '@ravileal/anime-tracker-indexers';
-import type { ReleaseDescription } from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
+import type { ReleaseDescription } from '@ravileal/anideck-indexers';
 import { DESCRIPTION_REPOSITORY } from '../db/nest.providers.js';
 import type { DescriptionCacheRepository } from '../db/ports.js';
 import { mapLimit } from './map-limit.js';
@@ -36,7 +36,7 @@ import type {
  */
 
 /** Injection token for the page reader, so tests never touch the network. */
-export const RELEASE_DESCRIPTION_FETCHER = 'ANIME_TRACKER_RELEASE_DESCRIPTION_FETCHER';
+export const RELEASE_DESCRIPTION_FETCHER = 'ANIDECK_RELEASE_DESCRIPTION_FETCHER';
 
 /** The candidate and fetcher shapes, defined once for the service and its reference hop. */
 export type {

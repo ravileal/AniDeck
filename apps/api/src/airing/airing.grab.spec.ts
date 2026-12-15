@@ -1,5 +1,5 @@
 import { BadGatewayException, ConflictException } from '@nestjs/common';
-import type { ParsedRelease } from '@ravileal/anime-tracker-indexers';
+import type { ParsedRelease } from '@ravileal/anideck-indexers';
 import { describe, expect, it, vi } from 'vitest';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem, Series } from '../db/types.js';

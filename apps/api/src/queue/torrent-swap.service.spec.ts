@@ -7,18 +7,18 @@ import type { GrabOutcome, GrabService } from './grab.service.js';
 import type { ReleaseDto } from '../releases/releases.dto.js';
 import type { ReleasesService } from '../releases/releases.service.js';
 import type { TransmissionPort } from './transmission.port.js';
-import {
-  NO_CANDIDATE,
-  NO_HEALTHY_PEERS,
-  TORRENT_SWAPPED,
-  TorrentSwapService,
-} from './torrent-swap.service.js';
+import { TORRENT_SWAPPED, TorrentSwapService } from './torrent-swap.service.js';
 
 /**
- * T28.3 — the ordered effects of a swap: remove first (best effort), pick the best candidate while
- * excluding dead hashes, grab through the single writer with the chain fields, mark the old row
- * `swapped`, and append the swap row. The no-candidate path always leaves `failed` + a
- * `no_candidate` swap row, never an orphan.
+ * T28.3 — the ordered effects of a swap: pick the best candidate while excluding dead hashes,
+ * grab through the single writer with the chain fields, remove the dropped torrent only after a
+ * replacement exists, mark the old row `swapped`, and append the swap row.
+ *
+ * Peer-aware (S56) — with no usable candidate (or a failed grab) the current torrent is KEPT:
+ * no removal, no transition, no swap row, so the item is never failed for lack of an alternative
+ * and the watchdog keeps probing it. The only health failure left is the watchdog's swap cap.
+ * An `idle`/stalled torrent (seeds known, download not moving) is replaced only by a candidate
+ * whose feed seeders beat the seeds the current trackers actually report.
  *
  * T39 — the dropped hash is **not** blocklisted: "no peers now" is transient, and a `blocklist`
  * row turned a few bad minutes into a permanent `409 release_blocked`.
@@ -28,6 +28,7 @@ const NOW_ISO = '2026-11-06T10:10:00.000Z';
 const HASH = 'abcdef0123456789abcdef0123456789abcdef01';
 const BLOCKED = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const CANDIDATE = 'cccccccccccccccccccccccccccccccccccccccc';
+const HEALTHY = 'dddddddddddddddddddddddddddddddddddddddd';
 
 const item = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   id: 'old-download',
@@ -233,13 +234,14 @@ const build = (
 };
 
 describe('TorrentSwapService.swap — success', () => {
-  it('performs the effects in order: remove, pick, grab', async () => {
+  it('picks and grabs before removing the dropped torrent', async () => {
     const harness = build();
 
     const swap = await harness.service.swap(item(), health());
 
-    expect(harness.events.slice(0, 3)).toEqual(['remove', 'list', 'grab']);
-    expect(swap.reason).toBe('no_peers');
+    expect(harness.events.slice(0, 2)).toEqual(['list', 'grab']);
+    expect(harness.events.indexOf('remove')).toBeGreaterThan(harness.events.indexOf('grab'));
+    expect(swap?.reason).toBe('no_peers');
   });
 
   it('excludes the dropped infohash and every blocked one from the candidates', async () => {
@@ -304,7 +306,7 @@ describe('TorrentSwapService.swap — success', () => {
       }),
     );
     expect(swap).toMatchObject({ nextDownloadId: 'new-download', reason: 'no_peers' });
-    expect(swap.details).toMatchObject({ peersConnected: 0, ageSeconds: 540 });
+    expect(swap?.details).toMatchObject({ peersConnected: 0, ageSeconds: 540 });
   });
 
   it('does not blocklist the dropped hash: no_healthy_peers is transient (T39)', async () => {
@@ -321,7 +323,7 @@ describe('TorrentSwapService.swap — success', () => {
     const swap = await harness.service.swap(item(), health());
 
     expect(harness.grab).toHaveBeenCalledTimes(1);
-    expect(swap.nextDownloadId).toBe('new-download');
+    expect(swap?.nextDownloadId).toBe('new-download');
   });
 
   it('accepts a stopped incomplete verdict, and refuses a stopped complete one (T39)', async () => {
@@ -331,7 +333,7 @@ describe('TorrentSwapService.swap — success', () => {
       item(),
       health({ verdict: 'stopped', status: 0, statusName: 'stopped', percent: 0 }),
     );
-    expect(swap.reason).toBe('stopped');
+    expect(swap?.reason).toBe('stopped');
 
     const complete = build();
     await expect(
@@ -352,29 +354,21 @@ describe('TorrentSwapService.swap — success', () => {
   });
 });
 
-describe('TorrentSwapService.swap — no candidate', () => {
-  it('marks the row failed and records no_candidate with a null destination', async () => {
+describe('TorrentSwapService.swap — no candidate (keep the current torrent)', () => {
+  it('keeps the row and the torrent when no candidate covers the episode', async () => {
     const harness = build({ stored: [releaseDto(7, HASH)], refreshed: [] });
 
     const swap = await harness.service.swap(item(), health());
 
+    expect(swap).toBeNull();
     expect(harness.grab).not.toHaveBeenCalled();
-    expect(harness.transition).toHaveBeenCalledWith('old-download', 'failed', {
-      lastError: NO_HEALTHY_PEERS,
-    });
-    expect(harness.recordSwap).toHaveBeenCalledWith(
-      expect.objectContaining({
-        downloadId: 'old-download',
-        nextDownloadId: null,
-        reason: NO_CANDIDATE,
-      }),
-    );
-    expect(swap).toMatchObject({ nextDownloadId: null, reason: NO_CANDIDATE });
-    // The dropped hash is not blocklisted either: a retry is allowed as soon as peers return (T39).
+    expect(harness.remove).not.toHaveBeenCalled();
+    expect(harness.transition).not.toHaveBeenCalled();
+    expect(harness.recordSwap).not.toHaveBeenCalled();
     expect(harness.block).not.toHaveBeenCalled();
   });
 
-  it('treats a failed refresh as no candidate instead of throwing', async () => {
+  it('treats a failed refresh as no candidate instead of throwing or failing the row', async () => {
     const harness = build({
       stored: [releaseDto(7, HASH)],
       refreshFails: new Error('indexers_unavailable'),
@@ -382,33 +376,105 @@ describe('TorrentSwapService.swap — no candidate', () => {
 
     const swap = await harness.service.swap(item(), health());
 
-    expect(swap.reason).toBe(NO_CANDIDATE);
-    expect(harness.transition).toHaveBeenCalledWith('old-download', 'failed', {
-      lastError: NO_HEALTHY_PEERS,
-    });
+    expect(swap).toBeNull();
+    expect(harness.remove).not.toHaveBeenCalled();
+    expect(harness.transition).not.toHaveBeenCalled();
   });
 
-  it('does not orphan the run when the grab throws', async () => {
+  it('keeps the current torrent when the replacement grab throws', async () => {
     const harness = build({ grabFails: new Error('hub_unavailable') });
 
     const swap = await harness.service.swap(item(), health());
 
-    expect(swap.reason).toBe(NO_CANDIDATE);
-    expect(harness.transition).toHaveBeenCalledWith('old-download', 'failed', {
-      lastError: NO_HEALTHY_PEERS,
-    });
-    expect(harness.recordSwap).toHaveBeenCalledTimes(1);
-    expect(harness.recordSwap).toHaveBeenCalledWith(
-      expect.objectContaining({ nextDownloadId: null, reason: NO_CANDIDATE }),
-    );
+    expect(swap).toBeNull();
+    expect(harness.remove).not.toHaveBeenCalled();
+    expect(harness.transition).not.toHaveBeenCalled();
+    expect(harness.recordSwap).not.toHaveBeenCalled();
   });
 
   it('refuses a healthy verdict: only a bad probe can accuse a torrent', async () => {
     const harness = build();
 
-    await expect(harness.service.swap(item(), health({ verdict: 'healthy' }))).rejects.toThrow(
-      /bad verdict/,
-    );
+    await expect(
+      harness.service.swap(
+        item(),
+        health({ verdict: 'healthy', rateDownload: 1_000, idleSeconds: 0 }),
+      ),
+    ).rejects.toThrow(/bad verdict/);
     expect(harness.events).toEqual([]);
+  });
+});
+
+describe('TorrentSwapService.swap — idle/stalled needs a healthier candidate', () => {
+  const idleHealth = health({
+    verdict: 'idle',
+    peersConnected: 2,
+    rateDownload: 0,
+    idleSeconds: 515,
+    trackers: [
+      { host: 'tracker.example', announce: 'success', seeds: 5, leechers: 1, lastAnnounceAt: null },
+    ],
+  });
+
+  it('skips a higher-scored candidate that is not healthier and grabs the healthy one', async () => {
+    const harness = build({
+      stored: [
+        releaseDto(9, CANDIDATE, { score: 90, seeders: 3 }),
+        releaseDto(10, HEALTHY, { score: 54, seeders: 64 }),
+      ],
+    });
+
+    const swap = await harness.service.swap(item(), idleHealth);
+
+    const [grabInput] = harness.grab.mock.calls[0] as [{ releaseId: number; episodes: number[] }];
+    expect(grabInput.releaseId).toBe(10);
+    expect(swap?.reason).toBe('idle');
+    expect(harness.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the current torrent when no candidate beats the tracker seeds', async () => {
+    const harness = build({
+      stored: [
+        releaseDto(9, CANDIDATE, { score: 90, seeders: 5 }),
+        releaseDto(10, HEALTHY, { score: 54, seeders: null }),
+      ],
+      refreshed: [],
+    });
+
+    const swap = await harness.service.swap(item(), idleHealth);
+
+    expect(swap).toBeNull();
+    expect(harness.grab).not.toHaveBeenCalled();
+    expect(harness.remove).not.toHaveBeenCalled();
+    expect(harness.transition).not.toHaveBeenCalled();
+  });
+
+  it('swaps a stalled download the probe still calls healthy (rate 0, idle past the threshold)', async () => {
+    const harness = build({ stored: [releaseDto(10, HEALTHY, { score: 54, seeders: 64 })] });
+
+    const swap = await harness.service.swap(
+      item(),
+      health({
+        verdict: 'healthy',
+        peersConnected: 3,
+        rateDownload: 0,
+        idleSeconds: 600,
+        trackers: [
+          {
+            host: 'tracker.example',
+            announce: 'success',
+            seeds: 5,
+            leechers: 1,
+            lastAnnounceAt: null,
+          },
+        ],
+      }),
+    );
+
+    expect(swap?.reason).toBe('idle');
+    expect(harness.grab).toHaveBeenCalledTimes(1);
+    expect(harness.transition).toHaveBeenCalledWith('old-download', 'swapped', {
+      lastError: `${TORRENT_SWAPPED}:idle`,
+    });
   });
 });

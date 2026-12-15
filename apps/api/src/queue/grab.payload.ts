@@ -10,6 +10,7 @@ export const buildGrabQueuedPayload = (
   item: QueueItem,
   release: Release,
   seriesTitle: string,
+  activeEpisodes: readonly number[],
 ): DownloadQueuedPayload => {
   const dir = inPlaceDirectory(config, seriesTitle);
   return {
@@ -24,6 +25,7 @@ export const buildGrabQueuedPayload = (
     ...(dir === undefined ? {} : { dir }),
     season: item.season,
     episodes: [...item.episodes],
+    ...(activeEpisodes.length === 0 ? {} : { active_episodes: [...activeEpisodes] }),
     narrow_to_episodes: narrowsToEpisodes(item.episodes, release.parsed),
     indexer: release.indexer,
     size: release.size,

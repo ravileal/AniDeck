@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { EVENT_PUBLISHER, rawBodyOptions } from '@ravileal/anime-tracker-event-hub';
+import { EVENT_PUBLISHER, rawBodyOptions } from '@ravileal/anideck-event-hub';
 import { AppModule } from '../../src/app.module.js';
 import { createValidationPipe } from '../../src/common/validation.js';
 import { loadConfig } from '../../src/config/config.js';
@@ -13,6 +13,7 @@ import type { NewRelease, QueueItem, QueueState, Release, Series } from '../../s
 import { PLAYER_PORT } from '../../src/player/player.port.js';
 import type { PlayerPort } from '../../src/player/player.port.js';
 import { IMPORT_PORT } from '../../src/queue/importer.port.js';
+import { QueueEventService } from '../../src/queue/queue.events.js';
 import { TRANSMISSION_PORT } from '../../src/queue/transmission.port.js';
 import type { TransmissionPort } from '../../src/queue/transmission.port.js';
 import type {
@@ -41,9 +42,27 @@ export class RecordingImporter implements ImporterPort {
   readonly calls: ImportCall[] = [];
   result: ImportResult = { imported: true, files: [] };
   failure: Error | null = null;
+  private gatePromise: Promise<void> | null = null;
+  private releaseGate: (() => void) | null = null;
+
+  /** The next `import` call blocks until `releaseImport` — the DURANTE observation point. */
+  gateNextImport(): void {
+    this.gatePromise = new Promise<void>((resolve) => {
+      this.releaseGate = resolve;
+    });
+  }
+
+  /** Lets a gated import (see `gateNextImport`) run to completion. */
+  releaseImport(): void {
+    const release = this.releaseGate;
+    this.releaseGate = null;
+    this.gatePromise = null;
+    release?.();
+  }
 
   async import(item: QueueItem, payload: DownloadCompletedPayload): Promise<ImportResult> {
     this.calls.push({ item, payload });
+    if (this.gatePromise !== null) await this.gatePromise;
     if (this.failure !== null) throw this.failure;
     return { ...this.result, files: [...this.result.files] };
   }
@@ -55,6 +74,8 @@ export interface QueueTestApp {
   db: DatabaseContext;
   publisher: GrabPublisher;
   importer: RecordingImporter;
+  /** The subscriber seam under test; `whenIdle()` is the tests' clock for background imports. */
+  events: QueueEventService;
   close(): Promise<void>;
 }
 
@@ -117,6 +138,7 @@ export const createQueueTestApp = async (options: QueueTestOptions = {}): Promis
     db: app.get<DatabaseContext>(DATABASE_CONTEXT),
     publisher,
     importer,
+    events: app.get<QueueEventService>(QueueEventService),
     async close(): Promise<void> {
       await app.close();
     },

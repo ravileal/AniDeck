@@ -69,6 +69,7 @@ export interface EpisodeData {
   /** `episodeId → identity` of the season on screen. */
   identities: ReadonlyMap<number, string>;
   loading: boolean;
+  /** The last failed season read, kept visible until one succeeds — the old `series` is stale. */
   error: ApiError | null;
   /**
    * `true` when every identity of the season holds an answer read for **that** identity. A read that
@@ -131,6 +132,11 @@ export function useEpisodeData(
   const retryMs = options.retryMs ?? PLAYBACK_RETRY_MS;
   const maxRetryMs = options.maxRetryMs ?? PLAYBACK_RETRY_MAX_MS;
 
+  /*
+   * The season read has no polling: `useApi` keeps the last `data` on screen (no flicker) but keeps
+   * its failure in `error` until a read succeeds, so `reload`/`refresh` are an explicit, observable
+   * retry. The retry loop below belongs to `/playback` only and is never used for the season.
+   */
   const detail = useApi((signal) => fetchTvSeries(seriesId, { signal }), [seriesId]);
   const series = detail.data;
 

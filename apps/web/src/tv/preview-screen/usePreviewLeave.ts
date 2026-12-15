@@ -1,10 +1,11 @@
 import { useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { returnStateOf } from '../tvSearchReturn';
+import { useTvPageHistory } from '../tvPageHistory';
 
 /**
- * The preview's one way out: `/tv`, never `history.back()` (a deep link has no history and the
- * player is another document).
+ * The preview's one way out (S57): the page visited before it — the shelf is the fallback, never
+ * `history.back()` (a deep link has no history and the player is another document).
  *
  * The route keeps the query string (`?tv=1` is how a laptop stays in the 10-foot layout) and hands
  * the shelf the state it was opened with — the term of the search result the viewer came from, so
@@ -14,8 +15,9 @@ import { returnStateOf } from '../tvSearchReturn';
 export function usePreviewLeave(): () => void {
   const navigate = useNavigate();
   const { search, state } = useLocation();
+  const history = useTvPageHistory();
 
   return useCallback((): void => {
-    navigate({ pathname: '/tv', search }, { state: returnStateOf(state) });
-  }, [navigate, search, state]);
+    navigate(history.popReturn(`/tv${search}`), { state: returnStateOf(state) });
+  }, [history, navigate, search, state]);
 }

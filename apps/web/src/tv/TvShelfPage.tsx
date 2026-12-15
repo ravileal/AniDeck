@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import './shelf-screen/shelf.css';
 import { fetchSeries } from '../api/series';
 import { useApi } from '../state/useApi';
+import { ShelfPlayPending } from './shelf-screen/ShelfPlayPending';
 import { ShelfStatus } from './shelf-screen/ShelfStatus';
 import { ShelfWall } from './shelf-screen/ShelfWall';
 import { asTvSeries } from './shelf-screen/wire';
@@ -11,65 +13,70 @@ import type { ShelfRows } from './shelf-screen/rows';
 import { flatStops } from './shelf-screen/stops';
 import type { ShelfId, TvHomeSection } from './shelf-screen/types';
 import type { TvEpisode, TvSeriesSummary } from './tvSeriesApi';
-import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
 import { useRailReturn } from './shelf-screen/useRailReturn';
-import { useShelfCards, useShelfScroll } from './shelf-screen/useShelfCards';
+import { useShelfBackdrop } from './shelf-screen/useShelfBackdrop';
+import { useShelfBand } from './shelf-screen/useShelfBand';
+import { useShelfCards } from './shelf-screen/useShelfCards';
+import { useShelfScrollPasses } from './shelf-screen/useShelfScrollPasses';
+import { useShelfClock } from './shelf-screen/useShelfClock';
 import { useShelfEpisodes } from './shelf-screen/useShelfEpisodes';
 import { useShelfFocus } from './shelf-screen/useShelfFocus';
 import { useShelfGrids } from './shelf-screen/useShelfGrids';
 import { useShelfKeys } from './shelf-screen/useShelfKeys';
 import { useShelfMoves } from './shelf-screen/useShelfMoves';
+import { useShelfVerbs } from './shelf-screen/useShelfVerbs';
 import { useShelfView } from './shelf-screen/useShelfView';
 import { useTvSearch } from './tvSearch';
-import { searchReturnOf } from './tvSearchReturn';
 import { useTvStage } from './tvStage';
 
 /**
  * `/tv` — the 10-foot home (task T37; F5/S3 built the screen, F6/S1 turned all of it into a wall).
  *
- * The screen is one column of three **poster grids**: `Lançando recentemente`, `Continuar
- * assistindo` and `Biblioteca`, in that order, all sharing the same six/four/three tracks and the
- * same 24px gutter. The episode code and the badge live **on the tile**, so the three shelves have
- * one shape instead of three.
+ * The screen is a **wide band, one carousel and one wall**: «Continue assistindo» (16:9 art across
+ * the page, the HUD printed over it, ←/→ paging its entries) on top, then «Lançando recentemente» as
+ * a one-line carousel of episode cards (16:9 stills, arrows only while it overflows) and «Biblioteca»
+ * as a **vertical grid** of 2:3 posters the page scrolls down, line by line.
  *
  * What this screen is *not*: another data source. It reads the calls the desktop already makes —
  * `GET /api/v1/series` for the library and `GET /api/v1/series/:id/episodes` for the two per-episode
  * facts F5 added (`progress`, `thumbUrl`). Nothing here exists only for the television.
  *
- * Since T51 the search field is **not** on this screen: it lives inside the TV rail (`components/
- * TvRail`), where a 10-foot viewer can reach it without a bar sitting on top of the wall. Since T66 §2
- * the *answers* are this screen's: a query replaces the three shelves with one wall of the same
+ * Since T51 the search field is **not** on this screen: it lives inside the TV bar (`components/
+ * TvTopNav`), where a 10-foot viewer can reach it without a field sitting on top of the wall. Since
+ * T66 §2 the *answers* are this screen's: a query replaces the shelves with one wall of the same
  * `tv-tile` cards under a «Resultados para …» heading.
  *
  * ## Where the pieces live
  *
- * This file is the composition root — the library read, the one clock, the three sections and the
- * ring — and every rule that can be stated without React is under `shelf-screen/`:
+ * This file is the composition root — the library read, the one clock, the sections, the band's
+ * pager and the ring — and every rule that can be stated without React is under `shelf-screen/`:
  *
  * - `rows.ts` / `cards.ts` / `hits.ts` — which series lands on which shelf, and why;
- * - `stops.ts` / `useShelfMoves.ts` — the ring's arithmetic over three grids sharing one ring;
- * - `scroll.ts` — the measure-then-scroll pass that keeps a card whole inside the page;
- * - `ShelfWall.tsx` / `TvHomeTile.tsx` / `ShelfStatus.tsx` — the paint, with no decisions in it.
+ * - `stops.ts` / `useShelfMoves.ts` — the ring's arithmetic over the band, the carousel and the wall;
+ * - `scroll.ts` / `rowScroll.ts` — the two measure-then-scroll passes (page and carousel row);
+ * - `ContinueBand.tsx` / `EpisodeRow.tsx` / `ShelfSection.tsx` / `TvHomeTile.tsx` — the paint, with
+ *   no decisions in it.
  *
  * ## The artwork
  *
- * Every tile paints `series.coverImage` — AniList's **poster**, ~2:3, the ratio of the box — and
+ * A `tv-tile` paints `series.coverImage` — AniList's **poster**, ~2:3, the ratio of the box — and
  * never `bannerImage`. A banner is 16:9 art composed for a background; cropping it into 2:3 keeps the
  * middle of the picture, which for a character shot is a nose or a strand of hair (Sakurasou on the
- * sandbox showed exactly that). The api's `SeriesDTO` exposes a single `coverImage` string filled
- * from the *medium* variant, and there is no size-selecting variant in the DTO: a 284px tile upscales
- * a 230px cover slightly. That is a **DTO gap reported, not worked around**.
+ * sandbox showed exactly that). The two 16:9 paints — the band and the episode card — take
+ * `bannerImage` (else the poster); `SeriesDTO` exposes a single `coverImage` string filled from the
+ * *medium* variant, and there is no size-selecting variant in the DTO: a 210px tile upscales a 230px
+ * cover slightly. That is a **DTO gap reported, not worked around**.
  *
  * ## The ring, and the cut at the top
  *
  * Focus (a remote has five keys and no pointer): the ring is `focusedId` — a **card id**, never an
  * index, because the sections are live and an index would move under the viewer every time a request
- * answered. ←/→ walk a line of the grid and stop at its edges; ↑/↓ change line on the *measured*
- * column count, and at an edge leave for the section above/below. OK opens the series
- * (`/tv/series/:id`); Escape/461 clears a query and otherwise does nothing (leaving the app is the
- * platform's call).
+ * answered. ←/→ walk a row and stop at its edges; on the band the two keys are its pager (the ring
+ * stays on the card) and ↑/↓ leave for the neighbour. ↑ on the first row hands the ring to the bar
+ * above; OK opens the series (`/tv/series/:id`); Escape/461 clears a query and otherwise does
+ * nothing (leaving the app is the platform's call).
  *
- * The page keeps its own scrollport (`.tv-home`, `overflow-y: auto`) because neither the browser nor
+ * The page keeps its own scrollport (`.tv-home`, `overflow-y: hidden`) because neither the browser nor
  * `scrollIntoView` knows about the page's top padding: an element whose `rect.top` is 0 is "visible"
  * to them and completely hidden under it. See `scrollDeltaFor`.
  */
@@ -82,13 +89,20 @@ export interface BuildSectionsInput {
 }
 
 /**
- * The three shelves, in the order the viewer asked for. The headings live here because they are
- * what the screen says, not how the rows are chosen (`shelf-screen/rows.ts`).
+ * The three shelves, in the order the 10-foot pass asked for. The headings live here because they
+ * are what the screen says, not how the rows are chosen (`shelf-screen/rows.ts`).
+ *
+ * `continue` first: the half-watched shows are the wide band at the top, the one thing the viewer
+ * opens the TV for. `recent` is the episode carousel, `library` the poster carousel.
  */
-const SHELF_SECTIONS: ReadonlyArray<{ id: ShelfId; title: string }> = [
-  { id: 'recent', title: 'Lançando recentemente' },
-  { id: 'continue', title: 'Continuar assistindo' },
-  { id: 'library', title: 'Biblioteca' },
+const SHELF_SECTIONS: ReadonlyArray<{
+  id: ShelfId;
+  title: string;
+  kind: 'band' | 'episode' | 'row';
+}> = [
+  { id: 'continue', title: 'Continue assistindo', kind: 'band' },
+  { id: 'recent', title: 'Lançando recentemente', kind: 'episode' },
+  { id: 'library', title: 'Biblioteca', kind: 'row' },
 ];
 
 /**
@@ -100,7 +114,9 @@ export function buildSections({ series, episodesById, now }: BuildSectionsInput)
   const sections: TvHomeSection[] = [];
   for (const shelf of SHELF_SECTIONS) {
     const cards = rows[shelf.id];
-    if (cards.length > 0) sections.push({ id: shelf.id, title: shelf.title, cards });
+    if (cards.length > 0) {
+      sections.push({ id: shelf.id, title: shelf.title, cards, kind: shelf.kind });
+    }
   }
   return sections;
 }
@@ -176,60 +192,66 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   // ---- sections ---------------------------------------------------------
 
-  // The clock is read once per render pass and never ticks: a section that reshuffles itself while
-  // the viewer walks it would be worse than a badge that is one visit old.
-  const now = useMemo(() => Date.now(), [seriesKey]);
+  const now = useShelfClock(seriesKey);
 
   const sections = useMemo<TvHomeSection[]>(
     () => buildSections({ series, episodesById, now }),
     [episodesById, now, series],
   );
 
-  const { view, sectionsKey } = useShelfView(sections, tvSearch);
+  // ---- the band's pager ----------------------------------------------------
+
+  const band = useShelfBand(sections);
+  const { view, sectionsKey } = useShelfView(band.ringSections, tvSearch);
 
   // ---- the ring -----------------------------------------------------------
 
   const flat = useMemo(() => flatStops(view), [view]);
-  const { focusedId, steered, focusCard } = useShelfFocus({ flat, searchActive: tvSearch.active });
+  // The banner entry on screen (the band section keeps only the visible card): the initial
+  // ring follows it until the viewer's next selection (operator).
+  const bannerStop =
+    band.ringSections.find((section) => section.kind === 'band')?.cards[0]?.id ?? null;
+  const { focusedId, steered, focusCard } = useShelfFocus({
+    flat,
+    // The field owns the wall (answers or the cour) from the moment it opens, not only once a term
+    // stands: nothing on the wall may paint as selected while the caret is in the bar (v7 defects 4/7).
+    searchOpen: tvSearch.active || tvSearch.browse,
+    ringOwner: stage.ringOwner,
+    bannerStop,
+  });
   const { registerGrid, columnsForSection } = useShelfGrids(view, gridColumns);
   const { cardElements, registerCard } = useShelfCards();
   /** The page's own scrollport: `.tv-home`, which is what `scroll-padding` and the pass act on. */
   const scrollerRef = useRef<HTMLElement | null>(null);
 
+  /**
+   * ←/→ on the band: the next entry, wrapping, with the ring kept on the card it is already on.
+   * `steered` is set here because a click on the band's own arrow is the viewer taking the screen
+   * too — a later episode read must not pull the ring back to the remembered stop.
+   */
+  const cycleBand = useCallback(
+    (direction: -1 | 1): void => {
+      steered.current = true;
+      const next = band.advance(direction);
+      if (next !== null) focusCard(next.id);
+    },
+    [band, focusCard, steered],
+  );
+
   // ---- the verbs ----------------------------------------------------------
 
-  /**
-   * OK on a card. A library card opens the TV series page; a search result (T66 §2) opens the TV
-   * preview at `/tv/anilist/:id`. Both write the focus memory: a result's stop is a place the shelf
-   * can return to, because its query comes back with it.
-   */
-  const activateCard = useCallback(
-    (card: { id: string; kind: 'series' | 'result'; href: string | null }): void => {
-      steered.current = true;
-      if (card.href === null) return;
-      // Written before leaving: the screen hands the same card back on 461. The id is the
-      // *section-qualified* one, so the way back lands on the exact card that was opened.
-      tvFocusMemory.remember(TV_SHELF_FOCUS, card.id);
-      // `?tv=1` travels with the route; a result's term travels in the state, so Voltar reopens it.
-      const returnState = searchReturnOf(card.kind, tvSearch.term);
-      navigate({ pathname: card.href, search }, { state: returnState });
-    },
-    [navigate, search, steered, tvSearch.term],
-  );
-
-  const activateAt = useCallback(
-    (section: number, index: number): void => {
-      const card = view[section]?.cards[index];
-      if (card !== undefined) activateCard(card);
-    },
-    [activateCard, view],
-  );
+  const { activateAt, back, pendingPlay } = useShelfVerbs({
+    view,
+    tvSearch,
+    search,
+    navigate,
+    steered,
+  });
 
   const { handOver } = useRailReturn({
     stage,
     view,
     flat,
-    columnsForSection,
     focusCard,
     cardElements,
   });
@@ -243,11 +265,8 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
     focusCard,
     activateAt,
     handOver,
+    cycleBand,
   });
-
-  const back = useCallback((): void => {
-    if (tvSearch.active) tvSearch.clear();
-  }, [tvSearch]);
 
   useShelfKeys(
     { activate: moves.activate, back, vertical: moves.vertical, horizontal: moves.horizontal },
@@ -256,22 +275,62 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
     },
   );
 
-  useShelfScroll({ focusedId, sectionsKey, cardElements, scroller: scrollerRef });
+  useShelfScrollPasses({ focusedId, sectionsKey, cardElements, scroller: scrollerRef });
 
   const loading = library.loading && series.length === 0;
   const empty = !loading && series.length === 0;
 
+  /**
+   * One selected control at a time (operator's v7 defect 4): while the bar or the search field owns
+   * the ring, the wall paints no card. The ring's own state (`focusedId`) is untouched — the stop is
+   * still where the viewer left it, and `↓`/`Escape` give it back focused.
+   */
+  const paintedId = stage.ringOwner === 'grid' ? focusedId : null;
+
+  // The focused card's art becomes the page background (the TV twin of the desktop library
+  // hover backdrop): the wide/banner art when there is one, the poster otherwise.
+  // The backdrop follows the ring's stop even with the bar owning the ring (never dark behind it).
+  const backdropCard =
+    view.flatMap((section) => section.cards).find((card) => card.id === (paintedId ?? focusedId)) ??
+    null;
+  // Persisted (item 1): while the search owns the wall the lookup above misses — the ring's stop
+  // is a shelf card and the view is the answers — and the art must not clear behind the bar.
+  const backdropArt = useShelfBackdrop(backdropCard?.wide ?? backdropCard?.cover ?? null);
+
   return (
-    <section className="tv-home" aria-label="Estante da TV" ref={scrollerRef}>
-      {/* The library's status lines belong to the library: a query owns the wall (T66 §2). */}
-      <ShelfStatus error={library.error} loading={loading} empty={empty} hidden={tvSearch.active} />
-      <ShelfWall
-        view={view}
-        focusedId={focusedId}
-        registerGrid={registerGrid}
-        registerCard={registerCard}
-        onActivate={activateAt}
+    <>
+      {/* The backdrop is the scroller's sibling, not its child: `.tv-home` wears the edge-fade
+          mask, and a fixed child inside a masked scroller is clipped to the scroller's box and
+          faded at its edges — the art would vanish from behind the transparent top bar and the
+          header would read as a dark strip. As a sibling it stays full-bleed behind the bar
+          (the series screen's arrangement) and the scroller's fade dissolves rows into it. */}
+      <div
+        className="tv-focus-backdrop tv-shelf-backdrop"
+        data-testid="tv-focus-backdrop"
+        data-visible={backdropArt !== null}
+        aria-hidden="true"
+        style={{ backgroundImage: backdropArt !== null ? `url("${backdropArt}")` : undefined }}
       />
-    </section>
+      <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
+        {/* The library's status lines belong to the library: a query — or the cour the field opens on
+          — owns the wall (T66 §2; operator's v5 correction 8). */}
+        <ShelfStatus
+          error={library.error}
+          loading={loading}
+          empty={empty}
+          hidden={tvSearch.active || tvSearch.browse}
+        />
+        <ShelfWall
+          view={view}
+          paintedId={paintedId}
+          registerGrid={registerGrid}
+          registerCard={registerCard}
+          onActivate={activateAt}
+          columnsFor={columnsForSection}
+          band={{ entries: band.entries, index: band.index, onCycle: cycleBand }}
+        />
+        <ShelfPlayPending pending={pendingPlay} />
+      </section>
+    </>
   );
 }

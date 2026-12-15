@@ -62,6 +62,17 @@ export class QueueController {
   }
 
   /**
+   * `POST /api/v1/queue/:id/episodes/:number/cancel` (spec 51): cancels one episode inside a
+   * multi-episode item and answers the trimmed item; an item emptied by the trim answers the
+   * whole-item cancel's document.
+   */
+  @Post(':id/episodes/:number/cancel')
+  @HttpCode(202)
+  cancelEpisode(@Param('id') id: string, @Param('number') number: string): Promise<QueueItemDto> {
+    return this.service.cancelEpisode(id, Number(number));
+  }
+
+  /**
    * `POST /api/v1/queue/:id/pause` (T43). 200, not 202: the torrent is stopped before the answer.
    * It is not a cancel — the row keeps its state and gains `pausedAt`.
    */

@@ -1,4 +1,4 @@
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { LIVE_DOWNLOAD_STATES, normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { Episode, QueueItemWithContext } from '../db/types.js';
 import { findEpisodeDownload } from './series.episodes.js';
 import type { FileRemovedPayload, TorrentAction } from './series.events.js';
@@ -11,6 +11,19 @@ import type { FileRemovedPayload, TorrentAction } from './series.events.js';
  * unit-tested directly.
  */
 
+/**
+ * One episode named by some queue row sharing a torrent's infohash (spec 50).
+ *
+ * `active` is true when a live row (`queued|published|downloading|importing`, a paused row
+ * included — the marker never changes the state) names it: such an episode keeps the torrent
+ * even before it has a library file.
+ */
+export interface EpisodeTorrentRosterEntry {
+  season: number;
+  episode: number;
+  active: boolean;
+}
+
 /** The torrent behind an episode's file; both fields are null when no queue row covers it. */
 export interface EpisodeTorrent {
   /** Lower-case, as the executor matches it against `torrent-get`. */
@@ -18,11 +31,29 @@ export interface EpisodeTorrent {
   /** The queue row's uuid, the `download_id` of every hub event about that torrent. */
   downloadId: string | null;
   /**
-   * The episodes that queue row names in its own season — what the torrent is known to back. Empty
-   * when no row covers the episode, which is also the case that has nothing to keep alive.
+   * The episodes named, in the covered episode's own season, by **every** queue row sharing this
+   * infohash — not only the covering row: a pack grabbed in two rows backs both rosters from one
+   * torrent. Empty when no row covers the episode, which is also the case that has nothing to
+   * keep alive.
    */
   episodes: readonly number[];
+  /**
+   * The same cross-row union with seasons and live flags, for episodes outside the covered
+   * season. Optional because some callers build this object by hand from one row (the queue
+   * cancel's own removal passes the cancelled row); `packTorrentAction` then falls back to
+   * `episodes` alone, exactly as it did before the cross-row verdict existed.
+   */
+  roster?: readonly EpisodeTorrentRosterEntry[];
 }
+
+const isLiveRow = (state: QueueItemWithContext['state']): boolean =>
+  (LIVE_DOWNLOAD_STATES as readonly string[]).includes(state);
+
+/** A row's hash: its own first, the release's as the fallback, normalised; null when neither. */
+const hashOfRow = (row: QueueItemWithContext): string | null => {
+  const hash = row.infoHash ?? row.release?.infoHash ?? null;
+  return hash === null ? null : normaliseInfoHash(hash);
+};
 
 /**
  * The torrent that produced an episode's file. Reads the already-loaded download list, so callers
@@ -37,11 +68,30 @@ export const torrentForEpisode = (
 ): EpisodeTorrent => {
   const item = findEpisodeDownload(downloads, season, number)?.item;
   if (item === undefined) return { infoHash: null, downloadId: null, episodes: [] };
-  const hash = item.infoHash ?? item.release?.infoHash ?? null;
+  const hash = hashOfRow(item);
+  // Every row the same torrent backs, not only the covering one (spec 50): two grabs of one
+  // pack live on two rows, and a verdict that reads only the covering row's roster cannot see
+  // the sibling file the other row imported. With no hash there is no torrent to share, so the
+  // roster is just the covering row's own episodes.
+  const sameHash = hash === null ? [item] : downloads.filter((row) => hashOfRow(row) === hash);
+  const byPair = new Map<string, EpisodeTorrentRosterEntry>();
+  for (const row of sameHash) {
+    for (const episode of row.episodes) {
+      const key = `${row.season}:${episode}`;
+      const known = byPair.get(key);
+      byPair.set(key, {
+        season: row.season,
+        episode,
+        active: (known?.active ?? false) || isLiveRow(row.state),
+      });
+    }
+  }
+  const roster = [...byPair.values()];
   return {
-    infoHash: hash === null ? null : normaliseInfoHash(hash),
+    infoHash: hash,
     downloadId: item.id,
-    episodes: item.episodes,
+    episodes: [...new Set(roster.filter((entry) => entry.season === season).map((e) => e.episode))],
+    roster,
   };
 };
 
@@ -54,24 +104,34 @@ export const stillHasFile = (
   episodes.some((row) => row.season === season && row.number === number && row.file !== null);
 
 /**
- * Whether the torrent behind one removed file still has work in the library (T25.3).
+ * Whether the torrent behind one removed file still has work in the library (T25.3, spec 50).
  *
  * A season pack backs several episodes at once, so the file that just left decides nothing by
- * itself: the torrent is `keep` while any *sibling* episode the same queue row names still has a
- * file, and `remove` only once none is left. Siblings are read from the roster the row itself
- * declared, never from "every episode of the season" — an episode grabbed in a separate torrent
- * must not keep an unrelated pack alive. With no covering row there is no roster to consult and
- * nothing the executor can act on, so the verdict is `remove`.
+ * itself: the torrent is `keep` while any *sibling* episode still has a file in the library, or
+ * is named by a live row of the same hash — and `remove` only once neither holds. Siblings are
+ * read from the rosters rows of this hash declared, never from "every episode of the season" —
+ * an episode grabbed in a separate torrent must not keep an unrelated pack alive. Torrent
+ * objects built by hand carry no roster; their `episodes` keep deciding on their own. With no
+ * covering row there is no roster to consult and nothing the executor can act on, so the verdict
+ * is `remove`.
  */
 export const packTorrentAction = (
   episodes: readonly Episode[],
   torrent: EpisodeTorrent,
   season: number,
   number: number,
-): TorrentAction =>
-  torrent.episodes.some((sibling) => sibling !== number && stillHasFile(episodes, season, sibling))
-    ? 'keep'
-    : 'remove';
+): TorrentAction => {
+  const hasSiblingFile = torrent.episodes.some(
+    (sibling) => sibling !== number && stillHasFile(episodes, season, sibling),
+  );
+  const rosterKeeps =
+    torrent.roster?.some(
+      (entry) =>
+        !(entry.season === season && entry.episode === number) &&
+        (entry.active || stillHasFile(episodes, entry.season, entry.episode)),
+    ) ?? false;
+  return hasSiblingFile || rosterKeeps ? 'keep' : 'remove';
+};
 
 /**
  * The `torrent_action` of every `file.removed` a series delete publishes (T25.3).

@@ -23,13 +23,15 @@ export interface SeasonHeaderProps {
   pasts: readonly SeasonWindow[];
   selected: SeasonWindow;
   ring: TvFocusApi;
+  /** The screen owns the ring; while the top bar has it, no chip is painted either (v8 defect 3). */
+  painted: boolean;
   onFocus: (row: number, index: number) => void;
   onSelectTab: (id: TvSeasonTab) => void;
   onSelectWindow: (window: SeasonWindow) => void;
 }
 
 export function SeasonHeader(props: SeasonHeaderProps): ReactElement {
-  const { onFocus, onSelectTab, onSelectWindow, pasts, ring, selected, tab } = props;
+  const { onFocus, onSelectTab, onSelectWindow, painted, pasts, ring, selected, tab } = props;
 
   return (
     <header className="tv-season-head">
@@ -49,7 +51,9 @@ export function SeasonHeader(props: SeasonHeaderProps): ReactElement {
               data-tv-card
               data-card-id={`tab:${id}`}
               data-active={tab === id ? 'true' : 'false'}
-              data-focused={ring.isFocused(TV_SEASON_STOP_ROWS.tabs, index) ? 'true' : 'false'}
+              data-focused={
+                painted && ring.isFocused(TV_SEASON_STOP_ROWS.tabs, index) ? 'true' : 'false'
+              }
               aria-pressed={tab === id}
               ref={ring.registerCard(TV_SEASON_STOP_ROWS.tabs, index)}
               onPointerDown={() => onFocus(TV_SEASON_STOP_ROWS.tabs, index)}
@@ -77,7 +81,9 @@ export function SeasonHeader(props: SeasonHeaderProps): ReactElement {
                 data-tv-card
                 data-card-id={`past:${windowKey(window)}`}
                 data-active={sameWindow(window, selected) ? 'true' : 'false'}
-                data-focused={ring.isFocused(TV_SEASON_STOP_ROWS.past, index) ? 'true' : 'false'}
+                data-focused={
+                  painted && ring.isFocused(TV_SEASON_STOP_ROWS.past, index) ? 'true' : 'false'
+                }
                 aria-pressed={sameWindow(window, selected)}
                 ref={ring.registerCard(TV_SEASON_STOP_ROWS.past, index)}
                 onPointerDown={() => onFocus(TV_SEASON_STOP_ROWS.past, index)}

@@ -1,11 +1,11 @@
 {
-  "name": "@ravileal/anime-tracker-web",
+  "name": "@ravileal/anideck-web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Anime-tracker web UI (React 18 + Vite).",
+  "description": "AniDeck web UI (React 18 + Vite).",
   "dependencies": {
-    "@ravileal/anime-tracker-domain": "workspace:*",
+    "@ravileal/anideck-domain": "workspace:*",
     "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.6.11.tgz",
     "@ravileal/ui": "1.6.5",
     "react": "18.3.1",

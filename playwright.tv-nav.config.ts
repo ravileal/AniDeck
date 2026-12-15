@@ -16,7 +16,9 @@ const BASE_URL = `http://localhost:${String(PORT)}`;
  * Separate from `playwright.config.ts` on purpose. The visual contract measures 13 routes at three
  * viewports with one worker, because its numbers must not move; this one walks four screens at the
  * television's 1920×1080, reloading a document per measurement, and its cost is spread over two
- * workers (the screens are independent). Sharing the config would force one of the two trade-offs
+ * workers (the screens are independent). Four workers were tried and measured slower — 922–955 s
+ * against the ~310 s baseline, with 900 s timeouts in the player tests under contention on the
+ * single shared Vite. Sharing the config would force one of the two trade-offs
  * on the other.
  *
  * The dev server is the same Vite the visual contract uses, on the same port, so `VISUAL=1 pnpm

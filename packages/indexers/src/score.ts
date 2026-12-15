@@ -5,7 +5,7 @@
  *
  * | Signal                                    | Weight |
  * |-------------------------------------------|--------|
- * | subs `ptbr` / `multi` / `raw` / `eng` / `unknown` | +30 / +26 / -100 / +6 / 0 |
+ * | subs `ptbr` / `multi` / `raw` / `eng` / `unknown` | +46 / +26 / -100 / +6 / 0 |
  * | resolution 2160p / 1080p / 720p / 480p    | +12 / +10 / +5 / -5 |
  * | codec av1 / h265 / h264                   | +6 / +6 / +3 |
  * | source BD / WEB / TV / DVD                | +8 / +5 / +2 / 0 |
@@ -18,21 +18,20 @@
  * | size inside the profile ceiling           | +5 |
  * | size above the profile ceiling            | -20 |
  *
- * The `subs` row is the only place the language preference costs points: `ptbr` +30, `multi` +26,
- * `raw` -100, `eng` +6, `unknown` 0. That ranking is the whole of `preferPtbr` — it never gates the
- * verdict (T13.2), so an English-only release is `accepted` and grabbable, just sorted below a
- * PT-BR one.
+ * The `subs` row is the only place the language preference costs points: `ptbr` +46, `multi` +26,
+ * `raw` -100, `eng` +6, `unknown` 0 (gap 20 since D3 — the old 4-point gap lost live PT-BR to
+ * same-episode multi on seeder tier/codec/season; see `values/defaults.ts`). That ranking is the whole
+ * of `preferPtbr` — it never gates the verdict (T13.2), so an English-only release is `accepted`
+ * and grabbable, just sorted below a PT-BR one.
  *
  * There is **one** gate and it is the total (T13.8): a release is `accepted` only when its score is
  * **above zero**, and only `accepted` releases are downloaded. A value nobody wants is therefore a
- * very negative weight instead of a flag — `subs/raw` ships at -100, which beats the four criteria's
- * best case (+30 subtitles +22 seeders +12 resolution +6 codec +8 source = **+78**), so with the
- * shipped profile a release with no subtitle track stays `unsure`. It does **not** beat the fixed
- * signals (trusted +5, category +3, preferred group +20, preferred term +8, size +5, title match
- * +10, episode +8, season +3 = **+62** on top): a profile that switches all of them on can lift a
- * `raw` release to at most +40 and accept it. The floor of the weight scale is -100, so the number
- * cannot go lower without widening the scale (recorded in T13.8). Nothing reads a value for a
- * verdict, so a wrongly priced row is visible in the number the screen already shows.
+ * very negative weight instead of a flag — `subs/raw` ships at -100: on raw's own maximum under
+ * the shipped profile (+48 other criteria +26 earnable fixed signals; the category bonuses
+ * require `eng`/`ptbr` subs) the total is -26, so no-subtitle releases stay `unsure`. A profile
+ * enabling preferred group/term/size can reach +7 and accept `raw`. The floor of the weight scale
+ * is -100 (T13.8). Nothing reads a value for a verdict, so a wrongly priced row is visible in
+ * the number the screen already shows.
  *
  * With a `ReleaseContext` the scorer also honours the season/episode the user asked for (T9.6):
  *

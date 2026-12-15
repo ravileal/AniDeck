@@ -31,6 +31,7 @@ interface Harness {
   url: string;
   pause: ReturnType<typeof vi.fn>;
   resume: ReturnType<typeof vi.fn>;
+  cancelEpisode: ReturnType<typeof vi.fn>;
 }
 
 const openApps: NestExpressApplication[] = [];
@@ -42,12 +43,18 @@ afterEach(async () => {
 const boot = async (): Promise<Harness> => {
   const pause = vi.fn(async (id: string) => item({ id, pausedAt: NOW }));
   const resume = vi.fn(async (id: string) => item({ id, pausedAt: null }));
+  const cancelEpisode = vi.fn(async (id: string, number: number) =>
+    item({ id, episodes: [26].filter((episode) => episode !== number) }),
+  );
   const changes = { notify: vi.fn() };
 
   const moduleRef = await Test.createTestingModule({
     controllers: [QueueController],
     providers: [
-      { provide: QueueService, useValue: { pause, resume } as unknown as QueueService },
+      {
+        provide: QueueService,
+        useValue: { pause, resume, cancelEpisode } as unknown as QueueService,
+      },
       { provide: QueueChangeNotifier, useValue: changes as unknown as QueueChangeNotifier },
     ],
   }).compile();
@@ -57,7 +64,7 @@ const boot = async (): Promise<Harness> => {
   openApps.push(app);
 
   const address = app.getHttpServer().address() as AddressInfo;
-  return { url: `http://127.0.0.1:${address.port}/api/v1/queue`, pause, resume };
+  return { url: `http://127.0.0.1:${address.port}/api/v1/queue`, pause, resume, cancelEpisode };
 };
 
 describe('QueueController pause/resume (T43)', () => {
@@ -94,5 +101,22 @@ describe('QueueController pause/resume (T43)', () => {
 
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'not_pausable' });
+  });
+});
+
+describe('QueueController cancel-episode (spec 51)', () => {
+  it('answers 202 with the trimmed item and names the episode number', async () => {
+    const harness = await boot();
+
+    const response = await fetch(`${harness.url}/${item().id}/episodes/11/cancel`, {
+      method: 'POST',
+    });
+
+    expect(response.status).toBe(202);
+    const body = (await response.json()) as QueueItemDto;
+    expect(body.episodes).toEqual([26]);
+    expect(harness.cancelEpisode).toHaveBeenCalledWith(item().id, 11);
+    expect(harness.pause).not.toHaveBeenCalled();
+    expect(harness.resume).not.toHaveBeenCalled();
   });
 });

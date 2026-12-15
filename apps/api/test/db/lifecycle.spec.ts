@@ -32,7 +32,7 @@ import { createTempDatabase } from './helpers.js';
 
 const dirs: string[] = [];
 const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'anime-tracker-lifecycle-'));
+  const dir = mkdtempSync(join(tmpdir(), 'anideck-lifecycle-'));
   dirs.push(dir);
   return dir;
 };
@@ -77,8 +77,8 @@ describe('database lifecycle', () => {
   it('can roll back and re-apply from the open context', async () => {
     const temp = await createTempDatabase();
     try {
-      expect((await rollbackMigrations(temp.context.knex)).migrations).toHaveLength(30);
-      expect((await runMigrations(temp.context.knex)).migrations).toHaveLength(30);
+      expect((await rollbackMigrations(temp.context.knex)).migrations).toHaveLength(31);
+      expect((await runMigrations(temp.context.knex)).migrations).toHaveLength(31);
     } finally {
       await temp.cleanup();
     }

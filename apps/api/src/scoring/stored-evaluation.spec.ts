@@ -1,13 +1,9 @@
-import {
-  DEFAULT_SCORE_PROFILE,
-  mergeScoreProfile,
-  parseRelease,
-} from '@ravileal/anime-tracker-indexers';
+import { DEFAULT_SCORE_PROFILE, mergeScoreProfile, parseRelease } from '@ravileal/anideck-indexers';
 import type {
   ParsedRelease,
   ReleaseDescription,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import { describe, expect, it } from 'vitest';
 import type { Release, ReleasePriceUpdate } from '../db/types.js';
 import type { PageReader } from './scoring.preview.js';

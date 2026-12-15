@@ -22,10 +22,10 @@ import type { PlayerFileVerdict } from './player.failures.js';
 export * from './player.failures.js';
 
 /** DI token; inject with `@Inject(PLAYER_PORT)`. */
-export const PLAYER_PORT = 'ANIME_TRACKER_PLAYER_PORT';
+export const PLAYER_PORT = 'ANIDECK_PLAYER_PORT';
 
 /** DI token of the file-verdict store; inject with `@Inject(PLAYER_FILE_VERDICTS)` (T47). */
-export const PLAYER_FILE_VERDICTS = 'ANIME_TRACKER_PLAYER_FILE_VERDICTS';
+export const PLAYER_FILE_VERDICTS = 'ANIDECK_PLAYER_FILE_VERDICTS';
 
 /**
  * DI token of the player session port; inject with `@Inject(PLAYER_SESSION_PORT)` (T52).
@@ -35,10 +35,10 @@ export const PLAYER_FILE_VERDICTS = 'ANIME_TRACKER_PLAYER_FILE_VERDICTS';
  * the api can ask for it to go away, and it is deliberately best-effort — see
  * `PlayerSessionPort.releaseSessions`.
  */
-export const PLAYER_SESSION_PORT = 'ANIME_TRACKER_PLAYER_SESSION_PORT';
+export const PLAYER_SESSION_PORT = 'ANIDECK_PLAYER_SESSION_PORT';
 
 /** DI token of the permanent-translation dispatcher; inject with `@Inject(PLAYBACK_TRANSLATION_PORT)`. */
-export const PLAYBACK_TRANSLATION_PORT = 'ANIME_TRACKER_PLAYBACK_TRANSLATION_PORT';
+export const PLAYBACK_TRANSLATION_PORT = 'ANIDECK_PLAYBACK_TRANSLATION_PORT';
 
 /** One file of a played torrent, exactly as the player reports it (Transmission's own field names). */
 export interface PlayerFile {
@@ -147,6 +147,14 @@ export interface PlayerPort {
    * throws: the delete of a library file must not fail because the player could not be told.
    */
   stopLibrarySession(ref: string): Promise<boolean>;
+  /**
+   * `DELETE /api/torrents/{hash}/{index}/purge` — drop the player's cached thumbnails of one
+   * torrent file (spec 49).
+   *
+   * `true` only when the player confirmed it (2xx). Same never-throws rule as
+   * `stopLibrarySession`: the episode delete keeps a refused purge pending instead of failing.
+   */
+  purgeTorrentIndex(hash: string, index: number): Promise<boolean>;
 }
 
 /** What became of one delete's request to drop the player's copy of the removed files (T52). */
@@ -180,6 +188,13 @@ export interface PlayerSessionPort {
    * plus the number of refs still pending, and never throws.
    */
   releaseSessions(paths: readonly (string | null | undefined)[]): Promise<PlayerSessionRelease>;
+  /**
+   * Purges the player's thumbnails of one torrent file of a deleted episode (spec 49).
+   *
+   * `true` only when the player confirmed it. A refusal stays in the same persisted pending set as
+   * the session stops, and `retryPendingSessions` retries it; never throws.
+   */
+  purgeTorrentIndex(infoHash: string, index: number): Promise<boolean>;
   /**
    * Retries the stops an unreachable player refused, and answers how many are still pending.
    * Called by the delete flow and by the playback reads, which is what "the next cycle" means on a

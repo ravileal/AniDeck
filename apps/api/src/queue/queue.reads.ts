@@ -1,6 +1,6 @@
 /** Queue read side (T4.3, T28.3): list, detail, one chain's history and the swap feed. */
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import type { QueueState } from '../db/types.js';
+import type { QueueItem, QueueState } from '../db/types.js';
 import { QUEUE_STATES, isQueueState } from '../db/types.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
@@ -10,29 +10,36 @@ import {
   toQueueSwapFeed,
 } from './dto/queue-history.dto.js';
 import type { QueueHistoryDto, QueueSwapFeedDto } from './dto/queue-history.dto.js';
+import { QueueCompletionRecoveryService } from './queue.completion-recovery.js';
 import type { QueueReadDeps } from './queue.ports.js';
 
+type RecoveryDeps = ConstructorParameters<typeof QueueCompletionRecoveryService>[0];
+
 export class QueueReadService {
-  constructor(private readonly deps: QueueReadDeps) {}
+  private recovery: QueueCompletionRecoveryService | null = null;
+
+  constructor(private readonly deps: QueueReadDeps & { recoveryDeps?: RecoveryDeps }) {}
+
+  private async recover(items: readonly QueueItem[]): Promise<void> {
+    const deps = this.deps.recoveryDeps;
+    if (deps === undefined) return;
+    this.recovery ??= new QueueCompletionRecoveryService(deps);
+    await this.recovery.recover(items);
+  }
 
   /**
-   * `GET /api/v1/queue?state=` — newest first, matching the repository's `created_at DESC, id DESC`
-   * order.
-   *
-   * Four queries regardless of row count: the joined rows, then every transition, every imported
-   * file and every translation for those ids, each in one `whereIn` (T26.1). The last two are what
-   * keeps the 3 s poll flat — a file lookup per row would be N round trips per poll. The empty list
-   * skips the second, third and fourth queries entirely (each repository method answers an empty map
-   * without touching the database).
+   * `GET /api/v1/queue?state=` — newest first; one query per joined table, with the empty list
+   * skipping all three follow-ups. Also the recovery hook: a torrent whose hook died is completed
+   * here instead of waiting for a watchdog that may be paused.
    */
   async list(state?: string): Promise<QueueItemDto[]> {
     const filter = state === undefined || state === '' ? {} : { state: requireQueueState(state) };
     const items = await this.deps.queue.listWithContext(filter);
-    const ids = items.map((item) => item.id);
+    await this.recover(items);
     const [transitions, files, translations, swaps] = await Promise.all([
-      this.deps.queue.listTransitionsFor(ids),
+      this.deps.queue.listTransitionsFor(items.map((item) => item.id)),
       this.deps.queue.listImportedFiles(items),
-      this.deps.queue.findTranslations(ids),
+      this.deps.queue.findTranslations(items.map((item) => item.id)),
       this.deps.queue.findSwapSummaries(items),
     ]);
     return items.map((item) =>
@@ -74,13 +81,7 @@ export class QueueReadService {
     };
   }
 
-  /**
-   * `GET /api/v1/queue/:id/history` (T28.3): the whole watchdog chain of one download.
-   *
-   * Any row of the chain answers the same document; the chain id is the root's download id. The
-   * rows are ascending by `swapIndex`, the swaps ascending by `at`, and `health` is the snapshot of
-   * the last probe (`null` for a row that was never probed).
-   */
+  /** `GET /api/v1/queue/:id/history` — the whole watchdog chain, keyed by any row of the chain. */
   async history(id: string): Promise<QueueHistoryDto> {
     const item = await this.deps.queue.findById(id);
     if (item === null) throw new NotFoundException({ error: 'queue_item_not_found' });
@@ -97,11 +98,7 @@ export class QueueReadService {
     };
   }
 
-  /**
-   * `GET /api/v1/queue/swaps?sinceHours=&limit=` (T28.3): the notification feed, newest first.
-   * `sinceHours` is clamped to 1..168 (one week) and `limit` to 1..200; a non-numeric value falls
-   * back to the default instead of a 400, because a feed URL is not a query language.
-   */
+  /** `GET /api/v1/queue/swaps` — newest first, bounded to 1..168 h and 1..200 rows. */
   async swaps(sinceHoursRaw?: string, limitRaw?: string): Promise<QueueSwapFeedDto> {
     const sinceHours = clampQuery(sinceHoursRaw, 24, 1, 168);
     const limit = clampQuery(limitRaw, 50, 1, 200);

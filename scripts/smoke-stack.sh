@@ -32,7 +32,7 @@
 #   --library DIR        library root (default: SANDBOX_LIBRARY from
 #                        infra/sandbox/.env, else the sandbox path)
 #   --db FILE            api SQLite file (default: infra/sandbox/data/api/
-#                        anime-tracker.db)
+#                        anideck.db)
 #   --series TITLE       only check this series (romaji title, exact)
 #   --jellyfin URL       Jellyfin base URL (default: from JELLYFIN_PORT/BIND)
 #   --jellyfin-key KEY   Jellyfin API key (default: JELLYFIN_API_KEY in .env)
@@ -105,7 +105,7 @@ absolute() {
 }
 
 LIBRARY=${LIBRARY:-$(env_get SANDBOX_LIBRARY /mnt/hdd/anime-tracker-sandbox/animes)}
-DB_PATH=${DB_PATH:-$(env_get SANDBOX_DB "$CONFIG_ROOT/infra/sandbox/data/api/anime-tracker.db")}
+DB_PATH=${DB_PATH:-$(env_get SANDBOX_DB "$CONFIG_ROOT/infra/sandbox/data/api/anideck.db")}
 LIBRARY=$(absolute "$LIBRARY")
 DB_PATH=$(absolute "$DB_PATH")
 

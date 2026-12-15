@@ -6,7 +6,12 @@ import '@ravileal/ui/styles.css';
 import '@ravileal/liveplay-player/player-ui.css';
 import './theme.css';
 import './tv/tv.css';
+import { installTvRelaunch } from './tv/tvRelaunch';
 import { App } from './App';
+
+// webOS hands the second launcher tap to this document (`handlesRelaunch: true`); without the
+// listener the tap does nothing. The module decides per event whether the client is a TV.
+installTvRelaunch();
 
 const container = document.getElementById('root');
 

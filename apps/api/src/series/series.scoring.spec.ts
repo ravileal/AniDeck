@@ -4,15 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
 import {
   DEFAULT_SCORE_PROFILE,
   mergeScoreProfile,
   parseRelease,
   scoreWithContext,
-} from '@ravileal/anime-tracker-indexers';
-import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
-import type { AttributeSet } from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
+import type { IndexerId, RawRelease } from '@ravileal/anideck-indexers';
+import type { AttributeSet } from '@ravileal/anideck-indexers';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
@@ -67,7 +67,7 @@ let libraryPath = '';
 
 /** `autoDownload: false` keeps the add-time bulk download out of the search-call counts. */
 const boot = async (options: { autoDownload?: boolean } = {}): Promise<Harness> => {
-  libraryPath = mkdtempSync(join(tmpdir(), 'anime-tracker-scoring-'));
+  libraryPath = mkdtempSync(join(tmpdir(), 'anideck-scoring-'));
   const dbPath = ':memory:';
   process.env.DB_PATH = dbPath;
   const config = loadConfig({
@@ -297,7 +297,7 @@ describe('GET /api/v1/series/:id/scoring', () => {
     expect(countOf(dto, 'category', 'none')).toBe(1);
     expect(countOf(dto, 'group', 'SubsPlease')).toBe(1);
 
-    expect(group(dto, 'subs')?.values.find((entry) => entry.value === 'ptbr')?.weight).toBe(30);
+    expect(group(dto, 'subs')?.values.find((entry) => entry.value === 'ptbr')?.weight).toBe(46);
     expect(group(dto, 'resolution')?.values.find((entry) => entry.value === '1080p')?.weight).toBe(
       10,
     );
@@ -322,7 +322,7 @@ describe('PATCH /api/v1/series/:id/scoring', () => {
     const patchedDto = patched.body as ScoringDto;
     expect(patchedDto.stored).toBe(true);
     expect(patchedDto.profile.weights.subsEng).toBe(5);
-    expect(patchedDto.profile.weights.subsPtbr).toBe(30);
+    expect(patchedDto.profile.weights.subsPtbr).toBe(46);
 
     const read = await getScoring(harness).expect(200);
     const dto = read.body as ScoringDto;
@@ -464,7 +464,7 @@ describe('scoring profile merge', () => {
     });
     expect(stored.preferredGroups).toEqual(['SubsPlease']);
     expect(stored.weights.subsEng).toBe(5);
-    expect(stored.weights.subsPtbr).toBe(30);
+    expect(stored.weights.subsPtbr).toBe(46);
   });
 });
 

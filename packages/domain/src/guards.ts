@@ -6,16 +6,16 @@
  * hex, feeds report lowercase) and the item is still in flight.
  */
 import type { QueueItem } from './entities.js';
+import { normaliseInfoHash } from './hash.js';
 import type { QueueState } from './queue-state.js';
+
+export { normaliseInfoHash, normaliseInfoHashOrNull } from './hash.js';
 
 /**
  * States that may still receive a completion event: `published` covers a torrent that finished
  * before the `downloading` write landed, `downloading` is the normal case.
  */
 export const IMPORT_ELIGIBLE_STATES: readonly QueueState[] = ['published', 'downloading'];
-
-/** Lowercase, trimmed, no `urn:btih:` prefix handling needed — feeds and Transmission both send hex. */
-export const normaliseInfoHash = (hash: string): string => hash.trim().toLowerCase();
 
 const pad2 = (value: number): string => String(value).padStart(2, '0');
 

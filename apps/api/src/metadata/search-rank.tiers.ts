@@ -5,7 +5,7 @@
  * file while this module owns the one rule both of them share: how a candidate's four title fields
  * and synonyms price against the typed query. Pure by design — no clock, no IO.
  */
-import { normalizeTitle, titleMatchScore } from '@ravileal/anime-tracker-indexers';
+import { normalizeTitle, titleMatchScore } from '@ravileal/anideck-indexers';
 import type { AnimeMetadata } from './types.js';
 
 /** Where a candidate stands against the query; the integer part of `matchScore`. */

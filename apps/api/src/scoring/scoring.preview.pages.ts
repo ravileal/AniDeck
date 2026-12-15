@@ -6,7 +6,7 @@
  * the scorer. Evidence first (the walk), decoration after (the pack rows on screen), from one
  * budget.
  */
-import type { ReleaseDescription, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type { ReleaseDescription, SeriesScoreProfile } from '@ravileal/anideck-indexers';
 import type { EpisodeRepository } from '../db/ports.js';
 import type { Release, Series } from '../db/types.js';
 import type {

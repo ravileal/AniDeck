@@ -46,6 +46,13 @@ export const retryQueueItem = (id: string, options: RequestOptions = {}): Promis
 export const cancelQueueItem = (id: string, options: RequestOptions = {}): Promise<QueueItemDTO> =>
   api.cancelQueueItem(id, options);
 
+/** `POST /api/v1/queue/:id/episodes/:number/cancel` (spec 51): cancel one episode of the item. */
+export const cancelQueueEpisodeItem = (
+  id: string,
+  episodeNumber: number,
+  options: RequestOptions = {},
+): Promise<QueueItemDTO> => api.cancelQueueEpisodeItem(id, episodeNumber, options);
+
 /** `POST /api/v1/queue/:id/jump`: moves the torrent to the front of the client's queue. */
 export const jumpQueueItem = (id: string, options: RequestOptions = {}): Promise<QueueItemDTO> =>
   api.jumpQueueItem(id, options);

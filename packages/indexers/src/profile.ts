@@ -11,7 +11,7 @@
  *   release title by `scoreRelease`; an empty list means "no title gate".
  *
  * Defaults carry the settled collection policy (T13.3), in this order: **subtitles first**
- * (`ptbr` 30 above `multi` 26 above `eng` 6, `unknown` 0 — a multi-sub track is translatable to
+ * (`ptbr` 46 above `multi` 26 above `eng` 6, `unknown` 0 — a multi-sub track is translatable to
  * PT-BR, so it sits on the top tier), **seeders second** (22 / 12 / 4, more than any other single
  * signal), and `subs/raw` at **-100** because a release with no subtitle track cannot be translated
  * at all: it is priced out of every bonus instead of carrying its own flag (T13.8). Nothing is

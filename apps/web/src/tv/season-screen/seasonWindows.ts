@@ -25,11 +25,11 @@ export const TV_SEASON_TABS: Readonly<Record<TvSeasonTab, string>> = Object.free
   past: 'Temporadas passadas',
 });
 
-/** The tabs in ring order (object key order is an implementation detail of the map above). */
+/** The tabs in ring order: past → current → next (run anime-tracker-ui-v6, defeito 6). */
 export const TV_SEASON_TAB_IDS: readonly TvSeasonTab[] = Object.freeze<TvSeasonTab[]>([
+  'past',
   'current',
   'next',
-  'past',
 ]);
 
 const SEASON_LABELS: Record<MediaSeason, string> = {

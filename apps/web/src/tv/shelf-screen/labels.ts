@@ -1,11 +1,4 @@
-/**
- * The numbers and the words one card prints: `S01E07`, `faltam 12 min`, `há 5 dias`.
- *
- * Extracted from the shelf screen (wave 2a) because none of them is state or layout: each takes a
- * value — and, where it needs one, the clock the caller passes — and answers a string. The page
- * reads `Date.now()` once and hands it in, which is what keeps the badges on the same instant the
- * tests pin.
- */
+/** The numbers and words one card prints, as pure functions of a value and a passed-in clock. */
 
 import type { TvEpisodeProgress } from '../tvSeriesApi';
 
@@ -32,9 +25,15 @@ export function remainingLabel(progress: TvEpisodeProgress): string {
   return `faltam ${String(Math.round(left / 60))} min`;
 }
 
-/** `hoje`, `ontem`, `há 5 dias`, `em 6 dias` — how far an airdate is from `now`. */
+/** The local calendar day of an instant, numbered so a subtraction counts whole days. */
+const localDayIndex = (value: number): number => {
+  const date = new Date(value);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS;
+};
+
+/** `hoje`, `ontem`, `há 5 dias`, `em 6 dias` — calendar days from `now` in the viewer's timezone. */
 export function dayDistanceLabel(at: number, now: number): string {
-  const days = Math.round((at - now) / DAY_MS);
+  const days = localDayIndex(at) - localDayIndex(now);
   if (days === 0) return 'hoje';
   if (days === 1) return 'amanhã';
   if (days === -1) return 'ontem';

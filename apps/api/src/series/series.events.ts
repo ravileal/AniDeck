@@ -52,6 +52,15 @@ export interface FileRemovedPayload {
    * while `remove` (the last surviving file, or an event with no hash) drops the torrent.
    */
   torrent_action: TorrentAction;
+  /**
+   * Whether dropping the torrent may also delete its local data (spec 50). An episode delete (and
+   * a queue cancel) always publish `false`, even on `remove`: the file was already unlinked by
+   * name and the rest of a pack stays on disk as cache for the next grab. A series delete
+   * publishes `true` only on the last `remove` of each hash — the whole series is going away, so
+   * its payloads go with it. The hub schema carries the field as optional so payloads written
+   * before it existed still validate; every payload this api publishes now sets it.
+   */
+  torrent_delete_data: boolean;
 }
 
 export interface SeriesRemovedPayload {

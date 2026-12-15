@@ -273,3 +273,60 @@ describe('an absent or unknown phase never invents a wait', () => {
     expect(transferOf({ state: 'queued', phase: unknown }).kind).toBe('not_started');
   });
 });
+
+/**
+ * T27: 99,x % is still a download in flight. `Math.round` used to turn it into 100 and the rounded
+ * 100 was itself read as proof of arrival, so the tag and the arc painted a finished download over
+ * a live one. The raw sample — `leftBytes`, not the displayed share — owns that decision.
+ */
+describe('99,x% with bytes pending — 100 belongs only to a finished download', () => {
+  const nearlyDone = (overrides: Partial<TorrentProgressDTO> = {}): TorrentProgressDTO =>
+    sample({ percent: 99.6, leftBytes: 1_024, rateDownload: 500_000, status: 4, ...overrides });
+
+  it('ANTES: no sample → no percent and no arc', () => {
+    const verdict = transferOf({ state: 'published', phase: 'downloading' });
+    expect(verdict).toEqual({ kind: 'undetermined', percent: null });
+    expect(ringPercent(verdict)).toBeNull();
+  });
+
+  it('DURANTE: 99,6% moving with bytes left → 99, never arrived, never 100', () => {
+    const verdict = transferOf({ state: 'published', phase: 'downloading', sample: nearlyDone() });
+    expect(verdict.kind).toBe('moving');
+    expect(verdict.percent).toBe(99);
+    expect(verdict.kind).not.toBe('arrived');
+    expect(verdict.percent).not.toBe(100);
+    expect(ringPercent(verdict)).toBe(99);
+  });
+
+  it('DURANTE: the same 99,6% stalled at zero rate stays at 99, never arrived', () => {
+    const verdict = transferOf({
+      state: 'published',
+      phase: 'downloading',
+      sample: nearlyDone({ rateDownload: 0 }),
+    });
+    expect(verdict.kind).toBe('stalled');
+    expect(verdict.percent).toBe(99);
+    expect(verdict.kind).not.toBe('arrived');
+    expect(ringPercent(verdict)).toBe(99);
+  });
+
+  it('DEPOIS: 99,6% with nothing left really arrived at 100', () => {
+    const verdict = transferOf({
+      state: 'published',
+      phase: 'downloading',
+      sample: nearlyDone({ leftBytes: 0, rateDownload: 0, status: 5 }),
+    });
+    expect(verdict).toEqual({ kind: 'arrived', percent: 100 });
+  });
+
+  it('NEGATIVO: a stale 100% reading with bytes left is not an arrival', () => {
+    const verdict = transferOf({
+      state: 'published',
+      phase: 'downloading',
+      sample: nearlyDone({ percent: 100, leftBytes: 512, rateDownload: 1_000 }),
+    });
+    expect(verdict.kind).toBe('moving');
+    expect(verdict.percent).toBe(99);
+    expect(verdict.kind).not.toBe('arrived');
+  });
+});

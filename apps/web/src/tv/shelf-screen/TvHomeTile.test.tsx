@@ -19,19 +19,22 @@ const card = (overrides: Partial<TvHomeCard> = {}): TvHomeCard => ({
   badge: null,
   progress: null,
   cover: 'https://img.invalid/9.jpg',
+  wide: 'https://img.invalid/9-wide.jpg',
+  still: null,
   href: '/tv/series/9',
   anilistId: null,
   seriesId: 9,
   ...overrides,
 });
 
-const renderTile = (overrides: Partial<TvHomeCard> = {}, focused = false) => {
+const renderTile = (overrides: Partial<TvHomeCard> = {}, focused = false, dimmed?: boolean) => {
   const onActivate = vi.fn();
   const register = vi.fn();
   render(
     <TvHomeTile
       card={card(overrides)}
       focused={focused}
+      dimmed={dimmed}
       register={register}
       onActivate={onActivate}
     />,
@@ -98,6 +101,17 @@ describe('<TvHomeTile />', () => {
     cleanup();
     renderTile({}, false);
     expect(screen.getByRole('button').getAttribute('data-focused')).toBe('false');
+  });
+
+  it('paints the wall’s dimmed flag, and defaults to not dimmed', () => {
+    renderTile({}, false, true);
+    expect(screen.getByRole('button').getAttribute('data-dimmed')).toBe('true');
+    cleanup();
+    renderTile({}, false, false);
+    expect(screen.getByRole('button').getAttribute('data-dimmed')).toBe('false');
+    cleanup();
+    renderTile();
+    expect(screen.getByRole('button').getAttribute('data-dimmed')).toBe('false');
   });
 
   it('opens the card on a click — the mouse path and OK end in the same call', () => {

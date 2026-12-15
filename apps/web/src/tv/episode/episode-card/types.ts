@@ -4,7 +4,7 @@ import type { EpisodeCardState } from '../state';
 /**
  * The contract of the episode card, kept apart from the two skins that honour it.
  *
- * Both skins paint one `EpisodeCardState` and the verbs `actionsFor(state)` grants; the still skin
+ * Both skins paint one `EpisodeCardState` and the verbs `actionsFor(state)` grants; the media-item skin
  * additionally paints one `EpisodeDisplay` (`display.ts`), which already carries the words. These
  * types live here so `EpisodeCard.tsx` can re-export them without either skin importing the
  * dispatcher that mounts it.
@@ -21,6 +21,8 @@ export interface EpisodeCardFocus {
   armed?: boolean;
   /** The cancellation asks first: the row prints the question instead of its own sentence. */
   confirming?: boolean;
+  /** The row is being removed / owned by the removal window; keep removal state dominant. */
+  removing?: boolean;
   /** What the screen is doing to this row right now (its own spinner and tone). */
   pending?: 'none' | 'queuing' | 'waiting' | 'error';
   /** The verb that produced the wait, so each control paints only its own action (T87). */
@@ -34,7 +36,7 @@ export interface EpisodeCardProps {
   handlers?: EpisodeCardHandlers;
   /** Fill of the visual ring, 0–100; `null` when there is nothing to wait on. Painting only. */
   ringPercent?: number | null;
-  /** When set, the card paints the TV still instead of the generic block. */
+  /** When set, the card paints the TV media item instead of the generic block. */
   display?: EpisodeDisplay;
   /** The series name, for the trash's own sentence (`Excluir o arquivo de S04E02 · … · Tokyo`). */
   seriesTitle?: string;

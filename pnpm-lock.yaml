@@ -110,13 +110,13 @@ importers:
       '@nestjs/platform-express':
         specifier: 11.2.8
         version: 11.2.8(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)
-      '@ravileal/anime-tracker-domain':
+      '@ravileal/anideck-domain':
         specifier: workspace:*
         version: link:../../packages/domain
-      '@ravileal/anime-tracker-event-hub':
+      '@ravileal/anideck-event-hub':
         specifier: workspace:*
         version: link:../../packages/event-hub
-      '@ravileal/anime-tracker-indexers':
+      '@ravileal/anideck-indexers':
         specifier: workspace:*
         version: link:../../packages/indexers
       '@ravileal/event-hub':
@@ -165,7 +165,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@ravileal/anime-tracker-domain':
+      '@ravileal/anideck-domain':
         specifier: workspace:*
         version: link:../../packages/domain
       '@ravileal/liveplay-player':

@@ -1,4 +1,4 @@
-# Anime Tracker — pacote webOS (TV)
+# AniDeck — pacote webOS (TV)
 
 App webOS fino que **não tem front próprio**: só resolve o endereço do tracker, testa se o host
 responde e entrega a tela do navegador da TV para a rota do modo TV (`/?tv=1` hoje, `/tv` quando ela
@@ -6,11 +6,11 @@ existir). É o mesmo arranjo já validado na TV pelo liveplay — mesma ideia, i
 
 ```
 webos/
-  appinfo.json      # manifesto webOS, id com.ravileal.animetracker, título "Anime Tracker"
+  appinfo.json      # manifesto webOS, id com.ravileal.animetracker, título "AniDeck"
   index.html        # shell: ?server= > config.js, splash sem texto, probe no-cors, beacon /__tvdiag, location.replace
   config.js         # ANIME_TRACKER_SERVER + ANIME_TRACKER_TV_ROUTE
-  icon.png          # 80x80
-  largeIcon.png     # 130x130
+  icon-0.1.4.png    # 80x80
+  largeIcon-0.1.4.png # 130x130
   install.sh        # toolchain / package / status (locais) + device / deploy (falam com a TV)
   .toolchain/       # Node 20 pinado + ares-cli 2.4.0 (gerado, ~240 MB, fora do .ipk)
   dist/             # .ipk gerado
@@ -33,7 +33,7 @@ instalação é decisão de quem está na frente do aparelho.
 O `.ipk` é um pacote **Debian (`ar`)**, não um zip: `unzip -l` não serve. Para ver o conteúdo:
 
 ```bash
-ar p webos/dist/com.ravileal.animetracker_0.1.0_all.ipk data.tar.gz | tar -tzf -
+ar p webos/dist/com.ravileal.animetracker_0.1.12_all.ipk data.tar.gz | tar -tzf -
 ```
 
 O `install.sh` copia só os arquivos do app (sem `install.sh`, `README.md`, `.toolchain/` e `dist/`)
@@ -85,10 +85,13 @@ host e carrega a página atual a cada abertura.
 ## A tela de abertura (enquanto o shell resolve)
 
 O shell não escreve texto nenhum enquanto resolve a URL e sonda o host: pinta a mesma linguagem
-visual do splash do `/tv` — campo escuro radial, o ponto de marca (`#00c9a7`, 22px) e o pulso lento —
-e entrega direto para o app. Texto só aparece no beco sem saída, onde ele é diagnóstico: servidor
-configurado mas inalcançável (endereço na tela e nova tentativa a cada 5s) ou nenhum servidor em
-`config.js`. Endereço e dica de retry existem ali e em nenhum outro lugar.
+visual do splash do `/tv` — o lockup vetorial (`splash-lockup.svg`, o mesmo arquivo do app) com a
+mesma entrada de palco, o mesmo brilho ambiente e a mesma varredura diagonal de `tv.css` — e entrega
+direto para o app. O endereço leva o marcador `#splash`, que diz ao app que a abertura já foi
+mostrada: ele abre naquele mesmo quadro em vez de repetir a entrada. Texto só aparece no beco sem
+saída, onde ele é diagnóstico: servidor configurado mas inalcançável (endereço na tela e nova
+tentativa a cada 5s) ou nenhum servidor em `config.js`. Endereço e dica de retry existem ali e em
+nenhum outro lugar.
 
 ## Provar que a página nova carregou
 

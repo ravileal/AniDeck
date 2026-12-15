@@ -63,7 +63,7 @@ export function LibraryHeader({
             value={layout}
             onChange={onLayoutChange}
             layouts={['grid', 'list']}
-            storageKey="anime-tracker:library-layout"
+            storageKey="anideck:library-layout"
             labels={{ grid: 'Grade', list: 'Lista' }}
             size="md"
             ariaLabel="Formato da biblioteca"

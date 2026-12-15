@@ -1,14 +1,19 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import type { PlaybackDTO } from '../api/types';
+import { mountPlayer } from '../player/playerMount';
+import type { PlayerHandle } from '../player/playerMount';
 import { PLAYER_UNREACHABLE_MESSAGE } from '../player/playerLoad';
 import { reportProgress } from '../player/progressReport';
 import { TvPlayPage } from './TvPlayPage';
 import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
-import { tvPlayState } from './tvPlayState';
+import { readTvPlayState, tvPlayState } from './tvPlayState';
 import type { TvPlayState } from './tvPlayState';
+import { useTvPlayMount } from './useTvPlayMount';
 
 /**
  * T38 acceptance for `/tv/play`: the player mounted *inside* the app — plus T40 §2, which is about
@@ -27,7 +32,12 @@ import type { TvPlayState } from './tvPlayState';
  *
  * The library itself is the recorder in `src/test/fakePlayer.ts`; the real one needs `MediaSource`.
  */
-vi.mock('../player/playerMount', () => import('../test/fakePlayer'));
+vi.mock('../player/playerMount', async () => {
+  const fake = await import('../test/fakePlayer');
+  // A spy around the recorder: one test can make the library throw without changing every other
+  // mount in this file. The recorder itself still owns `playerMounts`.
+  return { ...fake, mountPlayer: vi.fn(fake.mountPlayer) };
+});
 
 import { lastPlayerMount, playerMounts, resetPlayerMounts } from '../test/fakePlayer';
 import type { PlayerMountRecord } from '../test/fakePlayer';
@@ -260,7 +270,13 @@ describe('/tv/play — mounting the library', () => {
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(lastPlayerMount()).toBeNull();
-    expect(screen.getByRole('button', { name: 'Voltar para a série' })).toBeTruthy();
+    /*
+     * A route with no answer has no series behind it, so the way out says «Voltar» and lands on the
+     * shelf (run anime-tracker-ui-v6, defeito 10) — «Voltar para a série» named a destination the
+     * state never had.
+     */
+    expect(screen.getByRole('button', { name: 'Voltar' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Voltar para a série' })).toBeNull();
   });
 });
 
@@ -340,6 +356,62 @@ describe('/tv/play — the way out', () => {
     // be worse than the one it replaces, so the assertion is about the DOM, not about paint.
     expect(screen.queryByRole('button', { name: 'Sair do player' })).toBeNull();
     expect(document.querySelector('#tv-play-exit')).toBeNull();
+  });
+});
+
+/**
+ * Defeito 10 (run anime-tracker-ui-v6): o Voltar devolve o viewer à tela de **origem**. O estado da
+ * rota carrega `returnTo` — `/tv` quando o play nasceu na home, `/tv/series/:id` quando nasceu na
+ * página do anime — e o `readTvPlayState` sanea o campo: um estado sem ele (deep link, reload) ou
+ * com um destino inventado cai no fallback seguro.
+ */
+describe('/tv/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', () => {
+  it('HOME → play → Escape → /tv, e nunca a página da série', async () => {
+    renderPlay(playState({ returnTo: '/tv' }));
+    await mounted();
+
+    press('Escape');
+
+    expect(await screen.findByTestId('shelf-route')).toBeTruthy();
+    expect(screen.queryByTestId('series-route')).toBeNull();
+  });
+
+  it('SÉRIE → play → Escape → /tv/series/2, e nunca a home', async () => {
+    renderPlay(playState({ returnTo: '/tv/series/2' }));
+    await mounted();
+
+    press('Escape');
+
+    expect((await screen.findByTestId('series-route')).textContent).toBe('/tv/series/2');
+    expect(screen.queryByTestId('shelf-route')).toBeNull();
+  });
+
+  it('o estado carrega a origem, e o sem origem cai no fallback seguro', () => {
+    expect(readTvPlayState(playState({ returnTo: '/tv' }))?.returnTo).toBe('/tv');
+    expect(readTvPlayState(playState({ returnTo: '/tv/series/2' }))?.returnTo).toBe('/tv/series/2');
+    // Um estado antigo (reload, deep link) não tem o campo: série quando há seriesId, senão /tv.
+    expect(readTvPlayState({ ...playState(), returnTo: undefined })?.returnTo).toBe('/tv/series/2');
+    expect(
+      readTvPlayState({ ...playState({ seriesId: null }), returnTo: undefined })?.returnTo,
+    ).toBe('/tv');
+  });
+
+  it('destino inventado não vira rota: volta ao fallback do seriesId', () => {
+    expect(readTvPlayState({ ...playState(), returnTo: 'https://evil.example/x' })?.returnTo).toBe(
+      '/tv/series/2',
+    );
+    // Outra série também é inválida: a origem é a série que tocou.
+    expect(readTvPlayState({ ...playState(), returnTo: '/tv/series/99' })?.returnTo).toBe(
+      '/tv/series/2',
+    );
+  });
+
+  it('o aviso sem destino de série diz «Voltar», não «Voltar para a série»', async () => {
+    // Um estado que não monta (deep link): o aviso pinta o caminho de saída, e o rótulo segue a origem.
+    renderPlay(null);
+    const back = await screen.findByRole('button', { name: 'Voltar' });
+    expect(back).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Voltar para a série' })).toBeNull();
   });
 });
 
@@ -597,5 +669,206 @@ describe('/tv/play — a player the route cannot load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
 
     expect((await mounted()).options.baseUrl).toBe('http://player.local:8498');
+  });
+});
+
+/* ========================================================================== */
+/* Spec 03, item 6 — the mount's own error branches and a next with no playback */
+/* ========================================================================== */
+
+describe('/tv/play — a next episode that cannot be played', () => {
+  it('offers no pill and opens nothing when the next episode has no playback', async () => {
+    // `stubApi({next:null})` is the answer `/playback` gives for an episode with no file or stream.
+    stubApi({ next: null });
+
+    // ANTES: the "no playback" fetch stub is armed, the recorder is empty, no route rendered.
+    expect(vi.isMockFunction(fetch)).toBe(true);
+    expect(playerMounts).toHaveLength(0);
+    expect(lastPlayerMount()).toBeNull();
+    renderPlay();
+    const mount = await mounted();
+
+    // DURANTE: the current episode mounts in TV mode, but the plan has no next action.
+    expect(mount.options.tv).toBe(true);
+    expect(mount.options.onNext).toBeUndefined();
+    expect(playerMounts).toHaveLength(1);
+    expect(screen.queryByTestId('series-route')).toBeNull();
+    expect(
+      screen.queryByText('Nenhum episódio para tocar. Abra o player pela página da série.'),
+    ).toBeNull();
+
+    // DEPOIS: the one mount stayed up — no navigation to a dead player happened.
+    expect(playerMounts).toHaveLength(1);
+    expect(lastPlayerMount()?.destroyed).toBe(false);
+    expect(screen.queryByTestId('series-route')).toBeNull();
+  });
+
+  it('paints the mount exception as a sentence instead of crashing the route', async () => {
+    // ANTES: the throw fixture exists verbatim, the recorder is clean, no player was mounted.
+    const boom = new Error('target sem hash nem ref');
+    expect(boom.message).toBe('target sem hash nem ref');
+    vi.mocked(mountPlayer).mockClear();
+    expect(playerMounts).toHaveLength(0);
+    expect(lastPlayerMount()).toBeNull();
+    vi.mocked(mountPlayer).mockImplementationOnce(() => {
+      throw boom;
+    });
+
+    // DURANTE: the mount was attempted, the throw was caught and the notice got the sentence.
+    renderPlay();
+    expect(await screen.findByText('Não foi possível abrir o player deste episódio.')).toBeTruthy();
+    expect(vi.mocked(mountPlayer)).toHaveBeenCalledTimes(1);
+    expect(lastPlayerMount()).toBeNull();
+
+    // DEPOIS: no handle was kept, no player was painted, and the way out is still on screen.
+    expect(playerMounts).toHaveLength(0);
+    expect(document.querySelector('[data-tv-play-host] video')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Voltar para a série' })).toBeTruthy();
+  });
+});
+
+describe('useTvPlayMount — a target the route cannot mount', () => {
+  it('names the missing file and leaves the host empty', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const handleRef: { current: PlayerHandle | null } = { current: null };
+    const onError = vi.fn();
+    vi.mocked(mountPlayer).mockClear();
+
+    // ANTES: the host is empty, no error was written and no mount was attempted.
+    expect(host.childElementCount).toBe(0);
+    expect(onError).not.toHaveBeenCalled();
+    expect(mountPlayer).not.toHaveBeenCalled();
+
+    // DURANTE: the gates are open by hand; the mount's own rule refuses the targetless state.
+    const view = renderHook(() =>
+      useTvPlayMount({
+        state: playState({
+          playback: playback({ hash: null, file_index: null, hls_url: null, playerUrl: '' }),
+        }),
+        hostRef: { current: host },
+        handleRef,
+        ready: true,
+        loadPhase: 'ready',
+        next: null,
+        onNext: vi.fn(),
+        onClose: vi.fn(),
+        onReport: vi.fn(),
+        onError,
+      }),
+    );
+    expect(onError).toHaveBeenCalledWith('O player não informou o arquivo deste episódio.');
+    expect(mountPlayer).not.toHaveBeenCalled();
+    expect(host.childElementCount).toBe(0);
+
+    // DEPOIS: one sentence, no handle and no route-level alert leaked from the bare hook.
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(handleRef.current).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.unmount();
+    host.remove();
+  });
+});
+
+/**
+ * Defeitos 1 e 2 (run anime-tracker-ui-v8): o slider é **limpo** e o preenchimento é o azul do
+ * AniDeck.
+ *
+ * A folha do player é lida como escrita (jsdom não resolve `var()`), e o que ela prova é o contrato
+ * da fonte. O v6 pintava a banda da marca (`--tv-brand-from` + glow rosa/âmbar) no trilho e nas
+ * pílulas para dar alcance ao anel; o operador mandou remover esse contorno colorido — o anel que
+ * sobra é neutro. O preenchimento (trilho tocado, pílula de ação, volume e menu de legendas) é o
+ * `--accent` da biblioteca, e o host o resolve para o azul novo do tema, não para o teal.
+ *
+ * A cor que o navegador realmente pinta é medida no Chromium, em `tests/tv-nav/v8-player.spec.ts`;
+ * aqui fica só o que o jsdom consegue afirmar da folha.
+ */
+const PLAY_CSS = ['src/tv/tvPlay.css', 'apps/web/src/tv/tvPlay.css']
+  .map((relative) => resolve(process.cwd(), relative))
+  .find((candidate) => existsSync(candidate));
+
+const THEME_CSS = ['src/theme.css', 'apps/web/src/theme.css']
+  .map((relative) => resolve(process.cwd(), relative))
+  .find((candidate) => existsSync(candidate));
+
+/**
+ * The sheet's declarations, comments stripped: the prose explains the v6 band by name, and what the
+ * contract forbids is the *paint*, not the sentence that records why it is gone.
+ */
+const playCss = (): string =>
+  PLAY_CSS === undefined ? '' : readFileSync(PLAY_CSS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+const themeCss = (): string => (THEME_CSS === undefined ? '' : readFileSync(THEME_CSS, 'utf8'));
+
+/** The rule a selector belongs to, selector lists included: `${selector}` up to the matching `}`. */
+const playRule = (selector: string): string => {
+  const source = playCss();
+  const start = source.indexOf(selector);
+  if (start < 0) return '';
+  const open = source.indexOf('{', start);
+  if (open < 0) return '';
+  let depth = 0;
+  for (let at = open; at < source.length; at += 1) {
+    if (source[at] === '{') depth += 1;
+    else if (source[at] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, at + 1);
+    }
+  }
+  return '';
+};
+
+/** Every colour a CSS value paints, as channels: `rgb(255 255 255 / 45%)` → `[255, 255, 255]`. */
+const paintedColors = (value: string): Array<[number, number, number]> => {
+  const found: Array<[number, number, number]> = [];
+  for (const match of value.matchAll(/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/gi)) {
+    found.push([Number(match[1]), Number(match[2]), Number(match[3])]);
+  }
+  return found;
+};
+
+/** The colours that read as a hue: a ring made of these is the band the operator rejected. */
+const chromatic = (value: string): Array<[number, number, number]> =>
+  paintedColors(value).filter(([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) > 8);
+
+describe('/tv/play — slider limpo e fill azul (run anime-tracker-ui-v8, defeitos 1 e 2)', () => {
+  it('a folha não pinta mais a banda/shadow colorido da marca em estado nenhum', () => {
+    const source = playCss();
+    expect(source).not.toBe('');
+    expect(source).not.toMatch(/--tv-brand-from|--tv-brand-to|--tv-brand-grad/);
+    expect(source).not.toMatch(/rgb\(\s*255\s+77\s+141|rgb\(\s*255\s+154\s+61/);
+  });
+
+  it('o trilho focado pinta anel neutro, sem cor, e o foco continua legível', () => {
+    for (const selector of [
+      '.tv-play-host #pl-seek:focus .pl-seek-track',
+      '.tv-play-host #pl-seek:focus-visible .pl-seek-track',
+    ]) {
+      const rule = playRule(selector);
+      expect(rule, selector).not.toBe('');
+      expect(rule, selector).not.toMatch(/var\(--tv-brand/);
+      expect(rule, selector).not.toMatch(/gradient/);
+      expect(chromatic(rule), selector).toEqual([]);
+      // The ring is the one affordance the TV keeps: a neutral band, not a deletion.
+      expect(rule, selector).toMatch(/box-shadow:\s*0 0 0 \d+px/);
+    }
+  });
+
+  it('as pílulas focadas pintam anel neutro, sem cor', () => {
+    for (const selector of [
+      '.tv-play-host .pl-pill:focus',
+      '.tv-play-host .pl-pill:focus-visible',
+    ]) {
+      const rule = playRule(selector);
+      expect(rule, selector).not.toBe('');
+      expect(rule, selector).not.toMatch(/var\(--tv-brand/);
+      expect(chromatic(rule), selector).toEqual([]);
+      expect(rule, selector).toMatch(/box-shadow:\s*0 0 0 \d+px/);
+    }
+  });
+
+  it('o host resolve o accent da lib para o azul AniDeck, e o tema declara o token', () => {
+    expect(playRule('.tv-play-host')).toMatch(/--accent:\s*var\(--tv-brand-blue\)/);
+    expect(themeCss()).toMatch(/--tv-brand-blue:\s*#4ea1ff\s*;/i);
   });
 });

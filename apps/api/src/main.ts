@@ -2,9 +2,10 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { rawBodyOptions } from '@ravileal/anime-tracker-event-hub';
+import { rawBodyOptions } from '@ravileal/anideck-event-hub';
 import { AppModule } from './app.module.js';
 import { enableCors } from './common/cors.js';
+import { traceMiddleware } from './common/trace.middleware.js';
 import { createValidationPipe } from './common/validation.js';
 import { APP_CONFIG } from './config/config.module.js';
 import type { AppConfig } from './config/config.js';
@@ -28,6 +29,7 @@ async function bootstrap(): Promise<void> {
   const config = app.get<AppConfig>(APP_CONFIG);
   const logger = new Logger('Bootstrap');
 
+  app.use(traceMiddleware);
   app.useGlobalPipes(createValidationPipe());
   // The player runs on its own origin and calls `POST …/progress` from its page: without this the
   // browser's preflight (OPTIONS + `X-Player-Token`) is a 404 and the report never leaves the tab.

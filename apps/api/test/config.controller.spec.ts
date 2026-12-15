@@ -40,6 +40,24 @@ describe('GET /config', () => {
     });
   });
 
+  it('reflects ANIME_INDEXERS instead of a hardcoded list', async () => {
+    const { app } = await createTestApp({
+      env: { WEB_DIST: missingWebDist(), ANIME_INDEXERS: 'tokyotosho' },
+    });
+    openApps.push(app);
+
+    const response = await request(app.getHttpServer()).get('/config').expect(200);
+
+    expect(response.body.indexers).toEqual(['tokyotosho']);
+    expect(response.body.indexers).not.toContain('nyaa');
+  });
+
+  it('refuses to boot when ANIME_INDEXERS names an unknown indexer', async () => {
+    await expect(
+      createTestApp({ env: { WEB_DIST: missingWebDist(), ANIME_INDEXERS: 'prowlarr' } }),
+    ).rejects.toThrow(/ANIME_INDEXERS/);
+  });
+
   it('never leaks the subscriber secret, the database path or any key outside the contract', async () => {
     const { app } = await createTestApp({
       env: { WEB_DIST: missingWebDist(), HUB_SUBSCRIBER_SECRET: 'super-secret-value' },

@@ -1,5 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { indexProgress, parseProgressEnvelope } from '../../api/queueStream';
+import type { TransferVerdict } from '../../api/transfer';
+import { transferForEpisode } from '../../api/transferJoin';
+import { progressFixture } from './episodeProgressFixture';
+import type { ProgressFixture } from './episodeProgressFixture';
 import { EpisodeCard } from './EpisodeCard';
 import type { EpisodeCardFocus, EpisodeCardHandlers } from './EpisodeCard';
 import type { EpisodeCardAction } from './actions';
@@ -384,6 +389,62 @@ const renderStill = (
 const corner = (node: HTMLElement, verb: string): HTMLElement | null =>
   node.querySelector<HTMLElement>(`[data-${verb}-id="1:1"]`);
 
+/**
+ * The recorded sample travels through the same DTO parse and the same `episodeRow`/`EpisodeCard`
+ * pair the screen uses. Kept out of the `it` body so the regression reads as ANTES/DURANTE/DEPOIS.
+ */
+const progressTorrents = (frame: string): ReturnType<typeof indexProgress> => {
+  const envelope = parseProgressEnvelope(frame);
+  if (envelope === null) throw new Error('a amostra gravada não passou no DTO real do web');
+  return indexProgress(envelope.payload.torrents);
+};
+
+const renderProgressRow = (
+  fixture: ProgressFixture,
+  verdict: TransferVerdict | null,
+): { card: HTMLElement; built: ReturnType<typeof episodeRow> } => {
+  const built = episodeRow(fixture.episode, null, fixture.now, {
+    downloadPercent: verdict?.percent ?? null,
+    transfer: verdict,
+  });
+  const { container } = render(
+    <EpisodeCard
+      state={built.card}
+      display={episodeDisplay(built)}
+      seriesTitle="Yagate Kimi ni Naru"
+      handlers={handlers()}
+    />,
+  );
+  const card = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
+  if (card === null) throw new Error('a linha da TV não renderizou');
+  return { card, built };
+};
+
+const cancelOf = (card: HTMLElement): HTMLElement | null =>
+  card.querySelector<HTMLElement>('[data-cancel-id="1:1"]');
+
+/** The verb is there, but no percentage and no arc: the indeterminate wait. */
+const expectNoProgress = (cancel: HTMLElement | null): void => {
+  expect(cancel).not.toBeNull();
+  expect(cancel?.getAttribute('data-download-progress')).toBeNull();
+  expect(cancel?.style.getPropertyValue('--download-progress')).toBe('');
+};
+
+/** The same corner carrying the recorded share, in the attribute and in the arc. */
+const expectProgress = (cancel: HTMLElement | null, percent: string): void => {
+  expect(cancel).not.toBeNull();
+  expect(cancel?.getAttribute('data-download-progress')).toBe(percent);
+  expect(cancel?.style.getPropertyValue('--download-progress')).toBe(percent);
+};
+
+/** `row.ts` kept the share and `state.ts` turned the wait into a real download. */
+const expectSampledCard = (built: ReturnType<typeof episodeRow>): void => {
+  expect(built.downloadPercent).toBe(43);
+  expect(built.card).toMatchObject({ kind: 'downloading', cancelable: true, playable: false });
+  expect(built.card).toHaveProperty('percent', 43);
+  expect(built.card).toHaveProperty('transfer', { kind: 'moving', percent: 43 });
+};
+
 describe('the still skin', () => {
   it('missing: one corner — the download — and no play button at all', () => {
     const node = renderStill(state('missing'), {
@@ -400,6 +461,35 @@ describe('the still skin', () => {
     expect(node.getAttribute('aria-label')).toContain('Assistir enquanto baixa');
     expect(node.textContent).not.toContain('Assistir enquanto baixa');
     expect(node.getAttribute('data-playable')).toBe('false');
+  });
+
+  it('a still that fails to load falls back to the episode number (spec 53, U1/U2)', () => {
+    const node = renderStill(MOVING_CARD, {
+      number: 14,
+      thumbUrl: 'http://player.local:8498/thumb/abc123/13?t=30&v=q-14',
+    });
+
+    // ANTES/U2: the still is painted and the numeric box is nowhere.
+    const img = node.querySelector('img[data-tv-thumb]');
+    if (!(img instanceof HTMLImageElement)) throw new Error('still missing before the error');
+    expect(img.getAttribute('src')).toContain('/thumb/abc123/13');
+    expect(node.querySelector('.tv-series-thumb-fallback')).toBeNull();
+
+    // DURANTE: the player answers 404 (frame bytes not covered yet).
+    fireEvent.error(img);
+
+    // DEPOIS/U1: the broken image is gone and the episode number takes its place.
+    expect(node.querySelector('img[data-tv-thumb]')).toBeNull();
+    expect(node.querySelector('.tv-series-thumb-fallback')?.textContent).toBe('14');
+
+    // Recovery: a new still URL (new download cycle) is tried again, not stuck on the box.
+    cleanup();
+    const recovered = renderStill(MOVING_CARD, {
+      number: 14,
+      thumbUrl: 'http://player.local:8498/thumb/abc123/13?t=30&v=q-15',
+    });
+    expect(recovered.querySelector('img[data-tv-thumb]')?.getAttribute('src')).toContain('v=q-15');
+    expect(recovered.querySelector('.tv-series-thumb-fallback')).toBeNull();
   });
 
   it('downloaded: delete corner stays and the still remains the play control', () => {
@@ -474,6 +564,37 @@ describe('the still skin', () => {
     expect(orb?.getAttribute('data-ring-percent')).toBe('42');
     expect(orb?.style.getPropertyValue('--tv-ring')).toBe('42');
     expect(orb?.getAttribute('aria-label') ?? orb?.getAttribute('title')).toContain('42');
+  });
+
+  it('progresso visível no botão de cancelar do item de EP durante transferência ativa (amostra real de download.progress)', () => {
+    // A amostra vem de apps/api/test/contract/fixtures/payloads/download.progress.json — o teste não
+    // inventa percentual: torrents[0].percent = 42.7, status = 4, rate_download = 1250000,
+    // left_bytes = 500000000 e info_hash = 1111… (todos lidos do arquivo gravado pelo helper).
+    const fixture = progressFixture();
+    expect(fixture.event).toBe('download.progress');
+    const torrents = progressTorrents(fixture.frame);
+
+    // ANTES: sem amostra, o cancelar existe mas não tem atributo de progresso nem arco.
+    const before = renderProgressRow(
+      fixture,
+      transferForEpisode([fixture.queueRow], new Map(), fixture.target, true),
+    );
+    expectNoProgress(cancelOf(before.card));
+
+    // DURANTE: o join e o veredito reais leem a amostra gravada.
+    const verdict = transferForEpisode([fixture.queueRow], torrents, fixture.target, true);
+    expect(verdict).toEqual({ kind: 'moving', percent: 43 });
+    const during = renderProgressRow(fixture, verdict);
+    expectSampledCard(during.built);
+    expectProgress(cancelOf(during.card), '43');
+
+    // DEPOIS: a amostra saiu; o botão volta a não ter progresso nem arco.
+    cleanup();
+    const after = renderProgressRow(
+      fixture,
+      transferForEpisode([fixture.queueRow], new Map(), fixture.target, true),
+    );
+    expectNoProgress(cancelOf(after.card));
   });
 
   it('downloading with assisted progress: no download orb, shows the minutes, cancel keeps 42', () => {
@@ -870,6 +991,22 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(cancel.disabled).toBe(false);
   });
 
+  it('stalled at 0%: the start tag and the indeterminate ring, never a 0% arc (S37)', () => {
+    // A linha real: a fixture gravada passa pelo mesmo DTO e o mesmo `episodeRow`/`episodeDisplay`.
+    const { card } = renderProgressRow(progressFixture(), { kind: 'stalled', percent: 0 });
+    // ANTES: um torrent parado em 0 não prova byte nenhum — a tag é a de começo.
+    expect(card.querySelector('.tv-series-status-tag')?.textContent).toBe('Iniciando download');
+    const cancel = cancelOf(card) as HTMLButtonElement;
+    // DURANTE: o cancel gira como loading indeterminado e o controle está busy.
+    expect(cancel.getAttribute('data-download-busy')).toBe('true');
+    expect(cancel.getAttribute('aria-busy')).toBe('true');
+    expect(cancel.querySelector('.tv-series-cancel-ring')).toBeTruthy();
+    // DEPOIS: nenhum arco determinístico de 0% pintado.
+    expect(cancel.querySelector('.tv-series-cancel-progress')).toBeNull();
+    expectNoProgress(cancel);
+    expect(cancel.getAttribute('data-download-progress')).toBeNull();
+  });
+
   it('downloading at 42%: the Cancelar corner paints the determinate arc, with no text', () => {
     const node = renderStill(MOVING_CARD, { note: 'Baixando 42%', ringPercent: 42 });
     const cancel = corner(node, 'cancel') as HTMLButtonElement;
@@ -951,15 +1088,15 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     );
     const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
     if (node === null) throw new Error('the importing card did not render');
-    expect(corner(node, 'cancel')).toBeNull();
-    expect(node.querySelector('[data-download-progress]')).toBeNull();
-    expect(node.querySelector('[data-download-busy]')).toBeNull();
+    const cancel = corner(node, 'cancel') as HTMLButtonElement | null;
+    expect(cancel).not.toBeNull();
+    expect(cancel?.disabled).toBe(true);
     const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
     expect(orb?.getAttribute('data-tv-orb')).not.toBe('download');
     expect(orb?.getAttribute('data-ring-percent')).not.toBe('100');
   });
 
-  it('cancel in flight: the button is busy, reachable and carries the ring', () => {
+  it('cancel in flight: the button is busy, blocked and carries the ring', () => {
     const node = renderStill(
       MOVING_CARD,
       { tag: { text: 'cancelando', tone: 'progress' } },
@@ -969,7 +1106,8 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(cancel.getAttribute('data-cancel-busy')).toBe('true');
     expect(cancel.getAttribute('aria-busy')).toBe('true');
     expect(cancel.querySelector('.tv-series-cancel-ring')).toBeTruthy();
-    expect(cancel.disabled).toBe(false);
+    // Paridade com a remoção: pendente é bloqueado no botão, não um clique recusado na fachada.
+    expect(cancel.disabled).toBe(true);
     expect(cancel.getAttribute('tabindex')).toBe('-1');
     // A1/A2: while cancel is in flight the card blocks play activation.
     expect(node.getAttribute('data-card-cancel-busy')).toBe('true');
@@ -982,7 +1120,14 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     let cardClicks = 0;
     const node = renderStill(
       MOVING_CARD,
-      { note: 'Baixando 42%', ringPercent: 42, tag: { text: 'cancelando', tone: 'progress' } },
+      // S30: the open question does not repaint the badge; the download word stays until the
+      // second click creates the pending cancel. The card's aria-label follows the same tag.
+      {
+        note: 'Baixando 42%',
+        ringPercent: 42,
+        label: 'S01E01, Episódio 1, baixando 42%',
+        tag: { text: 'baixando 42%', tone: 'progress' },
+      },
       { confirming: true, subfocus: 'cancel' },
       on,
       () => {
@@ -996,11 +1141,46 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(on.play).not.toHaveBeenCalled();
     expect(node.getAttribute('data-card-cancel-confirming')).toBe('true');
     expect(node.getAttribute('aria-disabled')).toBe('true');
-    // Status must say "cancelando" during confirmation (not "baixando/processando").
-    expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('cancelando');
+    // S30: the badge still says what the row is while the question is open; "cancelando" belongs
+    // to the confirmed cancellation only. The accessible name must carry no cancellation either.
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('baixando 42%');
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).not.toBe('cancelando');
+    expect(node.getAttribute('aria-label')).toContain('baixando 42%');
+    expect(node.getAttribute('aria-label')).not.toContain('cancelando');
+    // Armed como o delete: o glifo vira o check da confirmação — o stop não está mais no botão.
+    const armedCancel = corner(node, 'cancel') as HTMLButtonElement;
+    expect(armedCancel.disabled).toBe(false);
+    expect(armedCancel.querySelector('.tv-series-delete-glyph')).toBeTruthy();
+    expect(armedCancel.querySelector('.tv-series-cancel-glyph')).toBeNull();
     // The cancel button is still clickable so the second click can confirm.
-    fireEvent.click(corner(node, 'cancel') as HTMLButtonElement);
+    fireEvent.click(armedCancel);
     expect(on.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  /** S30: the real display built from a recorded 42% sample, with the question open, is still a download. */
+  it('S30: a pergunta aberta não repinta o badge nem o nome acessível da amostra real', () => {
+    const fixture = progressFixture();
+    const built = episodeRow(fixture.episode, null, fixture.now, {
+      downloadPercent: 42,
+      transfer: { kind: 'moving', percent: 42 },
+    });
+    const display = episodeDisplay(built, { confirming: true });
+    const { container } = render(
+      <EpisodeCard
+        state={built.card}
+        display={display}
+        seriesTitle="Yagate Kimi ni Naru"
+        handlers={handlers()}
+      />,
+    );
+    const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
+    if (node === null) throw new Error('a linha da TV não renderizou');
+    expect(display.tag).toEqual({ text: 'baixando 42%', tone: 'progress' });
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('baixando 42%');
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).not.toBe('cancelando');
+    const spoken = (node.getAttribute('aria-label') ?? '').toLowerCase();
+    expect(spoken).toContain('baixando 42%');
+    expect(spoken).not.toContain('cancelando');
   });
 
   const BANNED = [
@@ -1083,6 +1263,77 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
   });
 });
 
+/**
+ * S8.1 — a file the player refused must not be a dead end. The still paints the trash for a real
+ * file and keeps the retry; a fileless failure keeps its info + retry and never grows a trash.
+ */
+describe('the still skin — a refused file offers the trash (S8.1)', () => {
+  const refusedFile: EpisodeCardState = {
+    kind: 'failed',
+    reason: 'player_refused',
+    retryable: false,
+    hasFile: true,
+  };
+  const filelessFailure: EpisodeCardState = {
+    kind: 'failed',
+    reason: 'download_failed',
+    retryable: true,
+    hasFile: false,
+  };
+  const orbOf = (node: HTMLElement): HTMLElement =>
+    node.querySelector<HTMLElement>('[data-tv-orb]') as HTMLElement;
+
+  it('with a file: a delete corner, never a download corner', () => {
+    const node = renderStill(refusedFile, {
+      label: 'S01E01, Episódio 1, Por que S01E01 falhou',
+    });
+    expect(node.getAttribute('data-episode-state')).toBe('failed');
+    expect(node.querySelector('[data-delete-id="1:1"]')).not.toBeNull();
+    expect(node.querySelector('[data-download-id="1:1"]')).toBeNull();
+    expect(node.querySelector('[data-cancel-id="1:1"]')).toBeNull();
+    expect(corner(node, 'delete')?.getAttribute('aria-label')).toContain('Excluir o arquivo');
+    // The retry is still the card itself — the explanation lives in the spoken label.
+    expect(node.getAttribute('aria-label')).toContain('Por que S01E01 falhou');
+  });
+
+  it('without a file: no trash and no download, the card still retries', () => {
+    const node = renderStill(filelessFailure);
+    expect(node.getAttribute('data-episode-state')).toBe('failed');
+    expect(node.querySelector('[data-delete-id="1:1"]')).toBeNull();
+    expect(node.querySelector('[data-download-id="1:1"]')).toBeNull();
+    expect(orbOf(node).getAttribute('data-tv-orb')).toBe('retry');
+  });
+
+  it('the trash is the usual two-press removal: idle, armed, pressed again', () => {
+    const on = handlers();
+
+    // ANTES: a plain trash. The first press reaches the screen's delete handler, whose own armed
+    // window (not this component) decides that it is only a question.
+    const idle = renderStill(refusedFile, {}, { subfocus: 'delete' }, on);
+    const trash = corner(idle, 'delete') as HTMLButtonElement;
+    expect(trash.getAttribute('data-delete-id')).toBe('1:1');
+    expect(trash.getAttribute('data-delete-armed')).toBe('false');
+    expect(trash.getAttribute('aria-label')).toContain('Excluir o arquivo');
+    fireEvent.click(trash);
+    expect(on.delete).toHaveBeenCalledTimes(1);
+    expect(on.retry).toHaveBeenCalledTimes(0);
+
+    // DURANTE: the screen's armed window paints the confirmation; no second press happened yet.
+    cleanup();
+    const armed = renderStill(refusedFile, {}, { armed: true, subfocus: 'delete' }, on);
+    const confirming = corner(armed, 'delete') as HTMLButtonElement;
+    expect(confirming.getAttribute('data-delete-armed')).toBe('true');
+    expect(confirming.getAttribute('aria-label')).toContain('Confirmar a exclusão');
+    expect(on.delete).toHaveBeenCalledTimes(1);
+
+    // DEPOIS: the second press reaches the same handler again (now a delete); no other verb fires.
+    fireEvent.click(confirming);
+    expect(on.delete).toHaveBeenCalledTimes(2);
+    expect(on.retry).toHaveBeenCalledTimes(0);
+    expect(on.download).toHaveBeenCalledTimes(0);
+  });
+});
+
 describe('the still skin — one status tag (lane tv-status-tags)', () => {
   const tagOf = (node: HTMLElement): HTMLElement | null =>
     node.querySelector<HTMLElement>('.tv-series-status-tag');
@@ -1139,7 +1390,7 @@ describe('the still skin — one status tag (lane tv-status-tags)', () => {
     ['cancelando', 'cancelando', 'progress'],
     ['falhou', 'falhou', 'danger'],
     ['baixando 42%', 'baixando 42%', 'progress'],
-    ['processando', 'processando', 'progress'],
+    ['Iniciando download', 'Iniciando download', 'progress'],
     ['aguardando lançamento', 'aguardando lançamento', 'soon'],
     ['pronto para agendar', 'pronto para agendar', 'soon'],
     ['baixado', 'baixado', 'success'],
@@ -1153,5 +1404,35 @@ describe('the still skin — one status tag (lane tv-status-tags)', () => {
     expect(tagOf(node)?.getAttribute('data-tone')).toBe(tone);
     // A4: the accessible name carries the badge.
     expect(node.getAttribute('aria-label')).toContain(expected);
+  });
+});
+
+describe('button-level blocking — o clique do card passa pela fachada (T2)', () => {
+  it('removing: clicar no card não chama o onClick da tela', () => {
+    const onClick = vi.fn();
+    const node = renderStill(state('removing'), {}, {}, handlers(), onClick);
+    fireEvent.click(node);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('downloading com confirmação de cancelamento: clicar no card não chama o onClick', () => {
+    const onClick = vi.fn();
+    const node = renderStill(MOVING_CARD, {}, { confirming: true }, handlers(), onClick);
+    fireEvent.click(node);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('downloaded: clicar no card chama o onClick da tela uma única vez', () => {
+    const onClick = vi.fn();
+    const node = renderStill(state('downloaded'), {}, {}, handlers(), onClick);
+    fireEvent.click(node);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('removing: o marcador de remoção (secondary bloqueado) está disabled', () => {
+    const node = renderStill(state('removing'));
+    const marker = corner(node, 'delete') as HTMLButtonElement | null;
+    expect(marker).not.toBeNull();
+    expect(marker?.disabled).toBe(true);
   });
 });

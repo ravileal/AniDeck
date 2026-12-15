@@ -19,9 +19,12 @@ const BASE_URL = `http://localhost:${String(PORT)}`;
  * title block that lost its alignment) each passed 1,350 Vitest tests. This runner measures the
  * same screens Chromium paints and compares the numbers with the committed baseline.
  *
- * Three viewports, one browser: the desktop layouts are pinned at 1280×800 and 1440×900, the two
- * widths the mockup was approved on, and 1920×1080 is the television's own ruler (the 10-foot
- * screens are watched at that size, so that is where their geometry is contractual). Every route
+ * Four viewports, one browser: the desktop layouts are pinned at 1280×800 and 1440×900, the two
+ * widths the mockup was approved on, 1920×1080 is the television's own ruler (the 10-foot screens
+ * are watched at that size, so that is where their geometry is contractual), and 3840×2160 is the
+ * 4K panel a webOS set reports — the splash has to fill it without a single pixel of horizontal
+ * overflow, and a layout that only holds at 1080p is a layout that breaks on the set that ships
+ * with the app. Every route
  * runs in all three: the TV screens are also reachable from a desktop browser window, and pinning
  * "this route only at that size" would be a rule the product does not have. `deviceScaleFactor: 1`
  * everywhere so a measurement in CSS pixels means the same thing in every project.
@@ -55,6 +58,8 @@ export default defineConfig({
     { name: '1440x900', use: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } },
     // The TV's ruler: 1080p, the size the 10-foot layout is designed and watched at.
     { name: '1920x1080', use: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
+    // The 4K panel a webOS set reports: the splash fills it, and no route may overflow sideways.
+    { name: '3840x2160', use: { viewport: { width: 3840, height: 2160 }, deviceScaleFactor: 1 } },
   ],
   webServer: {
     command: `npx vite --port ${String(PORT)} --strictPort`,

@@ -9,7 +9,7 @@
  *
  * `doNotFollow` keeps generated and vendored trees out of the graph entirely: a cycle through
  * `node_modules` is not our code to fix, and `dist`/`.nx` are build artefacts of the same sources.
- * `tsConfig` resolves the `@ravileal/anime-tracker-*` path aliases exactly as the compiler does, so
+ * `tsConfig` resolves the `@ravileal/anideck-*` path aliases exactly as the compiler does, so
  * a cross-package import is an edge to the real file, not an unresolved string.
  *
  * `forbidden` is what `depcruise --output-type json` reports per violation; `scripts/quality.mjs`

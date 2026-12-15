@@ -22,12 +22,12 @@ export default defineConfig({
     alias: {
       // The narrower entry point first: vite's string aliases match by prefix, so the root entry
       // below would otherwise rewrite `/episodic-formats` into `index.ts/episodic-formats`.
-      '@ravileal/anime-tracker-domain/episodic-formats': fromRoot(
+      '@ravileal/anideck-domain/episodic-formats': fromRoot(
         '../../packages/domain/src/episodic-formats.ts',
       ),
-      '@ravileal/anime-tracker-domain': fromRoot('../../packages/domain/src/index.ts'),
-      '@ravileal/anime-tracker-indexers': fromRoot('../../packages/indexers/src/index.ts'),
-      '@ravileal/anime-tracker-event-hub': fromRoot('../../packages/event-hub/src/index.ts'),
+      '@ravileal/anideck-domain': fromRoot('../../packages/domain/src/index.ts'),
+      '@ravileal/anideck-indexers': fromRoot('../../packages/indexers/src/index.ts'),
+      '@ravileal/anideck-event-hub': fromRoot('../../packages/event-hub/src/index.ts'),
     },
   },
   test: {

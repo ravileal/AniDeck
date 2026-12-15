@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anideck-indexers';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../index.js';
 import type { DatabaseContext } from '../index.js';
@@ -28,7 +28,7 @@ let dir: string;
 let context: DatabaseContext;
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'anime-tracker-score-profile-'));
+  dir = mkdtempSync(join(tmpdir(), 'anideck-score-profile-'));
   context = await openDatabase({ path: join(dir, 'test.db'), migrate: true });
 });
 

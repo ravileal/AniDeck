@@ -36,7 +36,7 @@ const fwd = element('pl-fwd', { x: 180, y: 980, width: 56, height: 56 });
 const mute = element('pl-mute', { x: 248, y: 980, width: 56, height: 56 });
 const cfg = element('pl-cfg', { x: 1820, y: 980, width: 56, height: 56 });
 const row = [back, play, fwd, mute, cfg];
-const stops = { seek, row };
+const stops = { seek, row, pills: [] as HTMLElement[] };
 
 describe('the seek row', () => {
   it('sends ↓ to the transport control nearest the bar, not the row’s first button', () => {
@@ -67,6 +67,51 @@ describe('the ends of the transport row', () => {
     expect(tvRingAction(stops, play, 'ArrowLeft')).toEqual({ kind: 'pass' });
     expect(tvRingAction(stops, play, 'ArrowRight')).toEqual({ kind: 'pass' });
     expect(tvRingAction(stops, play, 'ArrowUp')).toEqual({ kind: 'pass' });
+  });
+});
+
+/**
+ * Defeito 7 (run anime-tracker-ui-v6): as pílulas de ação do player («Pular abertura», «Próximo
+ * episódio») são o item acima do slider. O host passou a ler as pílulas pintadas e a entregar `↑` a
+ * elas; antes, o clamp do host engolia a tecla e o viewer nunca alcançava a ação.
+ */
+describe('the action pills above the slider', () => {
+  const pill = (id: string, rect: Rect): HTMLElement => {
+    const node = element(id, rect);
+    node.className = 'pl-pill';
+    return node;
+  };
+  const skip = pill('seek-skip-intro', { x: 44, y: 862, width: 200, height: 44 });
+  const next = pill('seek-next-episode', { x: 260, y: 862, width: 200, height: 44 });
+
+  const withPills = (...pills: HTMLElement[]) => ({ ...stops, pills });
+
+  it('↑ no slider entrega o foco a «Pular abertura» quando ela está pintada', () => {
+    expect(tvRingAction(withPills(skip, next), seek, 'ArrowUp')).toEqual({
+      kind: 'focus',
+      to: skip,
+    });
+  });
+
+  it('↑ no slider vai para «Próximo episódio» quando é a única ação pintada', () => {
+    expect(tvRingAction(withPills(next), seek, 'ArrowUp')).toEqual({ kind: 'focus', to: next });
+  });
+
+  it('sem pílula pintada, ↑ no slider continua o clamp (o OSD não desaparece)', () => {
+    expect(tvRingAction(stops, seek, 'ArrowUp')).toEqual({ kind: 'stay' });
+  });
+
+  it('↓ na pílula volta para o slider', () => {
+    expect(tvRingAction(withPills(skip, next), skip, 'ArrowDown')).toEqual({
+      kind: 'focus',
+      to: seek,
+    });
+    expect(tvRingAction(withPills(next), next, 'ArrowDown')).toEqual({ kind: 'focus', to: seek });
+  });
+
+  it('OK na pílula é da lib: o host passa a tecla, e o clique dispara uma vez', () => {
+    // `pass` é o contrato: o handler da lib clica no botão focado (Enter), uma vez só.
+    expect(tvRingAction(withPills(skip, next), skip, 'Enter')).toEqual({ kind: 'pass' });
   });
 });
 

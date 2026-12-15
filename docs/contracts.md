@@ -15,7 +15,7 @@ is not always the knob an operator sets.
 |---|---|---|
 | `API_PORT` | `8481` | `apps/api` listen port |
 | `API_HOST` | `0.0.0.0` | `apps/api` bind address |
-| `DB_PATH` | `./data/anime-tracker.db` | knex/better-sqlite3 file (dir is created if missing) |
+| `DB_PATH` | `./data/anideck.db` | knex/better-sqlite3 file (dir is created if missing) |
 | `SEASON_CACHE_PATH` | beside `DB_PATH` (`season-cache.json`) | file of the season listing cache (T63): per-window TTLs that must survive a restart; `:memory:` keeps it in the process |
 | `HUB_URL` | `http://127.0.0.1:8095` | event-hub client (sandbox: `http://hub:8095`) |
 | `TRANSMISSION_URL` | `http://127.0.0.1:9091/transmission/rpc` | Transmission RPC read by pack-file selection (sandbox: `http://transmission:9091/transmission/rpc`) |
@@ -27,6 +27,7 @@ is not always the knob an operator sets.
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
 | `CORS_ORIGINS` | *(empty = any origin echoed)* | comma-separated `scheme://host[:port]` allowlist for the single ingress; empty or `*` echoes the caller's origin (never a literal `*`), an entry with a path or a bad scheme fails the boot; no deployment sets it |
 | `IMPORT_MODE` | `copy` | `copy` \| `hardlink` \| `auto` (auto = hardlink only on the same device) |
+| `ANIME_INDEXERS` | `nyaa,tokyotosho` | comma-separated indexer ids exactly as in the registry (`nyaa`, `tokyotosho`), read in `config.ts` and validated against the registry at boot: an unknown or research-only id (`anidex`, `animetosho`) fails the boot naming the implemented ids, never a silent fallback; empty/absent (or only blanks/commas) keeps every implemented indexer. Feeds the release search (`getIndexers`) and `GET /config` (`indexers`). Production reaches the container through the media-stack setup (`.env` → `docker-compose.anime.yml`, same name); the sandbox sets it in `infra/sandbox/.env.example` and forwards it in compose |
 | `ANIME_INPLACE` | `1` | `1` downloads straight into `<LIBRARY_PATH>/<Series>/` and the import only records the file; `0` restores download-then-copy/hardlink from `DOWNLOADS_PATH`. Both deployments hand the api the **same expression** the downloader reads (sandbox `${ANIME_INPLACE:-1}` to the api and transmission, production `${ANIME_INPLACE:-0}` to `anime-tracker`, transmission and the hub executor), so the api's `dir` and the client's destination cannot disagree; the sandbox `.env.example` sets the knob and the production `setup.sh` writes it into the generated `.env` (`apps/api/test/config/deployment-env.spec.ts` compares the two sides) |
 | `LIBRARY_SCAN_ON_BOOT` | `1` | `0` disables the boot scan (T91): without it the api adopts nothing from disk until someone calls `POST /api/v1/library/scan` — a stack pointed at a folder full of anime would show no episodes and no series. On by default because that is the state the operator expects after pointing a stack at a library; neither deployment sets the key, so both boot the same way |
 | `MEDIA_LINKS_DIR` | *(empty = off)* | optional media view: after placing, each file is hardlinked (symlink across devices / `EPERM`, never overwritten) at `<MEDIA_LINKS_DIR>/<romaji>/<romaji> - S{ss}E{ee} - <title>.<ext>` so Plex/Jellyfin can parse an in-place library; the library file and the torrent are never renamed, copied or removed. The sandbox sets `/animes/media-links` inside the shared library volume (`scripts/sandbox-up.sh` creates it), so a Plex/Jellyfin library can be pointed at it; production ships the key **commented** in `docker-compose.anime.yml` because no media server there has a library at that path yet |
@@ -74,7 +75,8 @@ reproducing as well as if an unpinned split appears.
 
 ## HTTP conventions
 
-- Every route lives under `/api/v1`, except `/health` and `/config`.
+- Every route lives under `/api/v1`, except `/health`, `/config` and the TV diagnostic sink
+  `/__tvdiag`.
 - JSON in, JSON out, `camelCase` at the API boundary. `snake_case` is used **only** in hub event
   payloads and DB columns.
 - Errors are JSON, but **not one shape** — see [Errors](#errors). Three families exist and a client
@@ -482,6 +484,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 |---|---|---|---|---|
 | GET | `/health` | – | 200 `{status:'ok',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; hub/db failures are reported, not fatal |
 | GET | `/config` | – | 200 `{libraryPath,downloadsPath,hubUrl,importMode,version,indexers}` | no secrets |
+| GET | `/__tvdiag?<fields>` | query | 204, empty body | TV-only diagnostic sink: logs one `[tvdiag] key=value&…` stdout line per beacon (webOS lifecycle + shell staging), values flattened/stripped of newlines; never returns HTML |
 | GET | `/api/v1/metadata/search?q=&limit=` | – | 200 `AnimeMetadata[]` **plus `matchScore`** | T42: `q` is tokenised, the phrase AniList's `search:` can answer is the first three tokens (`yagate kimi ni naru bloom into you` → `yagate kimi ni`), and the answer is merged with a local fallback (every token across `title_romaji`/`title_english`/`title_native`/`synonyms` of the tracked rows) and ranked: exact title > prefix (in either direction) > every token > some tokens. `matchScore` is `tier + titleScore` (3.x/2.x/1.x/0.x) and is only present on this route. `limit` defaults to 10 and is clamped to 1..20; a non-numeric value falls back to 10. The client caches per derived prefix (30 min), so a longer query that starts with an already-answered one costs no AniList call. `400` is never raised for `q`; a blank query answers `[]` without calling AniList |
 | GET | `/api/v1/metadata/season?season=&year=&limit=&page=&refresh=` | – | 200 `AnimeMetadata[]` + cache/page headers | T42/T63 discovery (never a refresh, never a write, never a cut): `Page(page:, season:, seasonYear:, sort: POPULARITY_DESC)` of that cour — ordering by popularity, **no** filter by popularity or status, so every entry of the cour is reachable by walking `page` 1..n. `season` is `WINTER\|SPRING\|SUMMER\|FALL` (case-insensitive) and `year` a four-digit year; both default to the current calendar cour. `limit` defaults to 20 and is clamped to 1..50 (AniList's own `perPage`); `page` defaults to 1 and is clamped to 1..500. Server-side cache **per window**, keyed by `season:year:page:perPage`, persisted on disk beside `DB_PATH` (`SEASON_CACHE_PATH`, default `season-cache.json`): **current 1 day, future 15 minutes, past 3 days**. Answers `x-season-window` (`current\|future\|past`), `x-season-cache` (`hit\|miss`), `x-season-cache-age-ms`, `x-season-cache-ttl-ms`, `x-season-page`, `x-season-per-page`, `x-season-has-next` (`true\|false`) and `x-season-total` (only when the source reported it; AniList's own `total`/`lastPage` are unreliable before the last page, so `x-season-has-next` is what a client must trust). `refresh=1` reads past the cache and replaces the stored page. 400 `{error:'invalid_season'}` / `{error:'invalid_year'}` |
 | GET | `/api/v1/metadata/anilist/:id` | – | 200 `AnimeMetadata & {trackedSeriesId:number\|null}` | one AniList entry plus the local series id when tracked; 400 `{error:'invalid_id'}` for anything but a positive integer, 404 `{error:'anilist_not_found'}` when AniList has no such entry, 502 `{error:'anilist_unavailable'}` on an AniList failure |
@@ -515,6 +518,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | GET | `/api/v1/queue/swaps` | `?sinceHours=24&limit=50` | 200 `QueueSwapFeedDTO` | the notification feed, newest first; `sinceHours` clamped 1..168, `limit` clamped 1..200, non-numeric values fall back to the defaults; each entry carries the series, season, episodes, chain/download ids and both torrents' provenance |
 | POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; republishes `download.queued`; 409 otherwise |
 | POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `cancelled` + `lastError='cancelled_by_user'` and then removes the torrent from Transmission with `delete-local-data`, stamping `downloadRemovedAt`; a row without an infohash skips the torrent call. The library files **attributed to this row** (`episode_files.queue_item_id`, T65) are then removed with the episode delete's own flow — unlink inside `LIBRARY_PATH`, the file/progress rows, the player stop, `file.removed` and the `removedEpisodes` stamp — best effort, so a failure is one `warn` line and the row still ends `cancelled`; a file whose origin is `null` (every row imported before the column existed) is never touched, and so is a file another row imported, even when this row's roster names that episode; a dead or slow client never fails the request — the row stays `cancelled` with `downloadRemovedAt:null`, one `warn` line is logged, and `DELETE /api/v1/queue/:id/file` cleans the payload later; 409 from terminal states (`imported`, `failed`, `cancelled`) and from `importing`; the cancellation also stops the delivery retry: the executor's `transmission-add` reads this row through `GET /api/v1/queue/:id` and answers the cancelled id with exit 0 without adding (and removes a torrent that a retry had already brought back), so `downloadRemovedAt` and the client agree |
+| POST | `/api/v1/queue/:id/episodes/:number/cancel` | – | 202 `QueueItemDTO` | **S73 (spec 51).** Cancels one episode inside a multi-episode item: from `queued\|published\|downloading` (409 `not_cancellable` otherwise, `importing` included) when the item names the episode (409 `episode_not_in_item` otherwise; 404 for an unknown id). The episode is trimmed from the item's roster first (`setEpisodes`), then the torrent's `files-wanted` is re-selected to the item's remaining episodes plus the active siblings on the same hash — a client failure is one `warn` and the trimmed item still answers, and a paused item stays paused. Only that episode's copies are cleaned: its library and payload files when an `episode_files` row names them (payload inside `DOWNLOADS_PATH` only), otherwise the payload resolved from the live torrent list under `DOWNLOADS_PATH`; `removeFile` drops its file/progress rows either way, and the player's thumbnails for its torrent index are purged (unresolvable index → skip with a warn; a refused purge stays pending, never a 5xx). No other episode's file is touched. When the trim empties the item the verb delegates to `POST /queue/:id/cancel` exactly once — one `cancelled` transition, one entry-only torrent removal (`deleteLocalData=false`), the `downloadRemovedAt` stamp and the attributed-files removal |
 | POST | `/api/v1/queue/:id/pause` | – | 200 `QueueItemDTO` | **T43.** Stops the torrent in the download client (`torrent-stop`) and stamps `pausedAt`; it is not a cancel — nothing is removed, the state stays `queued\|published\|downloading` and the release remains occupied. Only an in-flight row that is not already paused is pausable (409 `{error:'not_pausable'}` otherwise, `importing`/terminal states included), and a row without an infohash answers 409 `{error:'info_hash_missing'}`. The client is called **before** the marker is written: a client that cannot answer is 502 `{error:'transmission_unavailable'}` and `pausedAt` stays `null`. A download the player's own client carries is refused with 409 `{error:'player_side_download'}` — `torrent-stop` would only stop Transmission's copy — and the web hides the button for that row |
 | POST | `/api/v1/queue/:id/resume` | – | 200 `QueueItemDTO` | **T43.** `torrent-start` and `pausedAt` cleared; only a paused in-flight row is resumable (409 `{error:'not_paused'}` otherwise), 502 `{error:'transmission_unavailable'}` keeps the marker. It also wakes the watchdog's hub activity, because a paused row is not probed and therefore does not keep the clock awake |
 | POST | `/api/v1/queue/:id/jump` | – | 200 `QueueItemDTO` | **T-jumpq.** Puts the torrent at the front of the client's download queue (`queue-move-top`) and writes `queue_priority = max(priority)+1` plus `jumpedAt`; the state does not change. Only an in-flight, not-paused row is jumpable (409 `{error:'not_jumpable'}` otherwise), a row without an infohash answers 409 `{error:'info_hash_missing'}`, and a client that cannot answer is 502 `{error:'transmission_unavailable'}` with nothing written. A row already carrying `jumpedAt` is answered as-is: idempotent, no second client call and no new rank. It wakes the watchdog clock because the jump is a download about to run |
@@ -802,6 +806,13 @@ configured" (no `PLAYER_URL`) or "no token" — and both are present on **every*
 mount before anything is playable. `playerUrl` stays for the old consumers and for a manual
 `curl`; nothing in this repo navigates with it any more.
 
+Two fields are deliberately **derived and kept**, not removed: `playerUrl` is the old single-string
+form of `playerBaseUrl` + `playerToken`, and `subtitle.source` repeats `subtitle.track.source`
+(`"none"` when there is no track). Both remain on every answer so an older web bundle or a manual
+consumer keeps working; the in-repo web reads the apart pair and the track's own source, and never
+recomputes either field. Removing them would break the frozen HTTP shape, so any future removal is
+a contract change that has to be versioned here first.
+
 **The row behind an episode.** `GET …/episodes/:id/playback` resolves the episode to the queue row
 that produced it with the same rule `GET …/download` and the `subtitle.status` subscriber use: the
 rows of that `(series, season)` that name the episode, an `imported` row winning over a newer re-grab.
@@ -943,7 +954,7 @@ vendor/liveplay-player-0.4.0.tgz     ← the artifact that ships (copied, never 
 apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.4.0.tgz"
 ```
 
-`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.4.0.tgz"` is the
+`pnpm add --filter @ravileal/anideck-web "file:../../vendor/liveplay-player-0.4.0.tgz"` is the
 only install step; the CSS is imported once, in `apps/web/src/main.tsx`, for its side effect.
 
 **Updating the player UI is dropping a new tarball in `vendor/`** (new file name, new version in the
@@ -989,7 +1000,7 @@ the preference it stored.
 routed by `usePlayerKeys`) and the desktop `PlayerModal` (the same mount inside a 16:9 box; the
 modal's own `playerModal.css` re-anchors `.lp-root .pl` with a higher-specificity rule, which is the
 only place the library's CSS is overridden). Both build the target with the same pure helper,
-`playerTarget.ts`, so they cannot disagree about what is playing.
+`apps/web/src/player/playbackTarget.ts`, so they cannot disagree about what is playing.
 
 **What the api must keep true for that mount:** `playerBaseUrl` without a query (the library appends
 `?token=` itself), `playerToken` verbatim (`""` allowed), `hash`+`file_index` for a torrent and
@@ -1380,10 +1391,10 @@ download id, and a key without it would make the hub drop all but the first even
 // download.files-selected (api -> executor; idempotency key `<download_id>:files:<indices>` or
 // `<download_id>:files:e<episodes>`; either key, never both)
 {"download_id":"<uuid>","info_hash":"abc...","files":[3,4,5]}       // replaces the selection (T9.20)
-{"download_id":"<uuid>","info_hash":"abc...","episodes":[4]}        // adds those episodes (T19.3)
+{"download_id":"<uuid>","info_hash":"abc...","episodes":[4]}        // full active set of the hash, applied as replace (T19.3 + S71)
 
 // airing.scan (hub activity `airing-scan`, every 30 min; consumed by the webhook subscriber
-// `anime-tracker-airing` at http://api:8481/api/v1/events/airing.scan)
+// `anideck-airing` at http://api:8481/api/v1/events/airing.scan)
 {"reason":"schedule"}
 
 // subtitle.status (produced by the translator, one event per file it handled; consumed by the
@@ -1443,8 +1454,12 @@ download id, and a key without it would make the hub drop all but the first even
   judged. The retry of a preparation failure is a new playback read of that row, not a download.
 - Failure sets queue state `failed`, `last_error`, and writes a `blocklist` row (`info_hash` unique,
   `series_id`, `release_id`, `reason`, `created_at`) so the same infohash is not grabbed again.
-  `download_dir_missing` and `target_exists` are transient and never blocklisted (a clashing file is
-  the user's to delete; blocking it turned "delete and download again" into a permanent 409);
+  `download_dir_missing`, `requested_files_missing` and `target_exists` are transient and never
+  blocklisted (a clashing file is
+  the user's to delete; blocking it turned "delete and download again" into a permanent 409;
+  `requested_files_missing` means the payload resolved but holds none of the requested episodes
+  yet — a completion fired on a stale 100% of a shared pack torrent before the requested files
+  landed — so the row defers to `downloading` and a later completion imports it);
   `no_video_files` and any other import exception are blocklisted. `no_healthy_peers` is **not** a
   blocklist reason either (T39): it only means the watchdog found no peers at that instant, and the
   peers come back — the swap chain bounds the retries instead. The T39 migration deletes the rows

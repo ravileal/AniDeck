@@ -1,4 +1,4 @@
-import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anideck-indexers';
 import { describe, expect, it } from 'vitest';
 import { mapSeries } from './series.row.js';
 import type { SeriesRow } from './series.row.js';

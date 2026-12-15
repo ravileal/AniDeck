@@ -1,3 +1,4 @@
+import { IMPLEMENTED_IDS, RESEARCH_ONLY } from '@ravileal/anideck-indexers';
 import { DEFAULT_DB_PATH } from '../db/config.js';
 import { readApiVersion } from './version.js';
 import { assertHttpUrl, isHttpUrl, readCorsOrigins, readInteger, readText } from './env.js';
@@ -58,6 +59,8 @@ export const CONFIG_DEFAULTS = Object.freeze({
    * safe default is the one that cannot break the TV on a new LAN address (see `common/cors.ts`).
    */
   corsOrigins: Object.freeze([]) as readonly string[],
+  /** `ANIME_INDEXERS`; empty/absent = every implemented indexer (the old hardcoded behaviour). */
+  indexers: Object.freeze([...IMPLEMENTED_IDS]) as readonly string[],
 });
 
 export interface AppConfig {
@@ -111,6 +114,8 @@ export interface AppConfig {
    * Empty means "reflect any origin" — the browser-facing default documented in `common/cors.ts`.
    */
   readonly corsOrigins: readonly string[];
+  /** `ANIME_INDEXERS` normalized registry ids; validated at boot, unknown/research-only fails. */
+  readonly indexers: readonly string[];
   /** Derived from `apps/api/package.json`; never an environment variable. */
   readonly version: string;
 }
@@ -244,6 +249,44 @@ const readServiceSection = (env: ConfigEnv, problems: string[]) => {
   return { transmissionUrl, playerEnabledRaw, playerUrl, playerInternalUrl, translatorUrl };
 };
 
+/**
+ * `ANIME_INDEXERS` → normalized registry ids. The registry owns the lists, so an unknown or
+ * research-only entry is reported naming the implemented ids and the boot fails (never a silent
+ * fallback); blank entries are dropped, and a list with nothing left is unset.
+ */
+const readIndexers = (env: ConfigEnv, problems: string[]): readonly string[] => {
+  const raw = readText(env, 'ANIME_INDEXERS', '');
+  const parsed = [
+    ...new Set(
+      raw
+        .split(',')
+        .map((entry) => entry.trim().toLowerCase())
+        .filter((entry) => entry !== ''),
+    ),
+  ];
+  if (parsed.length === 0) return CONFIG_DEFAULTS.indexers;
+
+  const implemented = IMPLEMENTED_IDS.join(', ');
+  const problemsBefore = problems.length;
+  problems.push(
+    ...parsed.flatMap((name) => {
+      const research = RESEARCH_ONLY.find((entry) => entry.id === name);
+      if (research !== undefined) {
+        return [
+          `ANIME_INDEXERS indexer "${name}" is research-only: ${research.blocker} ` +
+            `(evidence: ${research.evidence}); implemented: ${implemented}`,
+        ];
+      }
+      if ((IMPLEMENTED_IDS as readonly string[]).includes(name)) return [];
+      return [
+        `ANIME_INDEXERS unknown indexer "${name}"; implemented: ${implemented}; ` +
+          `research-only: ${RESEARCH_ONLY.map((entry) => entry.id).join(', ')}`,
+      ];
+    }),
+  );
+  return problems.length === problemsBefore ? Object.freeze(parsed) : CONFIG_DEFAULTS.indexers;
+};
+
 export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const problems: string[] = [];
 
@@ -254,6 +297,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const watchdog = readWatchdogSection(env, problems);
   const services = readServiceSection(env, problems);
   const corsOrigins = readCorsOrigins(env, problems);
+  const indexers = readIndexers(env, problems);
 
   if (problems.length > 0) throw new ConfigError(problems);
 
@@ -277,6 +321,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     playerToken: readText(env, 'PLAYER_TOKEN', CONFIG_DEFAULTS.playerToken),
     translatorUrl: services.translatorUrl,
     corsOrigins,
+    indexers,
     version: readApiVersion(),
   });
 };

@@ -1,11 +1,11 @@
 import { BadGatewayException, Inject, Injectable, Logger } from '@nestjs/common';
-import { parseRelease, scoreWithContext } from '@ravileal/anime-tracker-indexers';
+import { parseRelease, scoreWithContext } from '@ravileal/anideck-indexers';
 import type {
   RawRelease,
   ReleaseContext,
   ReleaseDescription,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import { RELEASE_REPOSITORY } from '../db/nest.providers.js';
 import type { ReleaseRepository } from '../db/ports.js';
 import type { Series } from '../db/types.js';

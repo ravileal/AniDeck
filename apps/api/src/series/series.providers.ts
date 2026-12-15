@@ -16,7 +16,7 @@ import type {
  */
 
 /** DI token for the AniList client (never inject the class type: vitest cannot emit metadata). */
-export const ANILIST_CLIENT = Symbol('ANIME_TRACKER_ANILIST_CLIENT');
+export const ANILIST_CLIENT = Symbol('ANIDECK_ANILIST_CLIENT');
 
 /** The subset of the T2.1 client the series endpoints use. */
 export interface AniListPort {

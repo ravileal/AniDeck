@@ -1,0 +1,107 @@
+/*
+ * The empty answer of a standing query (run anime-tracker-ui-v6, defect 11).
+ *
+ * Two ways out, side by side at the wall's own 64px margin, with the mode's ring: a 3px band of
+ * `--tv-brand-grad` (the same XOR mask the bar's controls use) plus the pink/amber glow. The row is
+ * not a grid and not a card: no poster, no title, nothing that reads as an answer that is not there.
+ *
+ * Scoped to `.tv-empty`; the rest of the section chrome still comes from `tv.css`/`shelf.css`.
+ */
+
+.tv-empty {
+  display: flex;
+  flex-direction: column;
+  /* Operator's v7 defect 3: the empty answer is centred on the screen, not hung off the left margin. */
+  align-items: center;
+  gap: 14px;
+  padding: 0 64px;
+  text-align: center;
+}
+
+.tv-empty .tv-empty-text {
+  padding: 0;
+  font-size: 20px;
+}
+
+.tv-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+
+.tv-empty-action {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 280px;
+  padding: 18px 24px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--tv-light-7);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.tv-empty-action::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  padding: 3px;
+  /* 16px of the action + 3px of the band drawn outside it. */
+  border-radius: calc(16px + 3px);
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.tv-empty-action:focus,
+.tv-empty-action:focus-visible {
+  outline: none;
+  background: var(--tv-light-12);
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-empty-action:focus::before,
+.tv-empty-action:focus-visible::before {
+  opacity: 1;
+}
+
+.tv-empty-action-label {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.tv-empty-action-description {
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+@media (max-width: 1100px) {
+  .tv-empty {
+    padding: 0 24px;
+  }
+
+  .tv-empty-action {
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+}

@@ -32,6 +32,15 @@ const PLAY_CANCEL: EpisodeCardActionSet = Object.freeze(['play', 'cancel'] as Ep
 const PLAY_DELETE: EpisodeCardActionSet = Object.freeze(['play', 'delete'] as EpisodeCardAction[]);
 /** A failure offers **two** controls: the card's own OK is the retry, the corner is the info. */
 const INFO_RETRY: EpisodeCardActionSet = Object.freeze(['info', 'retry'] as EpisodeCardAction[]);
+/**
+ * A failure that owns a file adds the file's own verb (S8.1). The retry still re-reads the playback
+ * answer — it is the card's own OK — but the trash is the only control that can free the file.
+ */
+const INFO_RETRY_DELETE: EpisodeCardActionSet = Object.freeze([
+  'info',
+  'retry',
+  'delete',
+] as EpisodeCardAction[]);
 
 /**
  * One rule per kind. Most kinds grant a fixed set; the three whose fields change the answer
@@ -75,12 +84,13 @@ export const EPISODE_CARD_ACTIONS: Readonly<
    * A queue row that gave up offers the download that fixes it — `retry` and `download` are the same
    * `POST …/watch`, and two controls in one corner is a row that cannot be drawn.
    *
-   * The failure is exactly two controls: the card's own OK is the retry (retryable or not — a file
-   * the player refused is re-read), and the single small corner is the info that explains it. There
-   * is no play and no trash here: the file's fate is not the viewer's to decide while the row is
-   * telling them why it does not open.
+   * The failure is two controls plus, when the episode really has a file, the trash that frees it
+   * (S8.1): the card's own OK is the retry (a file the player refused is re-read), and the single
+   * small corner is the info that explains it — or the trash when the file is on disk. The verb is
+   * decided here, from the state's own `hasFile`, never by a second predicate in a skin.
    */
-  failed: () => INFO_RETRY,
+  failed: (state) =>
+    state.kind === 'failed' && state.hasFile === true ? INFO_RETRY_DELETE : INFO_RETRY,
 });
 
 /** The granted actions of one state. */

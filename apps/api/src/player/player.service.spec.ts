@@ -34,6 +34,7 @@ import type {
 } from './player.port.js';
 import { PlayerService } from './player.service.js';
 import { PlayerClient } from './player.client.js';
+import { PACK944_FILES } from '../progress/pack944.fixture.js';
 
 /**
  * T36 frente B — the subtitle decision, tested where it lives.
@@ -114,6 +115,11 @@ class FakePlayer implements PlayerPort {
     this.stoppedSessions.push(ref);
     if (this.stopThrows) throw new Error('player down');
     return this.stopAnswer;
+  }
+
+  /** Spec 49: playback never purges a torrent index; the delete flow does. */
+  async purgeTorrentIndex(): Promise<never> {
+    throw new Error('playback never purges a torrent index');
   }
 }
 
@@ -588,6 +594,100 @@ describe('PlayerService — index, mode and the unplayable cases', () => {
     const answer = await service.forEpisode('3');
 
     expect(answer.file_index).toBe(1);
+  });
+
+  it('sem arquivo importado, plays the file named for the asked episode, not the largest in the pack', async () => {
+    const pack = torrent({
+      percentDone: 0.42,
+      files: [
+        { index: 0, name: '[SubsPlease] Show - 01 (1080p).mkv', length: 900, bytesCompleted: 900 },
+        {
+          index: 1,
+          name: '[SubsPlease] Show - 02 (1080p).mkv',
+          length: 1200,
+          bytesCompleted: 1200,
+        },
+        {
+          index: 2,
+          name: '[SubsPlease] Show - 60 (1080p).mkv',
+          length: 5000,
+          bytesCompleted: 5000,
+        },
+      ],
+    });
+    const named = build({
+      rows: [queueRow({ episodes: [1], state: 'downloading' })],
+      episodes: [episode({ id: 19, number: 1, hasFile: false, file: null })],
+      torrents: [pack],
+    });
+
+    const answer = await named.service.forEpisode('19');
+
+    expect(answer.mode).toBe('live');
+    expect(answer.file_index).toBe(0);
+  });
+
+  it('sem arquivo nomeado para o episodio pedido, refuses the pack instead of playing the largest', async () => {
+    const pack = torrent({
+      percentDone: 0.42,
+      files: [
+        { index: 0, name: '[SubsPlease] Show - 01 (1080p).mkv', length: 900, bytesCompleted: 900 },
+        {
+          index: 1,
+          name: '[SubsPlease] Show - 60 (1080p).mkv',
+          length: 5000,
+          bytesCompleted: 5000,
+        },
+      ],
+    });
+    const unmatched = build({
+      rows: [queueRow({ episodes: [7], state: 'downloading' })],
+      episodes: [episode({ id: 19, number: 7, hasFile: false, file: null })],
+      torrents: [pack],
+    });
+
+    const answer = await unmatched.service.forEpisode('19');
+
+    expect(answer.mode).toBe('none');
+    expect(answer.file_index).toBeNull();
+    expect(answer.reason).toBe('file_unknown');
+  });
+
+  it('rota de fila de episodio unico (checklist C12): row episodes:[1] no pack944 escolhe o indice 0, nao o maior (59)', async () => {
+    const { service } = build({
+      item: queueRow({ episodes: [1], state: 'downloading' }),
+      torrents: [
+        torrent({
+          percentDone: 0.42,
+          files: PACK944_FILES.map((file) => ({ ...file, bytesCompleted: 0 })),
+        }),
+      ],
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.mode).toBe('live');
+    expect(answer.file_index).toBe(0);
+  });
+
+  it('forQueue dedicado pack944 (C3/C12): row de 1 episodio em download escolhe pelo numero da row, nunca o maior — nem com tamanhos invertidos', async () => {
+    // Tamanhos invertidos de proposito: no fixture invertido o maior arquivo e o indice 4
+    // (ep. 5), entao qualquer chute por tamanho — maior (4) ou primeiro do pack original (59) —
+    // erra; so o numero do episodio da row acerta o indice 0.
+    const inverted = PACK944_FILES.map((file, i) => ({
+      ...file,
+      length: PACK944_FILES[PACK944_FILES.length - 1 - i]!.length,
+      bytesCompleted: 0,
+    }));
+    const { service } = build({
+      item: queueRow({ episodes: [1], state: 'downloading' }),
+      torrents: [torrent({ percentDone: 0.42, files: inverted })],
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.mode).toBe('live');
+    expect(answer.file_index).toBe(0);
   });
 
   it('answers mode:none without an infohash and never calls the player', async () => {
@@ -1125,9 +1225,9 @@ describe('PlayerService — an episode already on disk plays as a file (library_
 
   it('keeps the torrent stream for an episode with no file and a live torrent (T73)', async () => {
     const { service } = build({
-      rows: [queueRow({ season: 4, episodes: [6], state: 'downloading' })],
+      rows: [queueRow({ season: 4, episodes: [3], state: 'downloading' })],
       config: config(),
-      episodes: [episode({ id: 19, season: 4, number: 6, hasFile: false, file: null })],
+      episodes: [episode({ id: 19, season: 4, number: 3, hasFile: false, file: null })],
       torrents: [torrent({ percentDone: 0.3 })],
     });
 

@@ -263,6 +263,52 @@ describe('parseRelease — season and episodes', () => {
     expect(parseRelease('[Asenshi] Show - 12 [0A3969DE].mkv').episodes).toEqual([12]);
   });
 
+  it('does not read a film number as episode 1 (SC-D1 measured titles)', () => {
+    const bebop = parseRelease(
+      "[Judas] Cowboy Bebop - Movie 01 (Knockin' on Heaven's Door) [BD 1080p][HEVC x265 10bit][Multi-Audio][Multi-Subs]",
+    );
+    expect(bebop.episodes).toEqual([]);
+    expect(bebop.isSeasonPack).toBe(false);
+
+    const infinityCastle = parseRelease(
+      '[Feibanyama] Demon Slayer Kimetsu no Yaiba Infinity Castle [BILIBILI WebRip 2160p HEVC AAC Multi-Audio Multi-Subs] (Kimetsu no Yaiba: Mugenjou-hen Movie 1 - Akaza Sairai)',
+    );
+    expect(infinityCastle.episodes).toEqual([]);
+    expect(infinityCastle.isSeasonPack).toBe(false);
+
+    // The TV episode right next to those films still parses as episode 1.
+    expect(parseRelease('[Group] Show - 01 [1080p]').episodes).toEqual([1]);
+  });
+
+  it('does not read a final-season part number as S1E1 (SC-D2 measured title)', () => {
+    const parsed = parseRelease(
+      '[BlurayDesuYo] Shingeki no Kyojin (The Final Season) - Part 1 (BD 1920x1080 x264 10bit FLAC)',
+    );
+    expect(parsed.episodes).toEqual([]);
+    expect(parsed.season).toBeNull();
+    expect(parsed.isSeasonPack).toBe(false);
+
+    // A plain numbered season pack and a plain episode still parse as themselves.
+    expect(parseRelease('[Group] Show S01 [1080p]').isSeasonPack).toBe(true);
+    expect(parseRelease('[Group] Show - 01 [1080p]').episodes).toEqual([1]);
+  });
+
+  it('does not parse a year-bearing film without the word movie as a pack (SC-D5)', () => {
+    const film = parseRelease(
+      '[Trix] Spirited Away (2001) [Dual Audio] [Multi Subs] (BD 1080p AV1) - Sen to Chihiro no Kamikakushi - Le Voyage de Chihiro VF-VOSTFR',
+    );
+    expect(film.episodes).toEqual([]);
+    expect(film.isSeasonPack).toBe(false);
+    expect(film.isBatch).toBe(false);
+
+    // The measured year-bearing season pack keeps its pack class.
+    const pack = parseRelease(
+      '[WF] Sousou no Frieren 2nd Season [BD 1080p x265 OPUS AAC][DUAL][PT-BR]',
+    );
+    expect(pack.episodes).toEqual([]);
+    expect(pack.isSeasonPack).toBe(true);
+  });
+
   it('returns no episodes for a title without a number', () => {
     const parsed = parseRelease('[Group] Show [1080p]');
     expect(parsed.episodes).toEqual([]);

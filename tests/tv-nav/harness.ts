@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { stubApi } from '../visual/api-stub';
+import { SCREENS } from './screens';
 import type { ScreenSpec } from './screens';
 import { ARROW_KEYS, expectedNext, KEY_LABEL } from './graph';
 import type { ArrowKey, Box, NavEdge, NavNode, Problem, ScreenGraph, Terminal } from './graph';
@@ -8,12 +9,14 @@ import type { ArrowKey, Box, NavEdge, NavNode, Problem, ScreenGraph, Terminal } 
  * The browser side of the TV navigation contract: open a screen against the recorded fixtures,
  * discover the controls the ring can own, and walk every arrow from every one of them.
  *
- * The protocol is deliberately **one fresh document per (control, key) pair**. The engine is not
+ * The protocol is deliberately **one fresh mount per (control, key) pair**. The engine is not
  * stateless — a column remembers the depth it was last at (`useRingState.lastIndex`), a rail
  * remembers the item, the series list opens on the episode the api says was in progress — so a
  * measurement taken after an arbitrary walk would pin the *history* instead of the screen. Each
- * measurement therefore reloads, replays the control's canonical approach path (discovered by BFS,
- * stored in the baseline), verifies the ring really is on that control, and only then presses.
+ * measurement therefore remounts the screen (a document reload on first arrival, an SPA round
+ * trip back to the same route after that), replays the control's canonical approach path
+ * (discovered by BFS, stored in the baseline), verifies the ring really is on that control, and
+ * only then presses.
  *
  * The same document also answers the "same key twice" invariant: the second press is free, and the
  * pair (`to`, `repeat`) is what proves there is no ping-pong and no freeze.
@@ -29,6 +32,15 @@ const FIXED_NOW = new Date('2026-12-04T15:00:00.000Z');
  */
 const VIEWPORT = { width: 1920, height: 1080 };
 
+/**
+ * Pages measured in parallel inside `measureScreen`, one per arrow of a control.
+ *
+ * Each page still opens its own fresh document per measurement; the pool only overlaps the four
+ * arrows of one control. Discovery stays sequential in arrow order (see `measureScreen`), so the
+ * approach paths and the graph are exactly what the serial walk produced.
+ */
+const MEASURE_CONCURRENCY = 4;
+
 /** Every transition at its endpoint: the screens scale and slide their focus ring. */
 const FREEZE_MOTION = `*, *::before, *::after {
   transition-duration: 0s !important;
@@ -41,10 +53,64 @@ const FREEZE_MOTION = `*, *::before, *::after {
 /** Edge tolerance in CSS pixels, shared with the graph and the oracle. */
 export const TOLERANCE = 8;
 
+/** The storage prefix `tvFocusMemory` writes under; same clearing `interactions/harness.ts` does. */
+const FOCUS_KEY_PREFIX = 'anideck:tv-focus:';
+
+/** Forgets where the ring was, so the returning mount opens on the screen's own first stop. */
+async function resetFocusMemory(page: Page): Promise<void> {
+  await page.evaluate((prefix: string) => {
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key.startsWith(prefix)) window.sessionStorage.removeItem(key);
+    }
+  }, FOCUS_KEY_PREFIX);
+}
+
+/**
+ * A fresh mount of the screen this document is already showing, without a fresh document.
+ *
+ * A `goto` to the URL+hash the page is already on is a hash-only navigation that remounts
+ * nothing, so the reset has to leave and come back: SPA-navigate to a sibling screen, wait for
+ * its anchor (the paint that proves React committed the detour and unmounted this screen), then
+ * SPA-navigate back. `pushState` + `popstate` is the navigation `BrowserRouter` itself listens
+ * for — no test-only hook in production code. The player screen is not measured through here
+ * (`play/screen.ts` opens its own document), so its module/localStorage state is untouched.
+ */
+async function remountViaSpa(page: Page, spec: ScreenSpec, target: string): Promise<void> {
+  const detour =
+    SCREENS.find((screen) => screen.route !== spec.route && screen.route !== '/tv/play') ??
+    SCREENS[0]!;
+  const navigate = (url: string): Promise<unknown> =>
+    page.evaluate((to: string) => {
+      window.history.pushState({}, '', to);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, url);
+
+  await resetFocusMemory(page);
+  await navigate(detour.route);
+  await page.locator(detour.anchor).first().waitFor({ state: 'visible', timeout: 15_000 });
+  await resetFocusMemory(page);
+  await navigate(target);
+  await page.waitForFunction(
+    (expected: string) => `${window.location.pathname}${window.location.hash}` === expected,
+    target,
+  );
+}
+
 /** Opens the screen against the stub, waits for its data and the splash, and freezes motion. */
 export async function openRoute(page: Page, spec: ScreenSpec): Promise<void> {
   await page.clock.setFixedTime(FIXED_NOW);
-  await page.goto(spec.route);
+  /*
+   * `#splash` puts the splash in its `settled` entry (420 ms floor instead of `SPLASH_MIN_MS`).
+   * Already on this route, the fresh mount comes from the SPA round trip above; from anywhere
+   * else, `goto` loads the document that mounts it.
+   */
+  const target = `${spec.route}#splash`;
+  const current = new URL(page.url());
+  if (current.pathname === spec.route) {
+    await remountViaSpa(page, spec, target);
+  } else {
+    await page.goto(target);
+  }
   await page.locator(spec.anchor).first().waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.querySelector('[data-tv-splash]') === null);
   await page.addStyleTag({ content: FREEZE_MOTION });
@@ -92,9 +158,6 @@ export interface Snapshot {
  * screen reader and `:focus-visible` read. The exception is the TV rail, whose items are real
  * buttons but do not carry `data-focused` (the wall keeps painting its card while the rail owns
  * the key — T66 §1), so the rail is read from the active element too.
- *
- * A season tile in its `Adicionar` state paints `data-focused` on both the poster and the action;
- * the active element is still the poster, which is exactly the ring's stop, so the poster wins.
  */
 export async function snapshot(page: Page): Promise<Snapshot> {
   return page.evaluate(() => {
@@ -122,16 +185,13 @@ export async function snapshot(page: Page): Promise<Snapshot> {
     const id = element === undefined || element === null ? null : idOf(element);
     const box = element === undefined || element === null ? null : element.getBoundingClientRect();
 
-    const add = document.querySelector('[data-tv-season-add][data-focused="true"]');
     const corner = document.querySelector(
       '[data-download-focused="true"], [data-delete-focused="true"], [data-cancel-focused="true"], [data-info-focused="true"]',
     );
     const inPlace =
-      add !== null
-        ? `add:${add.getAttribute('data-tv-season-add') ?? '?'}`
-        : corner !== null
-          ? `corner:${corner.hasAttribute('data-download-focused') ? 'download' : corner.hasAttribute('data-delete-focused') ? 'delete' : corner.hasAttribute('data-info-focused') ? 'info' : 'cancel'}`
-          : null;
+      corner === null
+        ? null
+        : `corner:${corner.hasAttribute('data-download-focused') ? 'download' : corner.hasAttribute('data-delete-focused') ? 'delete' : corner.hasAttribute('data-info-focused') ? 'info' : 'cancel'}`;
 
     const overflows = document.documentElement.scrollWidth > window.innerWidth + 1;
 
@@ -233,6 +293,14 @@ const FRAME = () =>
  */
 export async function settleFocus(page: Page): Promise<void> {
   await page.evaluate(async () => {
+    /*
+     * The scrollers a TV screen can actually move, by their own CSS (`overflow: auto`):
+     * `.tv-home` (the shelf and season pages), `.tv-home-row` (the shelf's sideways row),
+     * `.tv-series-list` (the episode list) and `.tv-preview` (AniList) — plus the document's own
+     * scrolling element. Scanning every element on the page found the same set, at the cost of
+     * walking the whole tree once per animation frame.
+     */
+    const SCROLLER_SELECTOR = '.tv-home, .tv-home-row, .tv-series-list, .tv-preview';
     const signature = (): string => {
       const active = document.activeElement;
       const painted = [
@@ -240,8 +308,13 @@ export async function settleFocus(page: Page): Promise<void> {
       ]
         .map((element) => `${element.getAttribute('data-card-id') ?? element.className}`)
         .join(',');
-      const scrollers = [...document.querySelectorAll('*')]
-        .filter((element) => element.scrollTop !== 0 || element.scrollLeft !== 0)
+      const seen = new Set<Element>();
+      const scrollers = [...document.querySelectorAll(SCROLLER_SELECTOR), document.scrollingElement]
+        .filter((element): element is Element => {
+          if (element === null || seen.has(element)) return false;
+          seen.add(element);
+          return element.scrollTop !== 0 || element.scrollLeft !== 0;
+        })
         .map((element) => `${String(element.scrollTop)}:${String(element.scrollLeft)}`)
         .join(',');
       const rail = document.querySelector('[data-tv-rail]')?.getBoundingClientRect().width ?? 0;
@@ -348,6 +421,80 @@ export interface ScreenMeasurement {
   problems: Problem[];
 }
 
+interface EdgeOutcome {
+  edge: NavEdge;
+  first: Snapshot;
+  problems: Problem[];
+}
+
+/**
+ * One (control, key) measurement on its own page: fresh document, replayed approach path, scene
+ * captured immediately before the press, then the press twice. Runs on a pooled page; it owns no
+ * shared state, so the four arrows of a control may run at once.
+ */
+async function measureEdge(
+  page: Page,
+  spec: ScreenSpec,
+  id: string,
+  key: ArrowKey,
+  path: readonly ArrowKey[],
+  initial: string,
+  nodes: readonly NavNode[],
+  byId: ReadonlyMap<string, NavNode>,
+): Promise<EdgeOutcome> {
+  const problems: Problem[] = [];
+  await openRoute(page, spec);
+  const visits: string[] = [initial];
+  for (const step of path) {
+    await page.keyboard.press(step);
+    await settleFocus(page);
+    const visited = await snapshot(page);
+    if (visited.id !== null) visits.push(visited.id);
+  }
+  const at = await snapshot(page);
+  if (at.id !== id) {
+    throw new Error(
+      `${spec.name}: the approach path [${path.join(' ')}] no longer reaches "${byId.get(id)?.label ?? id}" (it reached "${at.id ?? 'nothing'}"). The screen changed shape; re-record with TV_NAV_UPDATE=1 and review the new path.`,
+    );
+  }
+
+  const scene = await captureScene(page, spec);
+  const live = nodes.map((node) => ({ ...node, box: scene.nodes[node.id] ?? node.box }));
+  const expectation = expectedNext(live, id, key, TOLERANCE, {
+    railFrom: spec.railFrom,
+    regionBoxes: scene.regions,
+  });
+  const expected = expectation.kind === 'node' ? expectation.id : null;
+  const expectedRegion = expectation.kind === 'any' ? expectation.region : null;
+  const expectedBox = expectation.kind === 'node' ? (scene.nodes[expectation.id] ?? null) : null;
+  const expectedNode = expectation.kind === 'node' ? byId.get(expectation.id) : undefined;
+  const remembered =
+    expectedNode !== undefined && expectedNode.region !== byId.get(id)?.region
+      ? ([...visits]
+          .reverse()
+          .find((visited) => byId.get(visited)?.region === expectedNode.region) ?? null)
+      : null;
+
+  const first = await press(page, key);
+  const second = await press(page, key);
+  const edge: NavEdge = {
+    from: id,
+    key,
+    to: first.id === null || first.id === id ? null : first.id,
+    inPlace: first.inPlace,
+    repeat: second.id,
+    fromBox: scene.nodes[id] ?? byId.get(id)!.box,
+    toBox: first.box,
+    expected,
+    expectedRegion,
+    expectedBox,
+    remembered,
+  };
+
+  checkMovement(spec, byId, id, key, first, problems);
+  return { edge, first, problems };
+}
+
 /**
  * Walks every control with every arrow, discovering approach paths on the way.
  *
@@ -387,67 +534,45 @@ export async function measureScreen(
   const order: string[] = [initial.id];
   const edges: NavEdge[] = [];
 
-  for (let cursor = 0; cursor < order.length; cursor += 1) {
-    const id = order[cursor]!;
-    const path = paths.get(id) ?? [];
+  const initialId = initial.id;
+  const pool: Page[] = [page];
+  try {
+    while (pool.length < MEASURE_CONCURRENCY) {
+      const extra = await page.context().newPage();
+      await prepare(extra);
+      pool.push(extra);
+    }
 
-    for (const key of ARROW_KEYS) {
-      await openRoute(page, spec);
-      const visits: string[] = [initial.id];
-      for (const step of path) {
-        await page.keyboard.press(step);
-        await settleFocus(page);
-        const visited = await snapshot(page);
-        if (visited.id !== null) visits.push(visited.id);
-      }
-      const at = await snapshot(page);
-      if (at.id !== id) {
-        throw new Error(
-          `${spec.name}: the approach path [${path.join(' ')}] no longer reaches "${byId.get(id)?.label ?? id}" (it reached "${at.id ?? 'nothing'}"). The screen changed shape; re-record with TV_NAV_UPDATE=1 and review the new path.`,
+    /*
+     * The four arrows of one control run in parallel, one pooled page each; the batch settles
+     * before the next control, and results are claimed in arrow order — discovery, approach paths
+     * and problem order are the serial walk's, only the waiting moved.
+     */
+    for (let cursor = 0; cursor < order.length; cursor += 1) {
+      const id = order[cursor]!;
+      const path = paths.get(id) ?? [];
+
+      for (let start = 0; start < ARROW_KEYS.length; start += pool.length) {
+        const batchKeys = ARROW_KEYS.slice(start, start + pool.length);
+        const settled = await Promise.allSettled(
+          batchKeys.map((key, index) =>
+            measureEdge(pool[index]!, spec, id, key, path, initialId, nodes, byId),
+          ),
         );
-      }
-
-      const scene = await captureScene(page, spec);
-      const live = nodes.map((node) => ({ ...node, box: scene.nodes[node.id] ?? node.box }));
-      const expectation = expectedNext(live, id, key, TOLERANCE, {
-        railFrom: spec.railFrom,
-        regionBoxes: scene.regions,
-      });
-      const expected = expectation.kind === 'node' ? expectation.id : null;
-      const expectedRegion = expectation.kind === 'any' ? expectation.region : null;
-      const expectedBox =
-        expectation.kind === 'node' ? (scene.nodes[expectation.id] ?? null) : null;
-      const expectedNode = expectation.kind === 'node' ? byId.get(expectation.id) : undefined;
-      const remembered =
-        expectedNode !== undefined && expectedNode.region !== byId.get(id)?.region
-          ? ([...visits]
-              .reverse()
-              .find((visited) => byId.get(visited)?.region === expectedNode.region) ?? null)
-          : null;
-
-      const first = await press(page, key);
-      const second = await press(page, key);
-      edges.push({
-        from: id,
-        key,
-        to: first.id === null || first.id === id ? null : first.id,
-        inPlace: first.inPlace,
-        repeat: second.id,
-        fromBox: scene.nodes[id] ?? byId.get(id)!.box,
-        toBox: first.box,
-        expected,
-        expectedRegion,
-        expectedBox,
-        remembered,
-      });
-
-      checkMovement(spec, byId, id, key, first, problems);
-
-      if (first.id !== null && first.id !== id && !paths.has(first.id)) {
-        paths.set(first.id, [...path, key]);
-        order.push(first.id);
+        for (const [index, result] of settled.entries()) {
+          if (result.status === 'rejected') throw result.reason;
+          const { edge, first, problems: edgeProblems } = result.value;
+          edges.push(edge);
+          problems.push(...edgeProblems);
+          if (first.id !== null && first.id !== id && !paths.has(first.id)) {
+            paths.set(first.id, [...path, batchKeys[index]!]);
+            order.push(first.id);
+          }
+        }
       }
     }
+  } finally {
+    await Promise.all(pool.slice(1).map((extra) => extra.close().catch(() => undefined)));
   }
 
   const reached = new Set(order);

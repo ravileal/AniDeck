@@ -8,14 +8,7 @@
       "id": "library:series:10",
       "kind": "node",
       "label": "Super no Ura de Yani Suu Futari, TV · 2026 · 12 eps",
-      "approach": [
-        "ArrowDown",
-        "ArrowRight",
-        "ArrowRight",
-        "ArrowRight",
-        "ArrowRight",
-        "ArrowDown"
-      ],
+      "approach": ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown"],
       "enter": null,
       "expected": "abre a série 10",
       "facts": ["route:/tv/series/10"],
@@ -27,6 +20,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -48,6 +42,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -57,7 +52,7 @@
       "id": "library:series:14",
       "kind": "node",
       "label": "NARUTO×NINKU, TV · ano desconhecido · 4 eps",
-      "approach": ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowDown"],
+      "approach": ["ArrowDown", "ArrowRight", "ArrowDown"],
       "enter": null,
       "expected": "abre a série 14",
       "facts": ["route:/tv/series/14"],
@@ -69,6 +64,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -90,6 +86,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -111,6 +108,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -132,6 +130,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -141,7 +140,15 @@
       "id": "library:series:2",
       "kind": "node",
       "label": "Tokyo Revengers: Santen Sensou-hen, TV · 2026 · 13 eps, em exibição",
-      "approach": ["ArrowDown", "ArrowDown", "ArrowDown"],
+      "approach": [
+        "ArrowDown",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ],
       "enter": null,
       "expected": "abre a série 2",
       "facts": ["route:/tv/series/2"],
@@ -153,6 +160,7 @@
         "focus": "4:5",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -162,7 +170,15 @@
       "id": "library:series:3",
       "kind": "node",
       "label": "Inuyasha, TV · 2000 · 167 eps",
-      "approach": ["ArrowDown", "ArrowDown"],
+      "approach": [
+        "ArrowDown",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight"
+      ],
       "enter": null,
       "expected": "abre a série 3",
       "facts": ["route:/tv/series/3"],
@@ -174,6 +190,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -183,7 +200,16 @@
       "id": "library:series:4",
       "kind": "node",
       "label": "Yagate Kimi ni Naru, TV · 2018 · 13 eps",
-      "approach": ["ArrowDown", "ArrowRight", "ArrowDown", "ArrowDown"],
+      "approach": [
+        "ArrowDown",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ],
       "enter": null,
       "expected": "abre a série 4",
       "facts": ["route:/tv/series/4"],
@@ -195,6 +221,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -216,6 +243,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -244,6 +272,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -253,7 +282,7 @@
       "id": "library:series:7",
       "kind": "node",
       "label": "NANA, TV · 2006 · 47 eps",
-      "approach": ["ArrowDown", "ArrowRight", "ArrowDown"],
+      "approach": ["ArrowDown", "ArrowDown"],
       "enter": null,
       "expected": "abre a série 7",
       "facts": ["route:/tv/series/7"],
@@ -265,6 +294,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -274,7 +304,7 @@
       "id": "library:series:8",
       "kind": "node",
       "label": "Sakurasou no Pet na Kanojo, TV · 2012 · 24 eps",
-      "approach": ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown"],
+      "approach": ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowDown"],
       "enter": null,
       "expected": "abre a série 8",
       "facts": ["route:/tv/series/8"],
@@ -286,6 +316,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -297,7 +328,6 @@
       "label": "Sword Art Online, TV · 2012 · 25 eps",
       "approach": [
         "ArrowDown",
-        "ArrowRight",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight",
@@ -315,52 +345,7 @@
         "focus": "back",
         "armed": [],
         "owned": [],
-        "scroll": null
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "rail:library",
-      "kind": "node",
-      "label": "Biblioteca",
-      "approach": ["ArrowLeft"],
-      "enter": null,
-      "expected": "rola a estante até a âncora da biblioteca, no recuo que o próprio scroller declara",
-      "facts": ["scroll:#tv-section-library"],
-      "note": null,
-      "outcome": {
-        "route": "/tv",
-        "requests": [],
-        "marks": [],
-        "focus": "rail:library",
-        "armed": [],
-        "owned": [],
-        "scroll": {
-          "top": 112,
-          "padding": 112,
-          "atPadding": true
-        }
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "rail:season",
-      "kind": "node",
-      "label": "Lançamentos",
-      "approach": ["ArrowLeft", "ArrowDown"],
-      "enter": null,
-      "expected": "abre a tela de lançamentos",
-      "facts": ["route:/tv/season"],
-      "note": null,
-      "outcome": {
-        "route": "/tv/season",
-        "requests": ["GET /api/v1/metadata/season?limit=50&page=1&season=FALL&year=2026"],
-        "marks": ["rail:season", "tab:current"],
-        "focus": "season:195539",
-        "armed": [],
-        "owned": ["season:178083", "season:195539"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -369,7 +354,7 @@
     {
       "id": "recent:series:2",
       "kind": "node",
-      "label": "Tokyo Revengers: Santen Sensou-hen, S04E10, TV · 2026 · 13 eps, hoje",
+      "label": "Tokyo Revengers: Santen Sensou-hen, S04E10, hoje",
       "approach": [],
       "enter": null,
       "expected": "abre a série 2",
@@ -382,6 +367,7 @@
         "focus": "4:5",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",

@@ -13,20 +13,26 @@
  * Rules of the mode:
  * - the focused card is the only affordance: no `:hover` rule exists on a card, so a TV never shows
  *   a state it cannot leave;
- * - the ring is a 4px accent border drawn from `data-focused` (the engine's state) rather than from
+ * - the ring is a 3px brand band drawn from `data-focused` (the engine's state) rather than from
  *   `:focus`, because the card that is focused is decided by the ring, not by the browser;
- * - that accent border is the *only* thing a focused card paints: `outline` is killed in every
- *   focus state (a remote focus is always a script focus, which Chromium counts as focus-visible)
- *   and no focus style uses `box-shadow`, so no white line ever sits against the green ring;
+ * - on an anime card the band, the glow and the zoom are the **cover image's** (v8 defect 4): the
+ *   title and the meta stay outside the ring, at their own scale and position;
  * - text and cards are not selectable, and the leaves kill the webOS tap highlight (a 4px grey
  *   rectangle that would flash on every OK).
  *
- * Geometry measured for 1920×1080: 48px safe margin; three sections, all of them **the same wall** —
- * six tracks of 284px with a 24px gutter at 1920, four at 1280, three at 900 — each tile a 2:3
- * poster with a two-line title under it and, on the two live sections, one line of episode code and
- * one of text. The page is its own scrollport (`.tv-home`), which is what lets `scroll-padding-top`
- * and the ring's `getBoundingClientRect()` pass agree about where the sticky search bar ends: a card
- * that lands under the bar was the cut the viewer saw when coming back to the first item.
+ * Geometry measured for 1920×1080: 64px safe margin; three sections, all of them **the same wall** —
+ * six tracks of a 2:3 poster with a 24px gutter at 1920, four at 1280, three at 900 — each tile a
+ * 14px-radius poster with a two-line title under it and, on the two live sections, one line of
+ * episode code and one of text. The page is its own scrollport (`.tv-home`), which is what lets
+ * `scroll-padding-top` and the ring's `getBoundingClientRect()` pass agree about where the top edge
+ * ends: a card that lands under it was the cut the viewer saw when coming back to the first item.
+ *
+ * The ring (run anime-tracker-ui-v5, scoped to the cover in v8): every focused card wears the brand
+ * ring — a 3px band of `--tv-brand-grad` (drawn inside the media box so the rounded corner never has
+ * to be guessed) plus the pink/amber glow (28/44px) — and the cover takes a 1.06 zoom, while the
+ * other cards of its line drop to 0.72: one line lit instead of six equal weights. All colours come
+ * from `theme.css` tokens (`--text`, `--muted`, `--tv-brand-*`, `--ui-shadow*`); the sheet adds no
+ * hex of its own.
  */
 
 /* --- shell in TV mode ------------------------------------------------------- */
@@ -65,39 +71,66 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 28px;
   min-width: 0;
   height: 100vh;
-  padding: 24px 0 64px;
+  height: 100dvh;
+  padding: 24px 0 72px;
   overflow-x: hidden;
+  /*
+   * The page scrolls vertically for real (run anime-tracker-ui-v5): the wheel moves the wall and the
+   * ring's own pass keeps moving `scrollTop`; what stays invisible is only the bar. `scrollbar-width`
+   * is the Firefox/new-Chromium property, the `::-webkit-scrollbar` rule below is the older Chromium
+   * one — the app ships on both, and neither may paint a track over the wall.
+   */
   overflow-y: auto;
+  scrollbar-width: none;
   overscroll-behavior: contain;
   /* Belt and braces for any native `scrollIntoView` (the ring runs its own pass, see the .tsx):
      the top inset is generous enough that a card never lands under the top edge. */
   scroll-padding-top: 112px;
   scroll-padding-bottom: 64px;
+  /* Rows leaving the viewport fade over the last 20px instead of slicing mid-card; the fade
+     lives inside the 24px/72px padding, so the resting first/last sections are untouched. */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 20px,
+    #000 calc(100% - 20px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 20px,
+    #000 calc(100% - 20px),
+    transparent
+  );
+}
+
+/* The scroll exists; the bar does not. Chromium (the TV's engine) honours this one. */
+.tv-home::-webkit-scrollbar {
+  display: none;
 }
 
 /*
- * The focus ring is the accent border, and the *only* one.
+ * The browser's rectangle, not the mode's ring.
  *
  * `outline: none` is not the `:focus:not(:focus-visible)` guard the mode started with. Chromium
  * treats a script focus (which is all a remote has — nothing here is tabbed to) as focus-visible, so
- * every focused card painted the user agent's two-tone rectangle on top of the accent border: a
- * white line hugging the green one, which is the double border the viewer saw. Killing the outline
- * in *every* focus state leaves the accent ring alone, and no `box-shadow` is used for focus at all,
- * so there is no white anywhere on the selected card.
+ * every focused card painted the user agent's two-tone rectangle on top of the card's own ring: a
+ * white line hugging the drawn one, which is the double border the viewer saw. Killing the outline
+ * in *every* focus state leaves the sheet's ring alone; the ring the viewer should see is painted
+ * from `data-focused` on the poster, in the mode's own colour (`--text`), never from `:focus`.
  */
 .tv-tile:focus,
-.tv-tile:focus-visible,
-.tv-tile-add:focus,
-.tv-tile-add:focus-visible {
+.tv-tile:focus-visible {
   outline: none;
 }
 
 .tv-home-status {
   margin: 0;
-  padding: 0 48px;
+  padding: 0 64px;
   color: var(--muted);
   font-size: 22px;
 }
@@ -105,14 +138,15 @@
 .tv-home-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
 }
 
+/* 30px/600 and 28px of air above (the page's 28px gap): the wall's own voice, not a subtitle. */
 .tv-home-heading {
   margin: 0;
-  padding: 0 48px;
-  font-size: 28px;
+  padding: 0 64px;
+  font-size: 30px;
   font-weight: 600;
   line-height: 1.2;
 }
@@ -133,7 +167,7 @@
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 24px;
   min-width: 0;
-  padding: 0 48px;
+  padding: 0 64px;
 }
 
 @media (max-width: 1280px) {
@@ -153,9 +187,8 @@
 /* --- one tile -------------------------------------------------------------- */
 
 /*
- * The slot is the grid cell. It exists so a search result can carry its «Adicionar» chip *beside*
- * the tile — a button inside a button is not a thing the DOM allows — and so the chip can hang over
- * the poster without the tile's own padding moving.
+ * The slot is the grid cell. It exists so a tile can carry a mark that hangs over the poster
+ * without the tile's own padding moving.
  */
 .tv-tile-slot {
   position: relative;
@@ -166,32 +199,47 @@
 /*
  * One tile: poster on top, title under it. The cover is 2:3 — the ratio of the artwork AniList
  * serves for covers, so nothing is letterboxed and no tile guesses a height from its content.
+ *
+ * Borderless since the 10-foot pass: the poster is the object, not a card that contains one. No
+ * padding and no background, so the artwork reaches the full track width; the focus ring is drawn
+ * outside the poster (below) and never moves a layout.
  */
 .tv-tile {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
-  padding: 8px;
-  border: 4px solid transparent;
-  border-radius: 12px;
-  background: var(--surface);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
   /* No `:hover`: on a TV there is no pointer, and a style the remote cannot reach is a lie. */
+  transform-origin: center center;
   transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
+    transform 160ms ease,
+    opacity 160ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The one ring of the mode: the accent border, painted from the engine's state. */
+/* The ring's line: the focused poster is the loud one, its row steps back instead of competing. */
+.tv-tile[data-dimmed='true'] {
+  opacity: 0.72;
+}
+
+/*
+ * The base painting of the shelf's card. The launch wall and the series detail replace the whole-card
+ * ring with the cover's own (v8 defect 4) in their scoped sheets; the shelf's rule lives in
+ * `shelf-screen/shelf.css` (frente C), never here.
+ */
 .tv-tile[data-focused='true'] {
-  border-color: var(--accent);
-  background: var(--ui-surface-2, #17273a);
+  z-index: 2;
+  transform: scale(1.06);
 }
 
 .tv-tile-thumb {
@@ -202,8 +250,62 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   overflow: hidden;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 7%);
+  border-radius: 16px;
+  background: var(--tv-light-7);
+  /* Rest shadow, from the theme's own large shadow: the poster sits on the page, not flat in it. */
+  box-shadow: var(--ui-shadow);
+  transform-origin: center center;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+/* The ring and its glow, painted from the engine's state — never from `:focus`. */
+.tv-tile[data-focused='true'] .tv-tile-thumb {
+  box-shadow:
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%),
+    var(--ui-shadow-lg);
+}
+
+/*
+ * The one ring of the mode (run anime-tracker-ui-v5): the brand gradient, 3px, hugging the inside of
+ * the poster — the same band «Lançando recentemente» draws on its episode stills, so a focused card
+ * is the same object everywhere. It is drawn inside because the thumb clips its own image: a band
+ * outside would need the mask to guess the 2:3 box, while `inset: 0` + `padding: 3px` + the XOR mask
+ * is exact on every track width. The episode still keeps its own outside ring (`shelf.css`) — one
+ * ring per card, never two.
+ */
+.tv-tile[data-focused='true'] .tv-tile-thumb:not(.tv-episode-still)::before {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 3px;
+  border-radius: inherit;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
+}
+
+/*
+ * A scrim under the badge and the progress bar so a bright poster never swallows the one fact the
+ * tile prints. Token colour only (`--bg`), no new hex.
+ */
+.tv-tile-thumb::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  height: 38%;
+  background: linear-gradient(to top, var(--bg), transparent);
+  content: '';
+  pointer-events: none;
 }
 
 .tv-tile-thumb img {
@@ -225,6 +327,7 @@
   position: absolute;
   bottom: 0;
   left: 0;
+  z-index: 1;
   height: 6px;
   background: var(--accent);
 }
@@ -234,11 +337,12 @@
   position: absolute;
   bottom: 12px;
   left: 10px;
+  z-index: 2;
   max-width: calc(100% - 20px);
   overflow: hidden;
   padding: 4px 12px;
   border-radius: 999px;
-  background: rgb(0 0 0 / 72%);
+  background: var(--tv-black-72);
   color: var(--text);
   font-size: 17px;
   font-weight: 600;
@@ -279,51 +383,31 @@
   text-overflow: ellipsis;
 }
 
-/*
- * The secondary verb of a search result: add it and stay in the search. It is a real button for the
- * pointer, tabIndex -1 for a remote (the ring never lands here — OK on the tile is the primary
- * action, and a second ring stop per result would double the walk down the panel).
- */
-.tv-tile-add {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  z-index: 2;
-  max-width: calc(100% - 40px);
-  overflow: hidden;
-  padding: 6px 14px;
-  border: 0;
-  border-radius: 999px;
-  background: rgb(0 201 167 / 92%);
-  color: #04211c;
-  font: inherit;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.3;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.tv-tile-add[disabled] {
-  background: rgb(0 0 0 / 66%);
-  color: var(--muted);
-  cursor: default;
-}
-
-/* --- the TV shell: section rail + content (T46 §5) -------------------------- */
+/* --- the TV shell: the top bar + content ------------------------------------ */
 
 /*
- * The rail is a fixed-width column and the content owns everything else. Both are flex children with
- * `min-width/min-height: 0`, which is what stops a long section list from widening the rail and
- * pushing the wall: the rail has one width, the content takes the rest.
+ * The shell is a column: the bar owns its own height (`--tv-nav-h`, in `tvNav.css`), the content
+ * owns everything below it. Both are flex children with `min-width/min-height: 0`, which is what
+ * stops a long wall from widening the column and pushing the bar: the bar spans the viewport, the
+ * content takes the rest.
  */
 .tv-shell {
   display: flex;
+  flex-direction: column;
   width: 100%;
+  /* dvh tracks the visible viewport on phone browsers, where 100vh is taller than the area
+     the browser bars leave visible — a taller-than-visible document becomes scrollable and
+     native scrollIntoView drags the whole shell (bar included) off-screen. vh first is the
+     fallback for engines without dvh. */
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
-  background: var(--background, #08111c);
+  /*
+   * No fill of its own (operator's v6 defect 2): an opaque shell is a surface behind the bar, which
+   * turned the transparent nav into a strip of `--tv-night-deep` over every screen but its own.
+   * The document's background is the one floor under both the bar and the wall.
+   */
+  background: transparent;
 }
 
 .tv-shell-main {
@@ -401,8 +485,8 @@
   padding: 28px 10px;
   overflow-x: hidden;
   overflow-y: hidden;
-  border-right: 1px solid rgb(255 255 255 / 8%);
-  background: rgb(6 14 24 / 96%);
+  border-right: 1px solid var(--tv-light-8);
+  background: var(--tv-slate-96);
   transition:
     width 180ms ease,
     padding 180ms ease;
@@ -414,8 +498,8 @@
 .tv-sidebar[data-expanded='true'] {
   width: 264px;
   padding: 28px 18px;
-  background: rgb(6 14 24 / 99%);
-  box-shadow: 24px 0 56px rgb(0 0 0 / 55%);
+  background: var(--tv-slate-99);
+  box-shadow: 24px 0 56px var(--tv-black-55);
 }
 
 .tv-sidebar-head {
@@ -448,18 +532,16 @@
   opacity: 1;
 }
 
-.tv-sidebar-dot,
-.tv-splash-dot {
-  width: 14px;
-  height: 14px;
+.tv-sidebar-logo {
+  width: 24px;
+  height: 24px;
   flex: none;
-  border-radius: 999px;
-  background: var(--accent);
+  object-fit: contain;
 }
 
-.tv-sidebar-dot {
-  width: 18px;
-  height: 18px;
+.tv-sidebar[data-expanded='true'] .tv-sidebar-logo {
+  width: 28px;
+  height: 28px;
 }
 
 .tv-sidebar-toggle {
@@ -471,7 +553,7 @@
   flex: none;
   margin-left: auto;
   padding: 0;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--tv-light-14);
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
@@ -517,8 +599,8 @@
   min-width: 0;
   padding: 10px 10px;
   border: 3px solid transparent;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 6%);
+  border-radius: 14px;
+  background: var(--tv-light-6);
   transition: border-color 120ms ease;
 }
 
@@ -565,7 +647,7 @@
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: rgb(255 255 255 / 10%);
+  background: var(--tv-light-10);
   color: var(--muted);
   font-size: 18px;
   line-height: 1;
@@ -577,7 +659,7 @@
 .tv-rail-search-clear:focus-visible {
   outline: none;
   background: var(--accent);
-  color: #04121f;
+  color: var(--tv-ink-solid);
 }
 
 .tv-sidebar-list {
@@ -631,18 +713,18 @@
 
 /* The ring, one rule per state: each one paints colour and nothing else — no state may move the box. */
 .tv-sidebar-link:hover {
-  background: rgb(255 255 255 / 6%);
+  background: var(--tv-light-6);
   color: var(--text);
 }
 
 .tv-sidebar-link:focus-visible {
-  background: rgb(255 255 255 / 6%);
+  background: var(--tv-light-6);
   color: var(--text);
   outline-color: var(--accent);
 }
 
 .tv-sidebar-link[data-active='true'] {
-  background: rgb(255 255 255 / 8%);
+  background: var(--tv-light-8);
   color: var(--text);
   outline-color: var(--accent);
 }
@@ -714,7 +796,7 @@
   justify-content: flex-start;
   gap: 12px;
   padding: 6px 12px;
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
 /* Clipped, never unmounted: the button keeps one accessible name in both states, and `title` is
@@ -741,7 +823,7 @@
   flex: none;
   align-self: flex-start;
   padding: 6px 10px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--tv-light-14);
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
@@ -804,7 +886,7 @@
   padding: 10px 16px;
   border: 3px solid transparent;
   border-radius: 999px;
-  background: rgb(255 255 255 / 6%);
+  background: var(--tv-light-6);
   color: var(--muted);
   font: inherit;
   font-size: 18px;
@@ -832,11 +914,11 @@
  */
 .tv-season-tab[data-focused='true'] {
   border-color: var(--accent);
-  background: rgb(255 255 255 / 16%);
+  background: var(--tv-light-16);
   color: var(--text);
 }
 
-/* The slot stacks the poster and the one extra verb a suggestion may carry. */
+/* The slot is the grid cell: the poster and its words, one card. */
 .tv-season-slot {
   display: flex;
   flex-direction: column;
@@ -850,39 +932,10 @@
   left: 8px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgb(4 10 18 / 88%);
+  background: var(--tv-navy-88);
   color: var(--accent);
   font-size: 14px;
   font-weight: 700;
-}
-
-.tv-season-add {
-  padding: 10px 14px;
-  border: 3px solid transparent;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 10%);
-  color: var(--text);
-  font: inherit;
-  font-size: 17px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.tv-season-add:hover,
-.tv-season-add:focus,
-.tv-season-add:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-}
-
-/* The action the ring stepped into from the right end of a line (T51 §3). */
-.tv-season-add[data-focused='true'] {
-  border-color: var(--accent);
-}
-
-.tv-season-add[disabled] {
-  color: var(--muted);
-  cursor: default;
 }
 
 .tv-season-pager {
@@ -895,8 +948,8 @@
 .tv-season-page {
   padding: 10px 18px;
   border: 3px solid transparent;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 10%);
+  border-radius: 14px;
+  background: var(--tv-light-10);
   color: var(--text);
   font: inherit;
   font-size: 18px;
@@ -932,6 +985,20 @@
  * Decoration only: no focusable child, `pointer-events: none`, and a hard one-second ceiling in the
  * component. It sits above the wall so the first paint is the brand, then fades out of the way.
  */
+/* --- the opening frame (T46 §4, rebuilt by S40) ---------------------------- */
+
+/*
+ * The 10-foot opening frame: one dark field, one vector lockup and three composited layers.
+ *
+ * Everything that moves is `transform` or `opacity`, and nothing else: a TV's GPU composites those
+ * two for free, while `filter: blur()` (what this screen used to animate) and `mask` repaint the
+ * whole texture on every frame — the measured source of the "animacao fraca". There is no video and
+ * no raster stretched above its own size; the lockup is the SVG the brand front exports.
+ *
+ * The field below is the **canonical** one: pure black, measured off the GIF (every pixel outside
+ * the lockup is 0,0,0 — no navy halo). `webos/index.html` paints exactly this value so the handoff
+ * from the shell (a document change) cannot flash a different black.
+ */
 .tv-splash {
   position: fixed;
   inset: 0;
@@ -939,53 +1006,389 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: 18px;
+  overflow: hidden;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 45%, #12304a 0%, #06101a 62%, #03080d 100%);
-  animation: tv-splash-in 260ms ease-out both;
+  contain: layout paint;
+  background: #000;
+  opacity: 1;
+  transition: opacity 420ms ease-in;
 }
 
-.tv-splash-mark {
-  font-size: 40px;
-  animation: tv-splash-pulse 900ms ease-in-out infinite alternate;
+/* The fade the component starts inside its own window; it never owns the screen past it. */
+.tv-splash[data-state='out'] {
+  opacity: 0;
 }
 
-.tv-splash-brand::after {
-  content: 'anime-tracker';
+/*
+ * The GIF's camera push: 1.000 → 1.106 across the three seconds of the frame, measured off the
+ * reference (the mark goes 135.6 px to 150 px tall in a 360 px frame). The origin is the frame's
+ * centre, which is where the mark sits, so the wordmark slides off around it instead of the whole
+ * card drifting.
+ */
+.tv-splash-stage {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+  /* The easing is fitted to the reference's height growth beat by beat (49 % of the push at
+     1.5 s, 66 % at 2.0 s, 100 % at 2.9 s); the old curve was already at 76 %/92 % there and
+     measured 3 px too tall mid-splash. */
+  animation: tv-splash-zoom 2900ms cubic-bezier(0.1, 0, 1, 1) both;
 }
 
-.tv-splash-dot {
-  width: 22px;
-  height: 22px;
+/*
+ * The artwork's frame: 131.3 % of the frame height, so the lockup is 80.6 % of the frame's width —
+ * the size the GIF opens with (516 of 640 px) and the reason its wordmark reaches the edges.
+ * `inset: 0; margin: auto` centres it even when it is wider than the frame, which is exactly what
+ * this composition is.
+ */
+/* No animation of its own: the GIF's push is monotonic (the stage zoom above), and the old
+   breathe scale measured up to +1.1 % of height the reference never reaches. */
+.tv-splash-lockup {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(233.4vh, 131.3vw);
+  aspect-ratio: 16 / 9;
 }
 
-.tv-splash-tagline {
-  margin: 0;
-  color: var(--muted);
-  font-size: 22px;
-  letter-spacing: 0.04em;
+/* One asset, three windows: each layer is the whole SVG, clipped to the slice it may paint. */
+.tv-splash-logo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
-@keyframes tv-splash-in {
+/*
+ * The word windows are fixed frames clipped to the mark's own edges. Measured off the GIF, the
+ * last visible «Ani» pixel sits on the D's left stem and the first visible «eck» pixel on its
+ * right curve for the whole slide — the words are cut at the mark, they never show through it or
+ * emerge past it. The window does not move; the image inside it does (the animation below).
+ * «Ani» spans artwork x 310–629, the mark x 694–915 and «eck» x 953–1291 (of 1600), y 321–578
+ * (of 900); the side insets keep the outer gap so no cut lands on a painted edge at rest.
+ */
+.tv-splash-window {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.tv-splash-window[data-splash-side='ani'] {
+  clip-path: inset(39% 58.7% 38% 18.4%);
+}
+
+.tv-splash-window[data-splash-side='eck'] {
+  clip-path: inset(39% 18.4% 38% 57.2%);
+}
+
+.tv-splash-logo[data-splash-layer='mark'] {
+  z-index: 2;
+  clip-path: inset(32% 41% 32% 41%);
+}
+
+.tv-splash-logo[data-splash-layer='words'] {
+  z-index: 1;
+  animation: tv-splash-words 2200ms linear both;
+}
+
+.tv-splash-logo[data-splash-side='eck'] {
+  animation-name: tv-splash-words-eck;
+}
+
+.tv-splash-logo[data-splash-layer='mark'] {
+  z-index: 2;
+}
+
+/* The deck behind the mark; it paints under the words so the fan appears from behind the D. */
+.tv-splash-cards {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+/*
+ * The deck is three fanned sheets tucked along the D's left edge, and each one is a measured
+ * polygon — not a rectangle turned by `rotate`. `rotate` was the bug: a rotated rectangle keeps its
+ * four square corners, so one corner always hung below the sheet's foot and the sliver read as a
+ * tilted postcard instead of a page. The reference's sheets are wedges whose top edge leans up
+ * toward the mark and whose two sides converge to the deck's foot.
+ *
+ * The polygons are traced per card off frame 30 of `design/source/splash.gif` (640×360, the last
+ * frame of the camera push). Coordinates are % of each card's own box; the box is the wedge's
+ * bounding rectangle in % of the 16:9 lockup. The frame's scale maps exactly onto the lockup —
+ * x 258.5 px is 43.375 % (the D's stem), which is how the trace was calibrated.
+ *
+ * Traced bounds, in the frame's pixels:
+ * - cyan: x 195–256, y 142–249; top-right tip (214,142), foot (256,249);
+ * - amber: x 214–254, y 124–234; top-right tip (236,124), foot (254,234);
+ * - rose: x 237–257.7, y 113–249; top edge to the stem at (257.7,113), foot (257.7,249).
+ *
+ * The black between the sheets is geometry, not `box-shadow`: each wedge stops where the sheet in
+ * front of it starts, so the gap where that sheet casts its shadow is real empty space with the
+ * black field behind it — the crisp crevice of the launcher icon, instead of a tinted blur.
+ *
+ * The fills are the medians sampled down each sheet in the same frame, so they carry the lockup's
+ * own top-to-bottom fall instead of sitting flat (cyan #5bdff3→#2f4e8e, amber #f3b244→#a96432,
+ * rose #ee4d78→#7a2f63), plus a soft dark band on the front edge — the shadow the reference casts
+ * from the sheet in front (deck-only SSIM against frame 30: 0.684 flat, 0.713 with it).
+ */
+.tv-splash-card {
+  position: absolute;
+  will-change: opacity, transform;
+  /* The entry is composited only: the sheets slide out from under the mark and fade in (see
+     `tv-splash-sheet`); nothing here paints outside `opacity`/`transform`. */
+  animation: tv-splash-sheet 900ms cubic-bezier(0.65, 0.9, 0.25, 1) both;
+}
+
+/* The far sheet opens first, then the middle, then the one against the mark — 100 ms apart. */
+.tv-splash-card[data-card='3'] {
+  top: 42.73%;
+  left: 36.55%;
+  width: 6.57%;
+  height: 20.47%;
+  clip-path: polygon(0% 10.3%, 31.1% 0%, 100% 100%, 1.6% 19.6%);
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 50%)),
+    linear-gradient(180deg, #5bdff3, #345a9a 85%, #2f4e8e);
+  animation-delay: 1880ms;
+}
+
+.tv-splash-card[data-card='2'] {
+  top: 39.28%;
+  left: 38.59%;
+  width: 4.31%;
+  height: 21.05%;
+  clip-path: polygon(0% 10%, 55% 0%, 100% 100%, 0% 14.5%);
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 50%)),
+    linear-gradient(180deg, #f3b244, #a96432);
+  animation-delay: 1980ms;
+}
+
+.tv-splash-card[data-card='1'] {
+  top: 37.18%;
+  left: 41.07%;
+  width: 2.23%;
+  height: 26.02%;
+  clip-path: polygon(4.5% 5.9%, 100% 0%, 100% 100%, 85.5% 94.1%);
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 44%)),
+    linear-gradient(180deg, #ee4d78, #7a2f63);
+  animation-delay: 2080ms;
+}
+
+/* The push: the mark grows while the frame stays put, which is what the GIF's camera does. */
+@keyframes tv-splash-zoom {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.106);
+  }
+}
+
+/*
+ * «Ani» slides under the mark and ghosts out: the reference has its left edge walking from 63 px to
+ * 221 px of 640 while the letters grow ~10 %, so the slide is 13.3 % of the artwork's width.
+ */
+@keyframes tv-splash-words {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  /* The percentages below are the reference's own left edge, measured frame by frame and net of
+     the camera push (the old 82 %→88 % segment slid ~28 px/100 ms where the GIF decelerates
+     through ~20 px/100 ms; the stops from 82 % on are re-measured values). */
+  22.7% {
+    transform: translate3d(0.4%, 0, 0);
+  }
+  45.4% {
+    transform: translate3d(3.1%, 0, 0);
+  }
+  68% {
+    transform: translate3d(8.2%, 0, 0);
+  }
+  75% {
+    transform: translate3d(10.9%, 0, 0);
+  }
+  82% {
+    transform: translate3d(14.3%, 0, 0);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(17.1%, 0, 0);
+  }
+  /* Still fully opaque at 95 % (2.09 s): the reference's edge letters are crisp at 2.0 s and gone
+     by 2.1 s, cut by the D's edge — the fade only closes what the slide has already hidden. */
+  95% {
+    opacity: 1;
+    transform: translate3d(19.3%, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(20%, 0, 0);
+  }
+}
+
+/* «eck» mirrors it: the same measured curve, negated. */
+@keyframes tv-splash-words-eck {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  22.7% {
+    transform: translate3d(-0.4%, 0, 0);
+  }
+  45.4% {
+    transform: translate3d(-3.1%, 0, 0);
+  }
+  68% {
+    transform: translate3d(-9%, 0, 0);
+  }
+  75% {
+    transform: translate3d(-11.9%, 0, 0);
+  }
+  82% {
+    transform: translate3d(-15.6%, 0, 0);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(-18%, 0, 0);
+  }
+  /* The «k» is already past the D's right edge by 2.1 s in the reference (its right edge drops
+     423→391 px between 2.0 s and 2.1 s), so the last segment runs faster than the «Ani» mirror. */
+  95% {
+    opacity: 1;
+    transform: translate3d(-22.9%, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-24%, 0, 0);
+  }
+}
+
+/*
+ * The entry: a sheet slides out from behind the mark (12 % of its own width, measured between
+ * frames 24 and 30) and fades in. Only `transform` and `opacity` — no rotation, because the sheet's
+ * shape is its clip-path and turning it would tilt the traced contour off the mark.
+ */
+@keyframes tv-splash-sheet {
   from {
     opacity: 0;
-    transform: scale(1.02);
+    transform: translate3d(12%, 0, 0);
+  }
+  45% {
+    opacity: 1;
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(-1%, 0, 0);
   }
 }
 
-@keyframes tv-splash-pulse {
-  from {
-    transform: scale(1);
-    opacity: 0.86;
-  }
+/*
+ * The webOS shell handed over after playing the whole frame (`#splash`): the app opens on the GIF's
+ * last frame — the mark with its deck open, the words already gone — and does not replay a second
+ * of movement over it. Every animation is off and the end state is written out, so the handoff is
+ * one still image, like the shell's last frame.
+ */
+.tv-splash[data-entry='settled'] .tv-splash-stage,
+.tv-splash[data-entry='settled'] .tv-splash-lockup,
+.tv-splash[data-entry='settled'] .tv-splash-logo,
+.tv-splash[data-entry='settled'] .tv-splash-card {
+  animation: none;
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-stage {
+  transform: scale(1.106);
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-logo[data-splash-layer='words'] {
+  opacity: 0;
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-card {
+  opacity: 1;
+  transform: translate3d(-1%, 0, 0);
+}
+
+/*
+ * The slow-shelf ring: the corner indicator the frame paints once its minimum is spent and the
+ * listing still has not answered (see `TvSplash.tsx`). Measured at 1920×1080 the ring is 96 px —
+ * big enough to read from a sofa, small enough not to duel with the mark — and it sits inside the
+ * 10-foot safe area, 4 vw in from the right and 6 vh up from the bottom.
+ *
+ * It is drawn without a filter and without a mask: a conic gradient disc in the lockup's own
+ * colours with a black disc punched over its centre by `::after`. Only the disc turns, and a turn
+ * is a `transform` — the one animation a TV GPU composites for free. The flat colour underneath is
+ * the fallback for an engine without conic gradients; the film remains a dot instead of a spinner.
+ */
+.tv-splash-loader {
+  position: absolute;
+  right: 4vw;
+  bottom: 6vh;
+  width: clamp(72px, 5vw, 96px);
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+
+.tv-splash-loader-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #54b9da;
+  background-image: conic-gradient(from 0deg, #54b9da, #ff7a17, #ff2b5e, #914288, #54b9da);
+  animation: tv-splash-turn 1200ms linear infinite;
+}
+
+.tv-splash-loader-ring::after {
+  content: '';
+  position: absolute;
+  inset: 26%;
+  border-radius: 50%;
+  background: #000;
+}
+
+@keyframes tv-splash-turn {
   to {
-    transform: scale(1.03);
+    transform: rotate(1turn);
+  }
+}
+
+/*
+ * Reduced motion: the brand card stays, the movement goes — and it stays on the GIF's first frame,
+ * the full lockup, because that is the image the shell paints.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .tv-splash-stage,
+  .tv-splash-lockup,
+  .tv-splash-logo,
+  .tv-splash-card {
+    animation: none;
+  }
+
+  .tv-splash-stage,
+  .tv-splash-lockup,
+  .tv-splash-logo {
+    transform: none;
+  }
+
+  /* Even after a handoff, reduced motion shows the first frame: the words are not hidden. */
+  .tv-splash-logo {
     opacity: 1;
+  }
+
+  .tv-splash-card {
+    opacity: 0;
+    transform: none;
+  }
+
+  /* The slow-shelf ring keeps its colours but stops turning: a static dot, not a spinner. */
+  .tv-splash-loader-ring {
+    animation: none;
   }
 }
 
@@ -999,7 +1402,7 @@
   min-height: 0;
   padding: 48px;
   overflow-y: auto;
-  background: var(--background, #08111c);
+  background: var(--tv-night-deep);
   color: var(--text);
 }
 
@@ -1015,19 +1418,35 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(18px) brightness(0.42);
-  transform: scale(1.08);
+  filter: blur(28px) brightness(0.55);
+  transform: scale(1.15);
 }
 
 .tv-preview-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgb(3 8 13 / 94%) 0%,
-    rgb(3 8 13 / 74%) 55%,
-    rgb(3 8 13 / 52%) 100%
-  );
+  background:
+    linear-gradient(90deg, var(--tv-abyss-74) 0%, var(--tv-abyss-52) 60%, var(--tv-abyss-52) 100%),
+    linear-gradient(0deg, var(--tv-abyss-74) 0%, var(--tv-clear) 55%);
+}
+
+/*
+ * S64: the stack (Voltar pill + poster/info group) is what S62 centred — it shrinks to its
+ * widest child and its auto margins split the usable area equally on every side, horizontally
+ * and vertically below the header (the S52 backdrop still paints behind everything). Auto
+ * margins are the safe centering: when the stack is taller or wider than the area they
+ * resolve to 0, so the top stays reachable by scroll instead of clipped.
+ */
+.tv-preview-stack {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin: auto;
 }
 
 .tv-preview-body {
@@ -1035,19 +1454,59 @@
   z-index: 1;
   display: flex;
   gap: 40px;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
   align-items: flex-start;
 }
 
+/* The way out (S64): the same glass family as the action cards, in a pill at the group's
+   top-left corner. Focused it wears the actions' coral ring and glow, verbatim. */
+.tv-preview-voltar-pill {
+  /* S66: out of the stack flow, pinned clear of the top-left corner (below the bar). */
+  position: absolute;
+  top: 36px;
+  left: 72px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 22px;
+  border: 1px solid var(--tv-light-22);
+  border-radius: 999px;
+  background: rgb(8 17 28 / 62%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: var(--text);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.tv-preview-voltar-glyph {
+  display: inline-flex;
+  align-items: center;
+  height: 1em;
+  font-size: 22px;
+  line-height: 1;
+  transform: translateY(1px);
+}
+
 .tv-preview-poster {
   flex: 0 0 auto;
-  width: 280px;
+  width: 360px;
   aspect-ratio: 2 / 3;
-  border-radius: 14px;
+  border: 1px solid var(--tv-light-22);
+  border-radius: 24px;
   object-fit: cover;
-  background: rgb(255 255 255 / 7%);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 46%);
+  background: var(--tv-light-7);
+  box-shadow: 0 24px 64px var(--tv-black-46);
 }
 
 .tv-preview-poster-fallback {
@@ -1063,22 +1522,24 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
   min-width: 0;
   max-width: 78ch;
 }
 
 .tv-preview-eyebrow {
   margin: 0;
-  color: var(--muted);
-  font-size: 18px;
-  letter-spacing: 0.06em;
+  color: var(--tv-brand-to);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
 .tv-preview-title {
   margin: 0;
-  font-size: 42px;
+  font-size: 54px;
+  font-weight: 800;
   line-height: 1.12;
   overflow-wrap: break-word;
 }
@@ -1086,15 +1547,15 @@
 .tv-preview-meta {
   margin: 0;
   color: var(--muted);
-  font-size: 20px;
+  font-size: 22px;
 }
 
 .tv-preview-synopsis {
   display: -webkit-box;
   margin: 0;
   overflow: hidden;
-  font-size: 20px;
-  line-height: 1.5;
+  font-size: 22px;
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: break-word;
   -webkit-box-orient: vertical;
@@ -1111,23 +1572,28 @@
 .tv-preview-actions {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 8px;
+  gap: 14px;
+  margin-top: 12px;
 }
 
 .tv-preview-action {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px 20px;
-  border: 4px solid transparent;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 7%);
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 22px;
+  border: 1px solid var(--tv-light-22);
+  border-radius: 20px;
+  background: rgb(8 17 28 / 62%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .tv-preview-action:focus,
@@ -1135,28 +1601,83 @@
   outline: none;
 }
 
-.tv-preview-action[data-focused='true'] {
-  border-color: var(--accent);
-  background: rgb(255 255 255 / 12%);
+/* S64: the pill shares the actions' focused paint verbatim — one rule, two selectors. */
+.tv-preview-action[data-focused='true'],
+.tv-preview-voltar-pill[data-focused='true'] {
+  border-color: var(--tv-brand-from);
+  background: rgb(8 17 28 / 78%);
+  box-shadow:
+    0 0 0 2px var(--tv-brand-from),
+    0 0 28px var(--tv-brand-from),
+    0 18px 44px var(--tv-black-46);
 }
 
-.tv-preview-action[data-tone='accent'] {
-  background: rgb(0 201 167 / 18%);
+.tv-preview-action[data-focused='true'] .tv-preview-action-icon {
+  color: var(--tv-brand-from);
 }
 
-.tv-preview-action[data-tone='info'] {
-  background: rgb(78 161 255 / 14%);
+.tv-preview-action-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: var(--tv-brand-to);
+}
+
+.tv-preview-action-icon svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+
+.tv-preview-action-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .tv-preview-action-label {
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 700;
 }
 
 .tv-preview-action-description {
   color: var(--muted);
-  font-size: 17px;
-  line-height: 1.35;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+@media (max-width: 760px) {
+  .tv-preview {
+    padding: 24px;
+  }
+
+  .tv-preview-voltar-pill {
+    top: 20px;
+    left: 32px;
+  }
+
+  .tv-preview-stack {
+    padding-top: 76px;
+  }
+
+  .tv-preview-body {
+    flex-direction: column;
+    gap: 28px;
+    /* S62: the stacked column centres each item — poster included — on the same axis. */
+    align-items: center;
+  }
+
+  .tv-preview-poster {
+    width: min(320px, 80vw);
+  }
+
+  .tv-preview-title {
+    font-size: 38px;
+  }
 }
 
 /* --- the card leaving the series screen (T46 §6) --------------------------- */
@@ -1194,7 +1715,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tv-splash,
-  .tv-splash-mark,
+  .tv-splash-lockup,
   .tv-series[data-removing='true'] {
     animation: none;
   }
@@ -1229,10 +1750,5 @@
   .tv-tile-meta,
   .tv-tile-badge {
     font-size: 14px;
-  }
-
-  .tv-tile-add {
-    font-size: 14px;
-    padding: 4px 10px;
   }
 }

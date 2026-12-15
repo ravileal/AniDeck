@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://anime-tracker.local/contracts/hub/topics/download.files-selected.v1.schema.json",
+  "$id": "https://anideck.local/contracts/hub/topics/download.files-selected.v1.schema.json",
   "title": "download.files-selected v1",
-  "description": "Published by the pack-file controls: `files` replaces the wanted selection (POST /api/v1/queue/:id/files) and `episodes` adds the files naming those episodes (a second grab of a live pack). Exactly one of the two arrays is present -- they never travel together. Idempotency key `<download_id>:files:<indices>` or `<download_id>:files:e<episodes>`.",
+  "description": "Published by the pack-file controls: `files` replaces the wanted selection (POST /api/v1/queue/:id/files) and `episodes` is the FULL active set of the hash (second grab of a live pack, S71) applied as replace by the executor — never a union with the current wanted. Exactly one of the two arrays is present -- they never travel together. Idempotency key `<download_id>:files:<indices>` or `<download_id>:files:e<episodes>`.",
   "type": "object",
   "required": ["download_id", "info_hash"],
   "properties": {
@@ -12,6 +12,11 @@
     "info_hash": {
       "type": "string",
       "description": "Lower-case hex."
+    },
+    "season": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Season of the grab row (episodes shape only); omitted by older publishers."
     },
     "files": {
       "type": "array",

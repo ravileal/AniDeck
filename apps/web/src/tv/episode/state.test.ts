@@ -167,7 +167,13 @@ describe('failed — a file the player refuses, a wait that broke', () => {
       episode: episode({ hasFile: true }),
       playback: playing({ mode: 'none', reason: 'player_refused' }),
     });
-    expect(state).toEqual({ kind: 'failed', reason: 'player_refused', retryable: false });
+    // ANTES: o arquivo está em disco e o player recusou — o estado carrega a origem do arquivo.
+    expect(state).toEqual({
+      kind: 'failed',
+      reason: 'player_refused',
+      retryable: false,
+      hasFile: true,
+    });
   });
 
   /**
@@ -194,7 +200,12 @@ describe('failed — a file the player refuses, a wait that broke', () => {
       episode: episode({ hasFile: true }),
       playback: playing({ mode: 'none', enabled: false, reason: 'player_refused' }),
     });
-    expect(state).toEqual({ kind: 'failed', reason: 'player_refused', retryable: false });
+    expect(state).toEqual({
+      kind: 'failed',
+      reason: 'player_refused',
+      retryable: false,
+      hasFile: true,
+    });
   });
 
   it('is failed with a reason when the queue row gave up', () => {
@@ -203,7 +214,12 @@ describe('failed — a file the player refuses, a wait that broke', () => {
         download: queued({ state: 'failed', phase: 'failed', prepareError: 'player_unavailable' }),
       }),
     });
-    expect(state).toEqual({ kind: 'failed', reason: 'player_unavailable', retryable: true });
+    expect(state).toEqual({
+      kind: 'failed',
+      reason: 'player_unavailable',
+      retryable: true,
+      hasFile: false,
+    });
   });
 
   it('falls back to the download error the api carried', () => {
@@ -212,14 +228,24 @@ describe('failed — a file the player refuses, a wait that broke', () => {
         download: queued({ state: 'failed', phase: 'failed', lastError: 'import_failed' }),
       }),
     });
-    expect(state).toEqual({ kind: 'failed', reason: 'import_failed', retryable: true });
+    expect(state).toEqual({
+      kind: 'failed',
+      reason: 'import_failed',
+      retryable: true,
+      hasFile: false,
+    });
   });
 
   it('still names a reason when the api sent none', () => {
     const state = derive({
       episode: episode({ download: queued({ state: 'failed', phase: 'failed' }) }),
     });
-    expect(state).toEqual({ kind: 'failed', reason: 'download_failed', retryable: true });
+    expect(state).toEqual({
+      kind: 'failed',
+      reason: 'download_failed',
+      retryable: true,
+      hasFile: false,
+    });
   });
 
   it('reads a failure from an api that predates the derived phase', () => {
@@ -239,13 +265,36 @@ describe('failed — a file the player refuses, a wait that broke', () => {
     expect(actionsFor(state)).toEqual(['info', 'retry']);
   });
 
-  it('keeps the failure at exactly two verbs: the card retries and the corner explains', () => {
-    const state = derive({
+  /**
+   * Regression S8.1: a refused file used to be a dead end — the thumb showed, but the only two
+   * verbs were info and a retry that could not remove the file. The trash is now derived from the
+   * episode's real `hasFile`, and a row with no file keeps its old two verbs.
+   */
+  it('a refused file offers the trash and never a download; a queue failure keeps only info and retry', () => {
+    // ANTES: the same card used to end here with ['info', 'retry'] and no trash at all.
+    const withFile = derive({
       episode: episode({ hasFile: true }),
       playback: playing({ mode: 'none', enabled: false, reason: 'player_refused' }),
     });
-    // The file is on disk, but a failed row leaves the viewer two controls and no trash.
-    expect(actionsFor(state)).toEqual(['info', 'retry']);
+    expect(withFile).toEqual({
+      kind: 'failed',
+      reason: 'player_refused',
+      retryable: false,
+      hasFile: true,
+    });
+    expect(actionsFor(withFile)).toContain('delete');
+    expect(actionsFor(withFile)).toContain('info');
+    expect(actionsFor(withFile)).not.toContain('download');
+
+    // DEPOIS: a failed queue row carries no file and must not grow a trash.
+    const withoutFile = derive({
+      episode: episode({ download: queued({ state: 'failed', phase: 'failed' }) }),
+      playback: null,
+    });
+    expect(withoutFile).toMatchObject({ kind: 'failed', hasFile: false, retryable: true });
+    expect(actionsFor(withoutFile)).toEqual(['info', 'retry']);
+    expect(actionsFor(withoutFile)).not.toContain('delete');
+    expect(actionsFor(withoutFile)).not.toContain('download');
   });
 });
 

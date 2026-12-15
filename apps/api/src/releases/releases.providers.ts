@@ -1,13 +1,14 @@
 import type { Provider } from '@nestjs/common';
-import { getIndexers } from '@ravileal/anime-tracker-indexers';
-import type { IndexerAdapter, RawRelease } from '@ravileal/anime-tracker-indexers';
+import { getIndexers } from '@ravileal/anideck-indexers';
+import type { IndexerAdapter, RawRelease } from '@ravileal/anideck-indexers';
 import { searchRequestOf } from './releases.requests.js';
 import type {
   ReleaseSearchInput,
   ReleaseSearchOutcome,
   ReleaseSearchPort,
 } from './releases.port.js';
-import { CONFIGURED_INDEXERS } from '../config/config.controller.js';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
 
 /**
  * Search port for the releases endpoint (task T9.1).
@@ -21,7 +22,7 @@ import { CONFIGURED_INDEXERS } from '../config/config.controller.js';
  */
 
 /** DI token for the release search port (never inject an adapter class: vitest cannot emit types). */
-export const RELEASES_SEARCH_PORT = Symbol('ANIME_TRACKER_RELEASES_SEARCH_PORT');
+export const RELEASES_SEARCH_PORT = Symbol('ANIDECK_RELEASES_SEARCH_PORT');
 
 /**
  * Plan §6 / T17.1: up to three titles per indexer per search — every one of them is asked and the
@@ -119,7 +120,7 @@ const searchIndexer = async (
 
 /** Build the port over the configured adapters (every implemented indexer by default). */
 export const createReleaseSearchPort = (
-  adapters: readonly IndexerAdapter[] = getIndexers(CONFIGURED_INDEXERS),
+  adapters: readonly IndexerAdapter[] = getIndexers(),
 ): ReleaseSearchPort => {
   const inFlight = new Map<string, Promise<ReleaseSearchOutcome[]>>();
 
@@ -146,8 +147,10 @@ export const createReleaseSearchPort = (
   };
 };
 
-/** Nest provider for the real port: adapters are built once per process. */
+/** Real port provider: adapters built once per process from the boot-validated `ANIME_INDEXERS`. */
 export const releaseSearchProvider: Provider = {
   provide: RELEASES_SEARCH_PORT,
-  useFactory: (): ReleaseSearchPort => createReleaseSearchPort(),
+  useFactory: (config: AppConfig): ReleaseSearchPort =>
+    createReleaseSearchPort(getIndexers(config.indexers)),
+  inject: [APP_CONFIG],
 };

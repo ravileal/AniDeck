@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "namespace": "anime-tracker",
+  "topics": {
+    "anime-tracker.health": {
+      "description": "Anime Tracker API health/status events",
+      "subscribers": []
+    },
+    "anime-tracker.sync.requested": {
+      "description": "Trigger an anime-tracker sync run",
+      "subscribers": []
+    }
+  },
+  "activities": [],
+  "pipelines": []
+}

@@ -1,5 +1,5 @@
 import type { Logger } from '@nestjs/common';
-import type { AppTopic, EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import type { AppTopic, EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { describe } from './series.errors.js';
 
 /** One best-effort hub publish: what goes out and the key that makes a retry idempotent. */

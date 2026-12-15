@@ -9,7 +9,7 @@ import type {
   ScoredRelease,
   SeriesScoreProfile,
   ScoringValueSets,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 
 /** The profile and the season/episode every page is priced with; the same for the whole walk. */
 export interface SecondLevelEvidence {

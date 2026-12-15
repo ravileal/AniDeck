@@ -96,11 +96,7 @@ describe('GET /health', () => {
   });
 
   it('creates the SQLite file at DB_PATH when the api boots on an empty database', async () => {
-    const dbPath = join(
-      tmpdir(),
-      `anime-tracker-health-${process.pid}-${Date.now()}`,
-      'anime-tracker.db',
-    );
+    const dbPath = join(tmpdir(), `anideck-health-${process.pid}-${Date.now()}`, 'anideck.db');
     expect(existsSync(dbPath)).toBe(false);
 
     const { app } = await createTestApp({

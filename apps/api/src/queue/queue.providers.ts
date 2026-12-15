@@ -1,11 +1,7 @@
-/**
- * Module-owned wiring for the three queue seams, the facade the controllers inject and the cancel's
- * library half (T65). Each seam gets the ports it declares in `queue.ports.ts`, sharing the two
- * slices resolved once here: `QUEUE_ROWS` (the rows a document joins) and `DOWNLOAD_CONTROL`.
- */
+/** Module-owned wiring for the queue seams, their ports and the recovery deps (T65, spec 21). */
 import type { Provider } from '@nestjs/common';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { DATABASE_CONTEXT } from '../db/nest.providers.js';
@@ -21,16 +17,13 @@ import { QueueLifecycleService } from './queue.lifecycle.js';
 import { QueueReadService } from './queue.reads.js';
 import { QueueService } from './queue.service.js';
 import type { DownloadControl, QueueRows } from './queue.ports.js';
+import { TORRENT_HEALTH_PORT } from './torrent-health.port.js';
+import type { TorrentHealthPort } from './torrent-health.port.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
 import type { TransmissionPort } from './transmission.port.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
-
-/** The three rows every queue document joins, resolved from the pool the api already opened. */
 export const QUEUE_ROWS = Symbol('QUEUE_ROWS');
-
-/** What a transition drives outside its row: the clients (T36) and the cancel's files (T65). */
 export const DOWNLOAD_CONTROL = Symbol('DOWNLOAD_CONTROL');
-
 export const queueProviders: Provider[] = [
   cancelRemovalProvider,
   {
@@ -54,8 +47,15 @@ export const queueProviders: Provider[] = [
   },
   {
     provide: QueueReadService,
-    inject: [QUEUE_ROWS],
-    useFactory: (rows: QueueRows): QueueReadService => new QueueReadService(rows),
+    inject: [QUEUE_ROWS, TORRENT_HEALTH_PORT, TRANSMISSION_PORT, QueueEventService, APP_CONFIG],
+    useFactory: (
+      rows: QueueRows,
+      health: TorrentHealthPort,
+      transmission: TransmissionPort,
+      events: QueueEventService,
+      config: AppConfig,
+    ): QueueReadService =>
+      new QueueReadService({ ...rows, recoveryDeps: { health, transmission, events, config } }),
   },
   {
     provide: QueueLifecycleService,
@@ -73,9 +73,15 @@ export const queueProviders: Provider[] = [
   },
   {
     provide: QueueEventService,
-    inject: [QUEUE_ROWS, IMPORT_PORT, APP_CONFIG],
-    useFactory: (rows: QueueRows, importer: ImporterPort, config: AppConfig): QueueEventService =>
-      new QueueEventService({ queue: rows.queue, importer, config }),
+    inject: [QUEUE_ROWS, IMPORT_PORT, APP_CONFIG, EVENT_PUBLISHER, TRANSMISSION_PORT],
+    useFactory: (
+      rows: QueueRows,
+      importer: ImporterPort,
+      config: AppConfig,
+      publisher: EventPublisherPort,
+      transmission: TransmissionPort,
+    ): QueueEventService =>
+      new QueueEventService({ queue: rows.queue, importer, config, publisher, transmission }),
   },
   {
     provide: QueueService,

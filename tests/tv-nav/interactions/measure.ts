@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { readGraph } from '../graph';
 import type { ArrowKey, ScreenGraph } from '../graph';
-import { settleFocus, snapshot } from '../harness';
+import { prepare, settleFocus, snapshot } from '../harness';
 import type { ScreenSpec } from '../screens';
 import { expectedFor, judge } from './expect';
 import type { Before, CardFacts, Expectation } from './expect';
@@ -37,6 +37,15 @@ import type { Outcome } from './observe';
 
 /** The rail's destinations: navigation only, and the whole of it (T62 §2). */
 export const RAIL_ITEMS: readonly string[] = ['rail:library', 'rail:season'];
+
+/**
+ * Pages measured in parallel inside `measureEnter`, one per activation.
+ *
+ * Each page still opens its own fresh document per activation and replays that activation's whole
+ * approach path; the pool only overlaps independent activations, and results are claimed back in
+ * the original (sorted) source order.
+ */
+const ENTER_CONCURRENCY = 4;
 
 /** The words the in-place corners carry, in the viewer's language. */
 const CORNER_LABEL: Record<string, string> = {
@@ -265,12 +274,20 @@ export async function measureEnter(page: Page, spec: ScreenSpec, now: Date): Pro
   const initial = await openingFocus(page, spec);
 
   const seriesId = /\/series\/(\d+)/.exec(spec.route)?.[1];
+  const seriesNumber = seriesId === undefined ? null : Number(seriesId);
   const sources = sourcesOf(graph).sort((left, right) => left.id.localeCompare(right.id));
-  const activations: Activation[] = [];
-  for (const source of sources) {
+
+  /*
+   * Results are claimed back by their index in `sources`, so the graph keeps the serial order
+   * (sorted by id) even though activations overlap. An unreachable source needs no measurement:
+   * its record is filled in place and never enters the pool.
+   */
+  const activations: Activation[] = new Array<Activation>(sources.length);
+  const jobs: Array<{ index: number; source: Source }> = [];
+  for (const [index, source] of sources.entries()) {
     const rooted = source.root === null || source.approach.length > 0 || source.root === initial;
     if (!rooted) {
-      activations.push({
+      activations[index] = {
         id: source.id,
         kind: source.kind,
         label: source.label,
@@ -282,18 +299,34 @@ export async function measureEnter(page: Page, spec: ScreenSpec, now: Date): Pro
         outcome: null,
         verdict: 'unreachable',
         missing: [],
-      });
+      };
       continue;
     }
-    activations.push(
-      await measureActivation(
-        page,
-        spec,
-        source,
-        seriesId === undefined ? null : Number(seriesId),
-        now,
-      ),
-    );
+    jobs.push({ index, source });
+  }
+
+  const pool: Page[] = [page];
+  try {
+    while (pool.length < ENTER_CONCURRENCY && pool.length < jobs.length) {
+      const extra = await page.context().newPage();
+      await prepare(extra);
+      pool.push(extra);
+    }
+
+    for (let start = 0; start < jobs.length; start += pool.length) {
+      const batch = jobs.slice(start, start + pool.length);
+      const settled = await Promise.allSettled(
+        batch.map((job, index) =>
+          measureActivation(pool[index]!, spec, job.source, seriesNumber, now),
+        ),
+      );
+      for (const [index, result] of settled.entries()) {
+        if (result.status === 'rejected') throw result.reason;
+        activations[batch[index]!.index] = result.value;
+      }
+    }
+  } finally {
+    await Promise.all(pool.slice(1).map((extra) => extra.close().catch(() => undefined)));
   }
 
   const knownViolations: KnownViolation[] = [];

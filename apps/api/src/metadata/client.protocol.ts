@@ -7,7 +7,7 @@
 import type { AnimeMetadata } from './types.js';
 
 export const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
-export const ANILIST_USER_AGENT = 'anime-tracker/0.1';
+export const ANILIST_USER_AGENT = 'anideck/0.1';
 export const DEFAULT_TIMEOUT_MS = 10_000;
 export const DEFAULT_RETRY_AFTER_CAP_MS = 5_000;
 export const DEFAULT_RETRY_AFTER_MS = 1_000;

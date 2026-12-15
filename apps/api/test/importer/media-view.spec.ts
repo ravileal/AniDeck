@@ -5,6 +5,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ImporterTestApp } from './helpers.js';
 import { sha256File } from '../../src/importer/files.service.js';
+import { QueueEventService } from '../../src/queue/queue.events.js';
 import {
   createImporterTestApp,
   EPISODE_TITLE,
@@ -50,6 +51,11 @@ const postCompletion = (app: ImporterTestApp, body: Record<string, unknown>) =>
     .type('json')
     .send(JSON.stringify(body));
 
+/** Drains the subscriber's background import — the tests' clock since the claim went async. */
+const whenIdle = async (app: ImporterTestApp): Promise<void> => {
+  await app.app.get(QueueEventService).whenIdle();
+};
+
 /** One in-place torrent: the downloader wrote it straight into `<library>/<Series>/<torrent>/`. */
 const seedTorrent = async (app: ImporterTestApp) => {
   const { series, item } = await seedImport(app.db);
@@ -73,7 +79,8 @@ describe('in-place import with MEDIA_LINKS_DIR', () => {
     const beforeHash = await sha256File(source);
 
     const response = await postCompletion(app, completion(item.id, seriesDir)).expect(200);
-    expect(response.body).toEqual({ ok: true, imported: true });
+    expect(response.body).toEqual({ ok: true, imported: false, reason: 'accepted' });
+    await whenIdle(app);
 
     const linkPath = linkPathFor(app, series.titleRomaji);
     expect(existsSync(linkPath)).toBe(true);
@@ -98,6 +105,7 @@ describe('in-place import with MEDIA_LINKS_DIR', () => {
     const { item, seriesDir, source } = await seedTorrent(app);
 
     await postCompletion(app, completion(item.id, seriesDir)).expect(200);
+    await whenIdle(app);
 
     expect(existsSync(app.mediaLinks)).toBe(false);
     expect(await readdir(app.library, { recursive: true })).toEqual([
@@ -113,6 +121,7 @@ describe('in-place import with MEDIA_LINKS_DIR', () => {
     const linkPath = linkPathFor(app, (await app.db.series.findById(item.seriesId))!.titleRomaji);
 
     await postCompletion(app, completion(item.id, seriesDir)).expect(200);
+    await whenIdle(app);
     await postCompletion(app, completion(item.id, seriesDir)).expect(200);
 
     expect((await stat(source)).nlink).toBe(2);

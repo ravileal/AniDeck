@@ -24,7 +24,7 @@
       "subscribers": []
     },
     "media.imported": {
-      "description": "A file finished importing into the library (the anime-tracker api publishes it); the consumers keep the library view in sync",
+      "description": "A file finished importing into the library (the AniDeck api publishes it); the consumers keep the library view in sync",
       "subscribers": [
         {
           "name": "translator",
@@ -68,7 +68,7 @@
       "subscribers": []
     },
     "download.queued": {
-      "description": "Release accepted by anime-tracker and queued for the download client",
+      "description": "Release accepted by AniDeck and queued for the download client",
       "subscribers": [
         {
           "name": "transmission-add",
@@ -82,7 +82,7 @@
       "description": "Download finished in the client; the app runs the importer and publishes media.imported",
       "subscribers": [
         {
-          "name": "anime-tracker-api",
+          "name": "anideck-api",
           "kind": "webhook",
           "url": "http://api:8481/api/v1/events/download.completed",
           "secret": "sandbox-secret",
@@ -108,7 +108,7 @@
       "subscribers": []
     },
     "download.progress.tick": {
-      "description": "Clock of the progress sampler: the activity `download-progress-tick` publishes here every 15 s and the command decides whether anyone is listening on `download.progress`",
+      "description": "Clock of the progress sampler: the activity `download-progress-tick` publishes here every 3 s and the command decides whether anyone is listening on `download.progress`",
       "subscribers": [
         {
           "name": "anime-download-progress",
@@ -128,7 +128,7 @@
       "description": "Relogio do vigia de torrent: a atividade `torrent-watchdog-tick` publica aqui a cada 60 s enquanto ha download em voo; com a fila vazia a api pausa a atividade e o hub para de bater",
       "subscribers": [
         {
-          "name": "anime-tracker-watchdog",
+          "name": "anideck-watchdog",
           "kind": "webhook",
           "url": "http://api:8481/api/v1/events/torrent.watchdog.tick",
           "secret": "sandbox-secret",
@@ -142,7 +142,7 @@
       "description": "Scheduled airing scan: the hub asks the api to refresh airing state and the next episode",
       "subscribers": [
         {
-          "name": "anime-tracker-airing",
+          "name": "anideck-airing",
           "kind": "webhook",
           "url": "http://api:8481/api/v1/events/airing.scan",
           "secret": "sandbox-secret",
@@ -187,7 +187,7 @@
       "slug": "download-progress-tick",
       "name": "Download progress tick",
       "topic": "download.progress.tick",
-      "description": "Every 15 s the sampler reads the download client and republishes a snapshot on `download.progress` — only while that topic has a consumer",
+      "description": "Every 3 s the sampler reads the download client and republishes a snapshot on `download.progress` — only while that topic has a consumer",
       "action": "publish_event",
       "payload": {
         "reason": "schedule"
@@ -195,7 +195,7 @@
       "tags": ["download"],
       "schedule": {
         "kind": "interval",
-        "interval_seconds": 15
+        "interval_seconds": 3
       }
     }
   ],

@@ -47,6 +47,19 @@ const states: Record<string, EpisodeCardState> = {
   'removing, busy': { kind: 'removing', undoOpen: false, busy: true },
   'failed, retryable': { kind: 'failed', reason: 'player_unavailable', retryable: true },
   'failed, not retryable': { kind: 'failed', reason: 'player_refused', retryable: false },
+  /** S8.1: the file the player refused is a real file, and the trash is its escape hatch. */
+  'failed with a file': {
+    kind: 'failed',
+    reason: 'player_refused',
+    retryable: false,
+    hasFile: true,
+  },
+  'failed without a file': {
+    kind: 'failed',
+    reason: 'download_failed',
+    retryable: true,
+    hasFile: false,
+  },
 };
 
 const actionsOf = (name: string): readonly EpisodeCardAction[] => {
@@ -88,6 +101,8 @@ describe('the table', () => {
     ['removing, busy', []],
     ['failed, retryable', ['info', 'retry']],
     ['failed, not retryable', ['info', 'retry']],
+    ['failed with a file', ['info', 'retry', 'delete']],
+    ['failed without a file', ['info', 'retry']],
   ])('gives %s exactly %j', (name, expected) => {
     expect(actionsOf(name)).toEqual(expected);
   });
@@ -133,6 +148,24 @@ describe('the verbs the plan names', () => {
     // The failure is exactly two controls: the card's retry and the info corner. No trash even for
     // the file that is on disk — the viewer is being told why it does not open, not asked to delete.
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'delete')).toBe(false);
+  });
+
+  /**
+   * S8.1 — the permission comes from the episode's own file, read through the same table: a refused
+   * file can be deleted, a queue failure cannot. Both assertions sides are pinned: the verb that must
+   * appear and the verb that must never appear.
+   */
+  it('lets a refused file be deleted, but never a fileless failure', () => {
+    const withFile = states['failed with a file'] as EpisodeCardState;
+    expect(allows(withFile, 'delete')).toBe(true);
+    expect(allows(withFile, 'info')).toBe(true);
+    expect(allows(withFile, 'download')).toBe(false);
+
+    const withoutFile = states['failed without a file'] as EpisodeCardState;
+    expect(allows(withoutFile, 'delete')).toBe(false);
+    expect(allows(withoutFile, 'retry')).toBe(true);
+    expect(allows(withoutFile, 'info')).toBe(true);
+    expect(allows(withoutFile, 'download')).toBe(false);
   });
 
   it('offers the future episode only the monitoring toggle it can flip', () => {

@@ -36,23 +36,64 @@ export interface TvHomeCard {
   title: string;
   /** The episode this card is about (`S01E07`), or `null` for a plain library card. */
   episode: string | null;
-  /** The series' own summary (`TV · 2018 · 13 eps`) or, for a result, the same three facts. */
+  /**
+   * The series' own summary (`TV · 2018 · 13 eps`), the same three facts on a search result, or the
+   * episode's title on a «Lançando recentemente» card — `''` when the episode carries no title, so
+   * the small card prints no third line of series facts wearing the episode's clothes.
+   */
   meta: string;
   /** `em exibição`, `há 5 dias`, `faltam 12 min`, `Adicionar`… */
   badge: string | null;
   /** 0–100 while the card is a half-watched episode; `null` everywhere else. */
   progress: number | null;
-  /**
-   * `coverImage` only — the 2:3 poster. A banner is wide art and cropping it into the tile's ratio
-   * shows a slice of the middle, which is how a card ended up painting «only the hair» of its show.
-   */
+  /** `coverImage` only — the 2:3 poster; a banner cropped into 2:3 is the «only the hair» bug. */
   cover: string | null;
+  /** The band's art: `bannerImage` when the series has one, the poster otherwise — never a tile's. */
+  wide: string | null;
+  /**
+   * The episode card's 16:9 still (`thumbUrl`); `null` on every card that is not an episode. A
+   * missing still falls back to the series' `wide` art, which is the same 16:9 shape.
+   */
+  still: string | null;
   /** Where OK goes for a series card, and for a search result the preview route. */
   href: string | null;
   /** AniList id of a search result; `null` on a library card. */
   anilistId: number | null;
   /** The series id, so a section can be read without parsing the card id. */
   seriesId: number | null;
+  /**
+   * The episode the card is about, when it names one («Lançando recentemente» and «Continuar
+   * assistindo»): OK reads `/api/v1/episodes/:id/playback` and opens the player for *this*
+   * episode. `null` on a plain library/results card, whose OK opens the series.
+   */
+  episodeId?: number | null;
+  /** The episode's coordinates, for the player bar's label; `null` when the card has no episode. */
+  season?: number | null;
+  number?: number | null;
+}
+
+/** One way out of a search that found nothing: a labelled route the ring can reach. */
+export interface TvEmptyAction {
+  /** Stable id of the action, the ring's stop when the empty state is painted. */
+  id: string;
+  label: string;
+  /** The one line under the label: what choosing it does. */
+  description: string;
+  /** The route the action opens. */
+  to: string;
+}
+
+/**
+ * The empty answer of a standing query (run anime-tracker-ui-v6, defect 11).
+ *
+ * Zero results used to be a note under a heading and nothing else — a dead end for a remote. The
+ * state now carries its own two actions as **values**, so the wall renders them without inventing a
+ * route or reaching for the page's router.
+ */
+export interface TvEmptyState {
+  /** The sentence under the heading, after the status note. */
+  text: string;
+  actions: TvEmptyAction[];
 }
 
 /** One stacked group of the home, in the order the page renders. */
@@ -62,6 +103,22 @@ export interface TvHomeSection {
   cards: TvHomeCard[];
   /** A line under the heading, before the cards: the search's status, when it has one. */
   note?: string;
+  /**
+   * The ways out a query with no answer offers, in reading order. Present only on the search
+   * section with a standing query and zero results; the section then paints these instead of tiles.
+   */
+  empty?: TvEmptyState;
+  /**
+   * The section is waiting for its cards: the mode's one `TvLoading` block is painted under the
+   * heading, with this label (operator's correction 10, run anime-tracker-ui-v5). A section paints
+   * either this or `note`, never both.
+   */
+  loading?: string;
+  /**
+   * What the section paints: `band` is the wide «Continue assistindo» card (one entry at a time,
+   * ←/→ page it), `episode` is the 16:9 still carousel, and a missing kind is the poster carousel.
+   */
+  kind?: 'band' | 'episode' | 'row';
 }
 
 /** What `shelfRows` needs: the library, the per-series episodes and the one clock of the pass. */

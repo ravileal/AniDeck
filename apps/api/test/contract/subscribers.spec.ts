@@ -1,8 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
-import { DeliveryVerifier, SubscriberController } from '@ravileal/anime-tracker-event-hub';
-import type { AppTopic, DeliveryMeta, SubscriberResult } from '@ravileal/anime-tracker-event-hub';
-import { resolveEventHubOptions } from '@ravileal/anime-tracker-event-hub';
-import type { SubscriberRequest } from '@ravileal/anime-tracker-event-hub';
+import { DeliveryVerifier, SubscriberController } from '@ravileal/anideck-event-hub';
+import type { AppTopic, DeliveryMeta, SubscriberResult } from '@ravileal/anideck-event-hub';
+import { resolveEventHubOptions } from '@ravileal/anideck-event-hub';
+import type { SubscriberRequest } from '@ravileal/anideck-event-hub';
 import { signPayload } from '@ravileal/event-hub';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';

@@ -2,11 +2,13 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { signPayload } from '@ravileal/event-hub';
-import type { AppTopic, PublishOptions, PublishResult } from '@ravileal/anime-tracker-event-hub';
+import type { AppTopic, PublishOptions, PublishResult } from '@ravileal/anideck-event-hub';
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImporterTestApp } from './helpers.js';
 import { sha256File } from '../../src/importer/files.service.js';
+import { ImporterCore } from '../../src/importer/index.js';
+import { QueueEventService } from '../../src/queue/queue.events.js';
 import { GrabPublisher } from '../queue/grab/helpers.js';
 import {
   createImporterTestApp,
@@ -73,6 +75,14 @@ const postCompletion = (
   return builder.send(raw);
 };
 
+/** Drains the subscriber's background import — the tests' clock since the claim went async. */
+const whenIdle = async (app: ImporterTestApp): Promise<void> => {
+  await app.app.get(QueueEventService).whenIdle();
+};
+
+/** The synchronous claim answer of an eligible delivery; the outcome lands on the row after. */
+const ACCEPTED = { ok: true, imported: false, reason: 'accepted' };
+
 const listFiles = async (directory: string): Promise<string[]> => {
   const entries = await readdir(directory, { withFileTypes: true });
   const files: string[] = [];
@@ -85,6 +95,39 @@ const listFiles = async (directory: string): Promise<string[]> => {
 };
 
 const blockedRows = (app: ImporterTestApp) => app.db.knex('blocklist').select('*');
+
+const episodeFileRows = (app: ImporterTestApp) =>
+  app.db.knex('episode_files').select('*').orderBy('id');
+
+/** A real observation point between placement (write) and persistence (DB), never a mock of the behaviour. */
+interface DuringPlacement {
+  readonly numbers: number[];
+  readonly conflicts: readonly { path: string; reason: string }[];
+  readonly placed: number[];
+  readonly rows: number;
+  readonly onDisk: string[];
+}
+
+const observePlacement = (
+  app: ImporterTestApp,
+  filesOnDisk: readonly string[],
+): { during: () => DuringPlacement | undefined; restore: () => void } => {
+  let during: DuringPlacement | undefined;
+  const core = app.app.get(ImporterCore);
+  const original = core.place.bind(core);
+  const spy = vi.spyOn(core, 'place').mockImplementation(async (plan, options) => {
+    const result = await original(plan, options);
+    during = {
+      numbers: plan.episodes.map((episode) => episode.episodeNumber),
+      conflicts: [...result.conflicts],
+      placed: result.placed.map((file) => file.episodeNumber),
+      rows: (await episodeFileRows(app)).length,
+      onDisk: filesOnDisk.filter((file) => existsSync(file)),
+    };
+    return result;
+  });
+  return { during: () => during, restore: () => spy.mockRestore() };
+};
 
 describe('POST /api/v1/events/download.completed — real importer', () => {
   it('imports a finished torrent, writes episode_files/has_file and publishes media.imported once', async () => {
@@ -99,7 +142,8 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
       completion(item.id, path.join(app.downloads, 'anime')),
     ).expect(200);
 
-    expect(response.body).toEqual({ ok: true, imported: true });
+    expect(response.body).toEqual(ACCEPTED);
+    await whenIdle(app);
 
     const targetPath = expectedTargetPath(app.library, series);
     expect(existsSync(targetPath)).toBe(true);
@@ -163,7 +207,8 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
     const body = completion(item.id, parent, { name: sourceName });
     const response = await postCompletion(app, body).expect(200);
 
-    expect(response.body).toEqual({ ok: true, imported: true });
+    expect(response.body).toEqual(ACCEPTED);
+    await whenIdle(app);
     const targetPath = expectedTargetPath(app.library, series);
     expect(await listFiles(app.library)).toEqual([targetPath]);
     expect(await readFile(targetPath, 'utf8')).toBe('single file payload');
@@ -175,6 +220,7 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
     const download = await writeDownload(app.downloads, 'Yagate Kimi ni Naru - 01', 'same bytes');
 
     await postCompletion(app, completion(item.id, download.directory)).expect(200);
+    await whenIdle(app);
     const targetPath = expectedTargetPath(app.library, series);
     const before = await readFile(targetPath);
 
@@ -199,22 +245,22 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
       completion(item.id, path.join(app.downloads, 'nope')),
     ).expect(200);
 
-    expect(missing.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    expect(missing.body).toEqual(ACCEPTED);
+    await whenIdle(app);
+    // Deferred, not failed: the completion fired before the payload landed, so the row goes
+    // back to downloading and a later delivery (recovery/watchdog) imports it.
     await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
-      state: 'failed',
+      state: 'downloading',
       lastError: 'download_dir_missing',
     });
     expect(await blockedRows(app)).toEqual([]);
 
     const download = await writeDownload(app.downloads, 'Yagate Kimi ni Naru - 01', 'late file');
-    await request(app.app.getHttpServer()).post(`/api/v1/queue/${item.id}/retry`).expect(202);
-    // The retry only republishes download.queued; simulate the client starting and finishing.
-    await app.db.queue.transition(item.id, 'published', { lastError: null });
-    await app.db.queue.transition(item.id, 'downloading', { lastError: null });
 
     const retried = await postCompletion(app, completion(item.id, download.directory)).expect(200);
 
-    expect(retried.body).toEqual({ ok: true, imported: true });
+    expect(retried.body).toEqual(ACCEPTED);
+    await whenIdle(app);
     expect(existsSync(expectedTargetPath(app.library, series))).toBe(true);
     expect(await blockedRows(app)).toEqual([]);
   });
@@ -234,7 +280,8 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
 
     const response = await postCompletion(app, completion(item.id, download.directory)).expect(200);
 
-    expect(response.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    expect(response.body).toEqual(ACCEPTED);
+    await whenIdle(app);
     await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
       state: 'failed',
       lastError: 'target_exists',
@@ -259,7 +306,8 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
       completion(regrab.body.id, download.directory),
     ).expect(200);
 
-    expect(retried.body).toEqual({ ok: true, imported: true });
+    expect(retried.body).toEqual(ACCEPTED);
+    await whenIdle(app);
     expect(await readFile(targetPath, 'utf8')).toBe('incoming bytes');
     await expect(app.db.queue.findById(regrab.body.id)).resolves.toMatchObject({
       state: 'imported',
@@ -275,6 +323,7 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
     await writeFile(path.join(directory, 'readme.txt'), 'no episode here');
 
     await postCompletion(app, completion(item.id, directory)).expect(200);
+    await whenIdle(app);
 
     await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
       state: 'failed',
@@ -327,7 +376,8 @@ describe('download.completed — in-place import (ANIME_INPLACE)', () => {
 
     const response = await postCompletion(app, completion(item.id, seriesDir)).expect(200);
 
-    expect(response.body).toEqual({ ok: true, imported: true });
+    expect(response.body).toEqual(ACCEPTED);
+    await whenIdle(app);
     // The library grew by exactly the file the downloader wrote: nothing was renamed or copied.
     expect(await listFiles(app.library)).toEqual([source]);
     expect(await readFile(source, 'utf8')).toBe('in-place payload');
@@ -365,9 +415,10 @@ describe('download.completed — in-place import (ANIME_INPLACE)', () => {
 
     const response = await postCompletion(app, completion(item.id, seriesDir)).expect(200);
 
-    expect(response.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    expect(response.body).toEqual(ACCEPTED);
+    await whenIdle(app);
     await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
-      state: 'failed',
+      state: 'downloading',
       lastError: 'download_dir_missing',
     });
     // Transient: still no blocklist row, and the downloaded file was left alone.
@@ -400,12 +451,14 @@ class RejectsFirstPublisher extends GrabPublisher {
 describe('media.imported — one event per imported file (T13.1)', () => {
   it('publishes one media.imported per file of a two-file pack, each with its own path and episode', async () => {
     const app = await boot();
-    const { series, item } = await seedImport(app.db);
+    // The queue item asks for both episodes of the pack: only those numbers may be imported.
+    const { series, item } = await seedImport(app.db, { episodes: [1, 2] });
     // Authored out of episode order on purpose: events must come out in episode order anyway.
     const pack = await writeEpisodePack(app.downloads, 'Yagate Kimi ni Naru - 01-02', [2, 1]);
 
     const response = await postCompletion(app, completion(item.id, pack.directory)).expect(200);
-    expect(response.body).toEqual({ ok: true, imported: true });
+    expect(response.body).toEqual(ACCEPTED);
+    await whenIdle(app);
 
     const firstPath = expectedTargetPath(app.library, series);
     const secondPath = expectedEpisodePath(app.library, series, 2);
@@ -442,10 +495,11 @@ describe('media.imported — one event per imported file (T13.1)', () => {
 
   it('gives every file its own idempotency key so the hub cannot collapse a pack', async () => {
     const app = await boot();
-    const { item } = await seedImport(app.db);
+    const { item } = await seedImport(app.db, { episodes: [1, 2] });
     const pack = await writeEpisodePack(app.downloads, 'Yagate Kimi ni Naru - 01-02', [1, 2]);
 
     await postCompletion(app, completion(item.id, pack.directory)).expect(200);
+    await whenIdle(app);
 
     const keys = mediaImported(app).map((call) => call.options.idempotencyKey);
     expect(keys).toEqual([`import:${item.id}:1`, `import:${item.id}:2`]);
@@ -474,7 +528,8 @@ describe('media.imported — one event per imported file (T13.1)', () => {
     await writeFile(path.join(directory, `${SERIES_TITLE} [Bonus].mkv`), 'episode two');
 
     const response = await postCompletion(app, completion(item.id, directory)).expect(200);
-    expect(response.body).toEqual({ ok: true, imported: true });
+    expect(response.body).toEqual(ACCEPTED);
+    await whenIdle(app);
 
     expect(await listFiles(app.library)).toEqual([
       expectedTargetPath(app.library, series),
@@ -491,12 +546,13 @@ describe('media.imported — one event per imported file (T13.1)', () => {
   it('keeps publishing after the hub rejects the first file, and the import still succeeds', async () => {
     const publisher = new RejectsFirstPublisher();
     const app = await boot({ publisher });
-    const { series, item } = await seedImport(app.db);
+    const { series, item } = await seedImport(app.db, { episodes: [1, 2] });
     const pack = await writeEpisodePack(app.downloads, 'Yagate Kimi ni Naru - 01-02', [1, 2]);
 
     const response = await postCompletion(app, completion(item.id, pack.directory)).expect(200);
 
-    expect(response.body).toEqual({ ok: true, imported: true });
+    expect(response.body).toEqual(ACCEPTED);
+    await whenIdle(app);
     await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
       state: 'imported',
       lastError: null,
@@ -516,5 +572,174 @@ describe('media.imported — one event per imported file (T13.1)', () => {
       path: expectedEpisodePath(app.library, series, 2),
     });
     expect(delivered[0]?.options).toEqual({ idempotencyKey: `import:${item.id}:2` });
+  });
+});
+
+describe('download.completed — only the requested episodes, no orphan file (S9)', () => {
+  it('imports E10 alone from an E09/E10/E11 pack and never consults the divergent E11 target', async () => {
+    const app = await boot();
+    const { series, item } = await seedImport(app.db, {
+      episodes: [10],
+      releaseOverrides: {
+        parsed: { resolution: '1080p', season: 1, episodes: [10], group: 'SubsPlease' },
+      },
+    });
+    await app.db.episodes.createMany(series.id, [
+      { season: 1, number: 9, title: 'Episode Nine' },
+      { season: 1, number: 10, title: 'Episode Ten' },
+      { season: 1, number: 11, title: 'Episode Eleven' },
+    ]);
+    const pack = await writeEpisodePack(app.downloads, 'pack-09-11', [9, 10, 11]);
+    const nineTarget = expectedEpisodePath(app.library, series, 9, 'Episode Nine');
+    const tenTarget = expectedEpisodePath(app.library, series, 10, 'Episode Ten');
+    const elevenTarget = expectedEpisodePath(app.library, series, 11, 'Episode Eleven');
+    await mkdir(path.dirname(elevenTarget), { recursive: true });
+    await writeFile(elevenTarget, 'a different E11 already in the library');
+    const elevenBytes = await readFile(elevenTarget);
+
+    // ANTES — the unrequested E11 clash is on disk, nothing is attributed to any episode yet.
+    expect(await episodeFileRows(app)).toEqual([]);
+    expect(existsSync(nineTarget)).toBe(false);
+    expect(existsSync(tenTarget)).toBe(false);
+    expect(existsSync(elevenTarget)).toBe(true);
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({ state: 'downloading' });
+
+    const observation = observePlacement(app, [nineTarget, tenTarget, elevenTarget]);
+    const response = await postCompletion(app, completion(item.id, pack.directory)).expect(200);
+    await whenIdle(app);
+    observation.restore();
+
+    // DURANTE — placement saw E10 only: bytes written, no conflict, persistence not started.
+    expect(observation.during()).toEqual({
+      numbers: [10],
+      conflicts: [],
+      placed: [10],
+      rows: 0,
+      onDisk: [tenTarget, elevenTarget],
+    });
+
+    // DEPOIS — success: only E10 is copied and attributed; E09/E11 are untouched.
+    expect(response.body).toEqual(ACCEPTED);
+    expect((await readFile(tenTarget)).equals(await readFile(pack.files[10]!))).toBe(true);
+    expect(existsSync(nineTarget)).toBe(false);
+    expect((await readFile(elevenTarget)).equals(elevenBytes)).toBe(true);
+    const rows = await episodeFileRows(app);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ path: tenTarget });
+    const episodes = await app.db.episodes.listBySeries(series.id, { season: 1 });
+    expect(episodes.map((episode) => [episode.number, episode.hasFile])).toEqual([
+      [1, false],
+      [9, false],
+      [10, true],
+      [11, false],
+    ]);
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'imported',
+      lastError: null,
+    });
+    expect(await blockedRows(app)).toEqual([]);
+    expect(mediaImported(app).map((call) => call.payload.episodes)).toEqual([[10]]);
+  });
+
+  it('skips an already identical E10 and ignores the divergent E11 of the same pack', async () => {
+    const app = await boot();
+    const { series, item } = await seedImport(app.db, {
+      episodes: [10],
+      releaseOverrides: {
+        parsed: { resolution: '1080p', season: 1, episodes: [10], group: 'SubsPlease' },
+      },
+    });
+    await app.db.episodes.createMany(series.id, [
+      { season: 1, number: 10, title: 'Episode Ten' },
+      { season: 1, number: 11, title: 'Episode Eleven' },
+    ]);
+    const pack = await writeEpisodePack(app.downloads, 'pack-skip-10', [9, 10, 11]);
+    const tenTarget = expectedEpisodePath(app.library, series, 10, 'Episode Ten');
+    const elevenTarget = expectedEpisodePath(app.library, series, 11, 'Episode Eleven');
+    await mkdir(path.dirname(tenTarget), { recursive: true });
+    await writeFile(tenTarget, await readFile(pack.files[10]!));
+    await writeFile(elevenTarget, 'a different E11 already in the library');
+    const tenBefore = await readFile(tenTarget);
+    const elevenBefore = await readFile(elevenTarget);
+
+    // ANTES — E10 is already on disk byte-for-byte; E11 diverges but was never requested.
+    expect(await episodeFileRows(app)).toEqual([]);
+    const observation = observePlacement(app, [tenTarget, elevenTarget]);
+    const response = await postCompletion(app, completion(item.id, pack.directory)).expect(200);
+    await whenIdle(app);
+    observation.restore();
+
+    // DURANTE — E10 hashes as an idempotent skip; no conflict is raised for E11.
+    expect(observation.during()).toEqual({
+      numbers: [10],
+      conflicts: [],
+      placed: [],
+      rows: 0,
+      onDisk: [tenTarget, elevenTarget],
+    });
+
+    // DEPOIS — success, the identical bytes survive untouched, and only E10 is attributed.
+    expect(response.body).toEqual(ACCEPTED);
+    expect((await readFile(tenTarget)).equals(tenBefore)).toBe(true);
+    expect((await readFile(elevenTarget)).equals(elevenBefore)).toBe(true);
+    const rows = await episodeFileRows(app);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ path: tenTarget });
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'imported',
+      lastError: null,
+    });
+    expect(await blockedRows(app)).toEqual([]);
+    expect(mediaImported(app).map((call) => call.payload.episodes)).toEqual([[10]]);
+  });
+
+  it('writes no file and no episode_files row when a later requested episode conflicts', async () => {
+    const app = await boot();
+    const { series, item } = await seedImport(app.db, {
+      episodes: [1, 2],
+      releaseOverrides: {
+        parsed: { resolution: '1080p', season: 1, episodes: [1, 2], group: 'SubsPlease' },
+      },
+    });
+    await app.db.episodes.createMany(series.id, [{ season: 1, number: 2, title: 'Episode Two' }]);
+    const pack = await writeEpisodePack(app.downloads, 'pack-01-02', [1, 2]);
+    const firstTarget = expectedTargetPath(app.library, series);
+    const secondTarget = expectedEpisodePath(app.library, series, 2, 'Episode Two');
+    await mkdir(path.dirname(secondTarget), { recursive: true });
+    await writeFile(secondTarget, 'a different E02 already in the library');
+    const secondBytes = await readFile(secondTarget);
+
+    // ANTES — the first target is free, the second one clashes, no row exists.
+    expect(existsSync(firstTarget)).toBe(false);
+    expect((await readFile(secondTarget)).equals(secondBytes)).toBe(true);
+    expect(await episodeFileRows(app)).toEqual([]);
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({ state: 'downloading' });
+
+    const observation = observePlacement(app, [firstTarget, secondTarget]);
+    const response = await postCompletion(app, completion(item.id, pack.directory)).expect(200);
+    await whenIdle(app);
+    observation.restore();
+
+    // DURANTE — both episodes were planned, the clash was found before anything was written.
+    expect(observation.during()).toEqual({
+      numbers: [1, 2],
+      conflicts: [{ path: secondTarget, reason: 'target_exists' }],
+      placed: [],
+      rows: 0,
+      onDisk: [secondTarget],
+    });
+
+    // DEPOIS — target_exists stays honest and retryable; no orphan E01 and no row for it.
+    expect(response.body).toEqual(ACCEPTED);
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'target_exists',
+    });
+    expect(existsSync(firstTarget)).toBe(false);
+    expect((await readFile(secondTarget)).equals(secondBytes)).toBe(true);
+    expect(await episodeFileRows(app)).toEqual([]);
+    expect(await listFiles(app.library)).toEqual([secondTarget]);
+    expect(await blockedRows(app)).toEqual([]);
+    expect(mediaImported(app)).toEqual([]);
   });
 });

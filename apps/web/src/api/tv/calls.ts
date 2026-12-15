@@ -208,6 +208,25 @@ export async function cancelDownload(
   return typeof state === 'string' ? (state as QueueState) : null;
 }
 
+/**
+ * `POST /api/v1/queue/:id/episodes/:number/cancel` (spec 51) — cancel only this episode of a
+ * multi-episode item, from the TV. Same answer shape as {@link cancelDownload}: the state the api
+ * wrote (still `downloading` for the trimmed item), or `null` for a body without a usable state.
+ */
+export async function cancelDownloadEpisode(
+  queueItemId: string,
+  episodeNumber: number,
+  options: RequestOptions = {},
+): Promise<QueueState | null> {
+  const body = await request<unknown>(
+    `/api/v1/queue/${segment(queueItemId)}/episodes/${segment(episodeNumber)}/cancel`,
+    { ...options, method: 'POST' },
+  );
+  if (typeof body !== 'object' || body === null) return null;
+  const state = (body as Record<string, unknown>)['state'];
+  return typeof state === 'string' ? (state as QueueState) : null;
+}
+
 /** `GET /api/v1/episodes/:id/playback` re-read while the download is in flight. */
 export async function fetchEpisodePlayback(
   episodeId: number,

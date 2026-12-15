@@ -49,7 +49,7 @@ export function stopOf(flat: readonly FlatStop[], id: string): FlatStop | null {
  * series screen — the id is what survives), else the first card of the page.
  *
  * The card it was, then the same series anywhere (a section that vanished under it: the episode got
- * finished, the row left «Continuar assistindo»), then the top of the page.
+ * finished, the row left «Continue assistindo»), then the top of the page.
  */
 export function defaultStopOf(flat: readonly FlatStop[], remembered: string | null): string | null {
   if (flat.length === 0) return null;

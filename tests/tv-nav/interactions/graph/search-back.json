@@ -29,11 +29,11 @@
           "action": "Escape (limpa a busca)",
           "route": "/tv",
           "focus": "field",
-          "painted": ["library:series:15"],
+          "painted": [],
           "expectRoute": "/tv",
           "expectFocus": "field",
           "verdict": "ok",
-          "note": "campo=\"\" · parede=Lançando recentemente"
+          "note": "campo=\"\" · parede=Em exibição nesta temporada"
         },
         {
           "action": "Escape (fecha a rail)",

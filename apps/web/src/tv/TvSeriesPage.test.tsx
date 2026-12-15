@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -14,6 +15,10 @@ import type {
 } from '../api/types';
 import { REMOVAL_NOTICE_MS } from '../components/undo';
 import { DELETE_ARM_MS, episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
+import { TvTopNav } from './components/TvTopNav';
+import { NO_STAGE, TvStageContext } from './tvStage';
+import { TvStageProvider } from './tvStageProvider';
+import { TvPageHistoryProvider } from './tvPageHistory';
 import { upcomingNote } from './episode/copy';
 import {
   episodeOrb,
@@ -280,6 +285,23 @@ const renderWithShelf = (series: TvSeriesDetail = detail()): void => {
   );
 };
 
+/** The screen with the bar owning the ring (`ringOwner === 'bar'`), as the shell states it. */
+const renderPageWithBar = (series: TvSeriesDetail = detail()): void => {
+  stubFetch({
+    [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+    ...playbackHandlers(series),
+  });
+  render(
+    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+      <TvStageContext.Provider value={{ ...NO_STAGE, hasRail: true, ringOwner: 'bar' }}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        </Routes>
+      </TvStageContext.Provider>
+    </MemoryRouter>,
+  );
+};
+
 const focusedCardId = (): string | null | undefined =>
   document.activeElement?.getAttribute('data-card-id');
 
@@ -404,10 +426,43 @@ const THEME_PATH = ['src/theme.css', 'apps/web/src/theme.css']
   .map((relative) => resolve(process.cwd(), relative))
   .find((candidate) => existsSync(candidate));
 
-/** The accent the app actually ships, read from the token sheet rather than guessed here. */
-const accentToken = (): string => {
+/** A TV token as shipped by the theme: the paint is asserted at its single source of truth. */
+const themeToken = (name: string): string => {
   const theme = THEME_PATH === undefined ? '' : readFileSync(THEME_PATH, 'utf8');
-  return /--accent:\s*([^;]+);/.exec(theme)?.[1]?.trim() ?? '';
+  return new RegExp(`${name}:\\s*([^;]+);`).exec(theme)?.[1]?.trim() ?? '';
+};
+
+/**
+ * WCAG 2.1 relative luminance and contrast, so a colour choice is proven by the number and not by
+ * the eye. The chip's ink is chosen against the gradient's two stops, not against a blend of them.
+ * Accepts the two forms the theme ships: `#rrggbb` and `rgb(r g b)` (the CSS Color 4 space form).
+ */
+const channelsOf = (colour: string): [number, number, number] => {
+  const hex = /^#([0-9a-f]{6})$/i.exec(colour.trim());
+  const rgb = /^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\)$/i.exec(colour.trim());
+  if (hex !== null) {
+    const at = hex[1] ?? '';
+    return [0, 2, 4].map((index) => parseInt(at.slice(index, index + 2), 16)) as [
+      number,
+      number,
+      number,
+    ];
+  }
+  if (rgb !== null) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  throw new Error(`cor não reconhecida: ${colour}`);
+};
+
+const luminance = (colour: string): number => {
+  const [r = 0, g = 0, b = 0] = channelsOf(colour).map((value) => {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+const contrast = (first: string, second: string): number => {
+  const [high = 0, low = 0] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
 };
 
 /** The `{ … }` of one top-level rule: `.tv-series-chip[data-focused='true'] { … }`. */
@@ -1321,6 +1376,113 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(await screen.findByText('estante')).toBeTruthy();
   });
 
+  /*
+   * S57 (run anideck-busca-voltar, Frente D): Voltar unwinds the pages actually visited in
+   * this session. The series screen reached from «Lançamentos» returns there — never the
+   * fixed shelf — while one reached from the shelf still returns to the shelf.
+   */
+  it('S57: Escape devolve a série à temporada quando ela foi acessada da temporada', async () => {
+    const series = detail();
+    stubFetch({
+      [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+    });
+    function IrParaSerie(): ReactElement {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(`/tv/series/${series.id}`)}>
+          ir à série
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route
+              path="/tv"
+              element={
+                <p>
+                  estante <IrParaSerie />
+                </p>
+              }
+            />
+            <Route
+              path="/tv/season"
+              element={
+                <p>
+                  temporada <IrParaSerie />
+                </p>
+              }
+            />
+            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+            <Route path="/tv/play" element={<PlayProbe />} />
+          </Routes>
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    // ANTES: na temporada; DURANTE: abre a série; o Escape é o voltar do controle.
+    fireEvent.click(screen.getByRole('button', { name: 'ir à série' }));
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    press('Escape');
+
+    // DEPOIS: a temporada acessada, não a estante fixa.
+    expect(await screen.findByText(/temporada/)).toBeTruthy();
+    expect(screen.queryByText(/estante/)).toBeNull();
+  });
+
+  it('S57: Escape devolve a série à estante quando ela foi acessada da estante', async () => {
+    const series = detail();
+    stubFetch({
+      [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+    });
+    function IrParaSerie(): ReactElement {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(`/tv/series/${series.id}`)}>
+          ir à série
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/tv?tv=1']}>
+        <TvPageHistoryProvider>
+          <Routes>
+            <Route
+              path="/tv"
+              element={
+                <p>
+                  estante <IrParaSerie />
+                </p>
+              }
+            />
+            <Route
+              path="/tv/season"
+              element={
+                <p>
+                  temporada <IrParaSerie />
+                </p>
+              }
+            />
+            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+            <Route path="/tv/play" element={<PlayProbe />} />
+          </Routes>
+        </TvPageHistoryProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'ir à série' }));
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    press('Unidentified', 461);
+
+    expect(await screen.findByText(/estante/)).toBeTruthy();
+    expect(screen.queryByText(/temporada/)).toBeNull();
+  });
+
   it('opens /tv/play inside the app with the torrent target and the PT-BR verdict, with no translate flag', async () => {
     renderPage();
 
@@ -1392,7 +1554,7 @@ describe('<TvSeriesPage /> — the screen', () => {
 
   it('ignores a subtitle preference stored by the old chip and never rewrites it', async () => {
     // A viewer who had turned the automatic subtitle off under 0.3.11 has this key on the device.
-    window.localStorage.setItem('anime-tracker:tv-subtitle-auto', 'off');
+    window.localStorage.setItem('anideck:tv-subtitle-auto', 'off');
     renderPage();
 
     const region = await episodesRegion();
@@ -1418,7 +1580,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(state.playback.subtitle.state).toBe('live');
     expect(state.playback.hash).toBe(HASH);
     expect('translate' in state).toBe(false);
-    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBe('off');
+    expect(window.localStorage.getItem('anideck:tv-subtitle-auto')).toBe('off');
   });
 
   it('walks the season with ↑↓ and the chips with ←→', async () => {
@@ -1538,7 +1700,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     ).toEqual(['situation:downloading', 'situation:monitoring', 'situation:paused']);
     // The chip that toggled the automatic subtitle is gone with the preference it stored.
     expect(document.querySelector('[data-chip-id="subtitle"]')).toBeNull();
-    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBeNull();
+    expect(window.localStorage.getItem('anideck:tv-subtitle-auto')).toBeNull();
 
     // The last chip still hands the ring over to the season, and the player opens with the
     // answer's own verdict and no subtitle option.
@@ -1553,7 +1715,7 @@ describe('<TvSeriesPage /> — the screen', () => {
       return received as TvPlayState;
     });
     expect('translate' in state).toBe(false);
-    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBeNull();
+    expect(window.localStorage.getItem('anideck:tv-subtitle-auto')).toBeNull();
   });
 
   it("never reads the player's session: the subtitle is the file's, not a capability toggle", async () => {
@@ -2172,8 +2334,8 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
    * A3 — the wait lives on the corner that started it, measured at the three points of the press:
    *
    * ANTES: the corner asks (`data-cancel-confirm`), nothing is on the wire.
-   * DURANTE: the `POST …/queue/:id/cancel` is held open; the corner is busy with the turning ring,
-   * still reachable from the remote, and a second OK sends nothing.
+   * DURANTE: the `POST …/queue/:id/cancel` is held open; the corner is busy with the turning ring
+   * and blocked at button level, and a second OK sends nothing.
    * DEPOIS: the api answered `cancelled`; the ring is gone and the screen says so.
    */
   it('spins the Cancelar corner until the api answers, and one confirmation is one POST', async () => {
@@ -2212,14 +2374,14 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     );
     expect(cancels).toHaveLength(0);
 
-    // DURANTE: the request is held; the corner carries the wait and stays focusable.
+    // DURANTE: the request is held; the corner carries the wait and is blocked at button level.
     press('Enter');
     await waitFor(() => expect(cancels).toHaveLength(1), { timeout: 5000 });
     const during = nodeOf('[data-cancel-id="4:1"]');
     expect(during.getAttribute('data-cancel-busy')).toBe('true');
     expect(during.getAttribute('aria-busy')).toBe('true');
     expect(during.querySelector('.tv-series-cancel-ring')).not.toBeNull();
-    expect(during.hasAttribute('disabled')).toBe(false);
+    expect(during.hasAttribute('disabled')).toBe(true);
     expect(during.getAttribute('tabindex')).toBe('-1');
     // The sub-focus does not leave the corner while the DELETE is on the wire.
     expect(during.getAttribute('data-cancel-focused')).toBe('true');
@@ -2288,10 +2450,12 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     expect(await screen.findByText('Download cancelado', {}, { timeout: 5000 })).toBeTruthy();
   });
 
-  it('offers no cancel for a download the queue would refuse (importing) or a playable episode', async () => {
+  it('shows a blocked cancel for a download the queue would refuse (importing), and none for a playable episode', async () => {
     renderScreen(cancelHandlers(inFlightSeries('importing'), []));
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
-    expect(document.querySelector('[data-cancel-id]')).toBeNull();
+    const cancel = document.querySelector<HTMLButtonElement>('[data-cancel-id]');
+    expect(cancel).not.toBeNull();
+    expect(cancel?.disabled).toBe(true);
 
     cleanup();
     renderPage();
@@ -2459,7 +2623,11 @@ class FakeEventSource {
 }
 
 const onlyStream = (): FakeEventSource => {
-  const source = FakeEventSource.instances[0];
+  // Since spec 14 the series screen keeps its own transfer subscription from mount, so a wait opens
+  // a second EventSource when OK starts it. These wait tests mean the one `useWatchWait` just opened,
+  // which is always the last; the screen's transfer stream is the first and must not receive these
+  // frames (the two consumers judge different things).
+  const source = FakeEventSource.instances[FakeEventSource.instances.length - 1];
   if (source === undefined) throw new Error('the wait did not open the queue stream');
   return source;
 };
@@ -2993,6 +3161,44 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
     expect(downloads).toHaveLength(1);
     expect(stream.closed).toBe(false);
   });
+
+  it('a season reread during the wait does not overwrite the pending play line (spec 03 item 7)', async () => {
+    const { downloads } = renderWaiting();
+    await startWaiting();
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    const stream = onlyStream();
+
+    // ANTES: the row is waiting, the stream is open and no player route was reached.
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(document.querySelector('[data-pending="error"]')).toBeNull();
+    expect(stream.closed).toBe(false);
+    expect(playState()).toBeNull();
+
+    // DURANTE: the first `pageshow` is the document's arrival guard; the second re-reads the season.
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+      window.dispatchEvent(new Event('pageshow'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(document.querySelector('[data-pending="error"]')).toBeNull();
+    expect(stream.closed).toBe(false);
+    expect(playState()).toBeNull();
+
+    // DEPOIS: the wait still owns the row, so the pushed file opens the player exactly once.
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('queue', queueFrame([queueRow({ state: 'imported', files: [queueFile(1)] })]));
+    });
+    const opened = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    expect(opened.episodeId).toBe(14);
+    expect(stream.closed).toBe(true);
+    expect(document.querySelector('[data-pending="waiting"]')).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -3008,7 +3214,12 @@ const paintBrowserFocusRing = (): void =>
   injectCss('button:focus, div:focus { outline: 3px solid #fff; }');
 
 describe('<TvSeriesPage /> — o anel de foco', () => {
-  it('o chip focado mostra só o anel accent: borda accent, outline none', async () => {
+  /**
+   * Run anime-tracker-ui-v6, defeito 1: o anel dos itens da série é o da marca (banda de 3 px
+   * `--tv-brand-grad` + glow rosa/âmbar), o mesmo da home e da temporada. O accent (teal) sai de
+   * todo anel/borda de item focado — é o "verde fora do AniDeck" que o operador mediu na tela.
+   */
+  it('o chip focado usa o anel da marca, não o accent', async () => {
     paintBrowserFocusRing();
     injectCss(seriesCss());
     renderPage();
@@ -3026,15 +3237,21 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     expect(style.boxShadow).not.toMatch(WHITE);
 
     // jsdom answers `border-color` as written (it does not substitute `var()`), so the ring is read
-    // from the rule that paints it — and it has to be the app's accent token, not a literal white.
+    // from the rule that paints it: the reserved 3 px box stays transparent and the brand band and
+    // the glow do the painting.
     const ring = cssRule(".tv-series-chip[data-focused='true']");
-    expect(ring).toMatch(/border-color:\s*var\(--accent\b/);
-    expect(ring).not.toMatch(WHITE);
-    expect(accentToken()).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(style.borderColor === '' || style.borderColor.includes('--accent')).toBe(true);
+    expect(ring).not.toMatch(/var\(--accent\b/);
+    expect(ring).toMatch(/border-color:\s*transparent/);
+    expect(ring).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(ring).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+
+    const band = cssRule(".tv-series-chip[data-focused='true']::before");
+    expect(band).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(band).toMatch(/mask-composite:\s*exclude/);
+    expect(style.borderColor === '' || style.borderColor.includes('transparent')).toBe(true);
   });
 
-  it('o episódio focado tem a mesma borda accent e nenhum retângulo branco', async () => {
+  it('o episódio focado usa o anel da marca, não o accent', async () => {
     paintBrowserFocusRing();
     injectCss(seriesCss());
     renderPage();
@@ -3050,18 +3267,81 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     expect(style.boxShadow).not.toMatch(WHITE);
 
     const ring = cssRule(".tv-series-item[data-focused='true']");
-    expect(ring).toMatch(/border-color:\s*var\(--accent\b/);
-    expect(ring).not.toMatch(WHITE);
+    expect(ring).not.toMatch(/var\(--accent\b/);
+    expect(ring).toMatch(/border-color:\s*transparent/);
+    expect(ring).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(ring).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+
+    const band = cssRule(".tv-series-item[data-focused='true']::before");
+    expect(band).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(band).toMatch(/mask-composite:\s*exclude/);
   });
 
-  it('o botão de voltar e o ícone de baixar têm anel próprio, e nenhum branco', () => {
-    const back = cssRule(".tv-series-back[data-focused='true']");
-    expect(back).toMatch(/border-color:\s*var\(--accent\b/);
-    expect(back).not.toMatch(WHITE);
+  it('voltar, baixar, falha, monitor e excluir: anel da marca, nunca accent', () => {
+    const band = (selector: string): string => cssRule(selector);
 
-    const download = cssRule(".tv-series-download[data-download-focused='true']");
-    expect(download).toMatch(/border-color:\s*var\(--accent\b/);
-    expect(download).not.toMatch(WHITE);
+    // A seta redonda: a mesma banda de 3 px do chip e do episódio.
+    expect(band(".tv-series-back[data-focused='true']")).not.toMatch(/var\(--accent\b/);
+    expect(band(".tv-series-back[data-focused='true']")).toMatch(/border-color:\s*transparent/);
+    expect(band(".tv-series-back[data-focused='true']::before")).toMatch(
+      /background:\s*var\(--tv-brand-grad\)/,
+    );
+
+    // Os cantos redondos de 46 px: borda `--tv-brand-from` (o padrão dos botões do modo, o mesmo
+    // do «Adicionar» da temporada) e o glow da marca.
+    for (const selector of [
+      ".tv-series-download[data-download-focused='true']",
+      ".tv-series-info-button[data-info-focused='true']",
+      ".tv-series-monitor[data-monitor-focused='true']",
+      ".tv-series-delete[data-delete-focused='true']",
+    ]) {
+      const rule = band(selector);
+      expect(rule).not.toMatch(/var\(--accent\b/);
+      expect(rule).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
+      expect(rule).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    }
+  });
+
+  it('nenhum estado focado da folha pinta borda ou anel com o accent', () => {
+    const source = seriesCss();
+    const focusedRules: string[] = [];
+    for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const [, selector = '', body = ''] = match;
+      if (!/focused/.test(selector)) continue;
+      focusedRules.push(`${selector.trim()} {${body}}`);
+    }
+    expect(focusedRules.length).toBeGreaterThan(5);
+    // A regressão que o operador viu: um anel/borda accent em qualquer item focado.
+    for (const rule of focusedRules) {
+      expect(rule).not.toMatch(/(?:border|outline)[a-z-]*:[^;]*--accent\b/);
+    }
+    // E nenhuma cor literal de teal escondida na folha (o token é a única fonte).
+    expect(source).not.toMatch(/#00c9a7/i);
+  });
+
+  /**
+   * Revisão do F2 (run anime-tracker-ui-v6): o estado **ativo** de um item também deixou o accent —
+   * o chip da situação ativa veste o gradiente da marca com a tinta da página. O contraste é medido
+   * nos dois stops do gradiente, com a fórmula do WCAG 2.1, para a tinta não ser escolhida no olho.
+   */
+  it('o chip ativo da situação usa o gradiente da marca, com contraste medido', async () => {
+    injectCss(seriesCss());
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    const active = document.querySelector<HTMLElement>('.tv-series-chip[data-active="true"]');
+    expect(active).not.toBeNull();
+    expect(document.querySelectorAll('.tv-series-chip[data-active="true"]')).toHaveLength(1);
+
+    const rule = cssRule(".tv-series-chip[data-active='true']");
+    expect(rule).not.toMatch(/var\(--accent\b/);
+    expect(rule).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+
+    const ink = themeToken('--tv-night');
+    expect(ink).not.toBe('');
+    for (const stop of [themeToken('--tv-brand-from'), themeToken('--tv-brand-to')]) {
+      expect(contrast(ink, stop)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('não há borda nem outline branco em nenhum foco da folha da série', () => {
@@ -3078,17 +3358,96 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
   });
 });
 
+/**
+ * Run anime-tracker-ui-v7, defeito 1: the operator still saw teal on this screen — text, seals, the
+ * primary action's dial and the wait rings. The accent left the whole sheet, so no state (focused,
+ * busy, active, hover) can paint it; every one of them is the brand's pink→amber.
+ */
+describe('<TvSeriesPage /> — o teal saiu da página da série (run anime-tracker-ui-v7, defeito 1)', () => {
+  it('a folha da série não cita o accent em lugar nenhum', () => {
+    const source = seriesCss();
+    expect(source.length).toBeGreaterThan(0);
+    expect(source).not.toMatch(/var\(--accent\b/);
+    expect(source).not.toMatch(/#00c9a7/i);
+  });
+
+  it('textos e selos vestem a marca: eyebrow, nota, próximo EP e flash', () => {
+    expect(cssRule('.tv-series-eyebrow')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+    expect(cssRule('.tv-series-score')).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+    expect(cssRule('.tv-series-score')).toMatch(/color:\s*var\(--tv-night\)/);
+    expect(cssRule('.tv-series-flash')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+    expect(cssRule('.tv-series-next')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+    expect(cssRule('.tv-dialog-eyebrow')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+  });
+
+  it('a ação primária (o dial do episódio) é da marca, nunca do accent', () => {
+    const ring = cssRule('.tv-series-orb-ring');
+    expect(ring).toMatch(/var\(--tv-brand-from\b/);
+    expect(ring).toMatch(/var\(--tv-brand-to\b/);
+    expect(ring).not.toMatch(/var\(--accent\b/);
+    expect(cssRule('.tv-series-orb-glyph')).toMatch(/color:\s*var\(--tv-brand-from\)/);
+    expect(cssRule('.tv-series-orb-busy')).toMatch(/var\(--tv-brand-from\b/);
+    expect(cssRule('.tv-series-thumb-bar')).toMatch(/background:\s*var\(--tv-brand-grad\)/);
+  });
+
+  it('os selos de estado e a linha de ação são da marca', () => {
+    for (const tone of ['progress', 'success']) {
+      const rule = cssRule(`.tv-series-status-tag[data-tone='${tone}']`);
+      expect(rule).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
+      expect(rule).toMatch(/color:\s*var\(--tv-brand-from\)/);
+      expect(rule).not.toMatch(/var\(--accent\b/);
+    }
+    expect(cssRule(".tv-series-item-state[data-tone='action']")).toMatch(
+      /color:\s*var\(--tv-brand-from\)/,
+    );
+    expect(cssRule('.tv-series-spinner')).toMatch(/border-top-color:\s*var\(--tv-brand-from\)/);
+  });
+});
+
+/**
+ * Run anime-tracker-ui-v7, defeito 5: the 3 px band had `border-radius` guessed instead of the
+ * button's own, and at every corner a sliver of the card's fill showed between the band and the page.
+ * The invariant is the one the operator asked for: the ring's radius is the button's radius.
+ */
+describe('<TvSeriesPage /> — o anel fecha no raio do botão (run anime-tracker-ui-v7, defeito 5)', () => {
+  it.each([
+    ".tv-series-item[data-focused='true']::before",
+    ".tv-series-chip[data-focused='true']::before",
+    ".tv-series-back[data-focused='true']::before",
+  ])('%s usa border-radius: inherit, sem raio numérico', (selector) => {
+    const band = cssRule(selector);
+    expect(band).toMatch(/border-radius:\s*inherit/);
+    expect(band).not.toMatch(/border-radius:\s*\d/);
+    expect(band).toMatch(/mask-composite:\s*exclude/);
+  });
+});
+
+/**
+ * Run anime-tracker-ui-v7, defeito 8: `/tv/series/:id` painted no surface behind the bar (the shell
+ * already does not), but the art started *below* it, so the viewer read a flat strip of `--bg` as
+ * "the bar has a background". The art is fixed to the viewport, like the preview's, and reaches the
+ * first pixel; the bar itself stays transparent.
+ */
+describe('<TvSeriesPage /> — a arte cobre a barra (run anime-tracker-ui-v7, defeito 8)', () => {
+  it('o backdrop é fixo na viewport, não preso à área abaixo da barra', () => {
+    const backdrop = cssRule('.tv-series-backdrop');
+    expect(backdrop).toMatch(/position:\s*fixed/);
+    expect(backdrop).toMatch(/inset:\s*0/);
+    expect(backdrop).not.toMatch(/position:\s*absolute/);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // the paint of S2: art, ring and the scrim
 // ---------------------------------------------------------------------------
 
 describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
-  it('clareia a arte do fundo em relação ao F5 (blur 10, brightness .62)', () => {
+  it('clareia a arte do fundo em relação ao F5 (blur 8, brightness .85)', () => {
     const rule = cssRule('.tv-series-backdrop-image');
     // The declaration, not the prose: the comment above it quotes the old filter.
     const filter = /filter:\s*([^;]+);/.exec(rule)?.[1]?.trim() ?? '';
-    expect(filter).toMatch(/blur\(10px\)/);
-    expect(filter).toMatch(/brightness\(0?\.62\)/);
+    expect(filter).toMatch(/blur\(8px\)/);
+    expect(filter).toMatch(/brightness\(0?\.85\)/);
     // The old, screen-erasing filter is gone from what the browser is told to paint.
     expect(filter).not.toMatch(/blur\(18px\)/);
     expect(filter).not.toMatch(/brightness\(0?\.45\)/);
@@ -3099,8 +3458,11 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
     // Two layers, both gradients: no flat black panel over the art.
     expect((scrim.match(/linear-gradient/g) ?? []).length).toBe(2);
     // The left edge is the dark side (the title and the paragraph), the right one is nearly clear.
-    expect(scrim).toMatch(/rgb\(5 7 11 \/ 9[0-9]%\)/);
-    expect(scrim).toMatch(/rgb\(5 7 11 \/ 6%\)/);
+    // The old literals now live in theme.css; assert both the consumer and the shipped value.
+    expect(scrim).toMatch(/var\(--tv-ink-9[0-9]\)/);
+    expect(scrim).toMatch(/var\(--tv-ink-6\)/);
+    expect(themeToken('--tv-ink-92')).toBe('rgb(5 7 11 / 92%)');
+    expect(themeToken('--tv-ink-6')).toBe('rgb(5 7 11 / 6%)');
   });
 
   /** T86 A6: the queue's ring is the trash ring's technique, and it stops on reduced motion. */
@@ -3114,12 +3476,14 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
     expect(shared).toMatch(/mask-composite:\s*exclude/);
     const ring = cssRule('.tv-series-download-ring');
     expect(ring).toMatch(/conic-gradient\(/);
-    expect(ring).toMatch(/var\(--accent\b/);
-    expect(ring).toMatch(/animation:\s*tv-series-download-spin 900ms linear infinite/);
+    expect(ring).toMatch(/var\(--tv-brand-from\b/);
+    expect(ring).toMatch(/var\(--tv-brand-to\b/);
+    expect(ring).not.toMatch(/var\(--accent\b/);
+    expect(ring).toMatch(/animation:\s*tv-series-ring-spin 900ms linear infinite/);
 
     const source = seriesCss();
     expect(source).toMatch(
-      /@keyframes tv-series-download-spin \{\s*to \{\s*transform: rotate\(1turn\)/,
+      /@keyframes tv-series-ring-spin \{\s*to \{\s*transform: rotate\(1turn\)/,
     );
     expect(source).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-download-ring \{\s*animation: none;/,
@@ -3129,13 +3493,16 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
   /** A7: every wait ring this lane paints stops on reduced motion, not only the download's. */
   it('desliga os anéis de download, cancelar e monitorar em movimento reduzido', () => {
     const source = seriesCss();
-    for (const ring of ['download', 'cancel', 'monitor']) {
+    for (const ring of ['download', 'monitor']) {
       expect(source).toMatch(
         new RegExp(
           `@media \\(prefers-reduced-motion: reduce\\) \\{\\s*\\.tv-series-${ring}-ring \\{\\s*animation: none;`,
         ),
       );
     }
+    expect(source).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring,\s*\.tv-series-cancel-progress \{\s*animation: none;/,
+    );
   });
 
   it('desenha o anel do ícone com conic-gradient na porcentagem recebida', () => {
@@ -3477,8 +3844,10 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     expect(wrapOf('4:2').getAttribute('data-removal')).toBe('false');
     expect(wrapOf('4:2').getAttribute('aria-busy')).toBe('true');
     expectRemovalGovernsDownload('4:2');
-    // Nothing inside a removal takes a pointer.
-    expect(cssRule(".tv-series-item-wrap[data-removing='true']")).toMatch(/pointer-events:\s*none/);
+    // T2: the wrapper no longer takes the pointer away — blocking lives on the buttons.
+    expect(cssRule(".tv-series-item-wrap[data-removing='true']")).not.toMatch(
+      /pointer-events:\s*none/,
+    );
 
     view.releaseDelete();
     await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removal')).toBe('true'));
@@ -3566,7 +3935,7 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
       wrapOf('4:2'),
     );
     const rule = cssRule(".tv-series-item-wrap[data-removing='true']");
-    expect(rule).toMatch(/pointer-events:\s*none/);
+    expect(rule).not.toMatch(/pointer-events:\s*none/);
     expect(rule).not.toMatch(/max-height/);
     expect(rule).not.toMatch(/(^|[^-])opacity:\s*0(\.0*)?\s*;/);
 
@@ -4989,6 +5358,40 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
     expect(watch).toHaveLength(1);
   });
 
+  it('o mesmo retry escreve sob StrictMode (o efeito de montagem não deixa o signal abortado)', async () => {
+    // Run anime-tracker-ui-v4: `useEpisodeActions` aborted its one AbortController in the effect
+    // cleanup, and StrictMode's mount → cleanup → mount left it aborted for the life of the screen:
+    // OK on a failed row became a silent no-op (0 POST) in every dev build and in the browser
+    // contract. The controller is now created by the effect itself.
+    const series = failedSeries();
+    const watch: string[] = [];
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watch.push('watch');
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-strict' } });
+      },
+    });
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/tv/series/2']}>
+          <Routes>
+            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+            <Route path="/tv/play" element={<PlayProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    press('Enter');
+
+    await waitFor(() => expect(watch).toHaveLength(1));
+    expect(document.querySelector('[data-tv-dialog]')).toBeNull();
+    expect(playState()).toBeNull();
+  });
+
   it('a second OK while the retry is on the wire is no second POST, and a new OK after it writes', async () => {
     const { watch, release } = renderFailed(true);
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
@@ -5089,7 +5492,100 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
     expect(watch).toHaveLength(0);
     expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed');
   });
+
+  /**
+   * S8.1 — the same refused episode, but now the file on disk is the source of the trash. The
+   * fileless failure above keeps its retry orb and its info corner; this one grows a delete corner
+   * and never a download one. Both sides of each assertion are pinned.
+   */
+  it('a refused file paints the delete corner and no download; the fileless failure does not (S8.1)', async () => {
+    const withFile = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: true, status: 'imported' })],
+    });
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: withFile }),
+      '/api/v1/episodes/14/playback': () =>
+        jsonResponse({
+          body: playable({
+            enabled: false,
+            mode: 'none',
+            hash: null,
+            file_index: null,
+            reason: 'player_refused',
+          }),
+        }),
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed'),
+    );
+    expect(document.querySelector('[data-delete-id="4:1"]')).not.toBeNull();
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
+
+    cleanup();
+
+    // A queue failure carries no file: the old two controls, and no trash.
+    renderFailed();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(document.querySelector('[data-delete-id="4:1"]')).toBeNull();
+    expect(document.querySelector('[data-info-id="4:1"]')).not.toBeNull();
+    const retryOrb = nodeOf('[data-card-id="4:1"]').querySelector('[data-tv-orb]');
+    expect(retryOrb?.getAttribute('data-tv-orb')).toBe('retry');
+  });
 });
+
+/** The api's queue row behind a download that just started, as `GET /series/:id` carries it. */
+const startedDownload = (
+  state: 'queued' | 'downloading',
+  phase: 'preparing' | 'downloading',
+): NonNullable<TvEpisode['download']> => ({
+  queueItemId: 'q-1',
+  state,
+  infoHash: state === 'downloading' ? HASH : null,
+  phase,
+  prepareError: null,
+  lastError: null,
+  jumpedAt: null,
+});
+
+/**
+ * Spec 35 — a series screen whose read after `POST …/watch` is held, so the test owns the moment
+ * the queue row lands: `reads` counts the season reads, `land` paints the late answer.
+ */
+const renderLateQueue = (
+  idle: TvSeriesDetail,
+  late: TvSeriesDetail,
+): { reads: () => number; land: () => void } => {
+  let answer = idle;
+  let reads = 0;
+  let releaseRead = (): void => {};
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  renderScreen({
+    '/api/v1/series/2': async () => {
+      reads += 1;
+      if (reads > 1) await readGate;
+      return jsonResponse({ body: answer });
+    },
+    'POST /api/v1/series/2/episodes/4/1/watch': () =>
+      jsonResponse({
+        status: 202,
+        body: {
+          queueItemId: 'q-1',
+          playback: { ...playable(), mode: 'none', hash: null, file_index: null },
+        },
+      }),
+  });
+  return {
+    reads: () => reads,
+    land: () => {
+      answer = late;
+      releaseRead();
+    },
+  };
+};
 
 describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', () => {
   it('play pending: the circle spins, the download corner stays idle, and the player ends it (A4)', async () => {
@@ -5194,6 +5690,139 @@ describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', ()
     expect(document.querySelector('[data-cancel-id="4:1"]')).toBeTruthy();
     expect(nodeOf('[data-tv-orb]').hasAttribute('data-play-busy')).toBe(false);
   });
+
+  /**
+   * Spec 35 — the measured live gap: the `202` of `POST …/watch` is acceptance, not proof, and the
+   * season read that follows it lands only once the queue row exists. The start feedback must hold
+   * from the click until that read paints the row's real state — never a window of `missing` with
+   * "pronto para baixar" while the download is already on its way.
+   */
+  it('holds the start feedback through a queue that lands after the POST (spec 35)', async () => {
+    const idle = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const preparing = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          thumbUrl: null,
+          download: startedDownload('queued', 'preparing'),
+        }),
+      ],
+    });
+    const screen = renderLateQueue(idle, preparing);
+    const cardOf = (): HTMLElement => nodeOf('[data-card-id="4:1"]');
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    // ANTES: nothing in flight — the row is missing, the corner quiet, the tag the ready one.
+    expect(cardOf().getAttribute('data-episode-state')).toBe('missing');
+    expect(cardOf().getAttribute('data-pending')).toBe('none');
+    expect(cardOf().getAttribute('aria-busy')).toBeNull();
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('pronto para baixar');
+
+    // Records every state the row paints, so a flicker back to `missing` cannot pass unnoticed.
+    const states: string[] = [cardOf().getAttribute('data-episode-state') ?? ''];
+    const observer = new MutationObserver(() => {
+      const next = cardOf().getAttribute('data-episode-state') ?? '';
+      if (states[states.length - 1] !== next) states.push(next);
+    });
+    observer.observe(cardOf(), { attributes: true, attributeFilter: ['data-episode-state'] });
+
+    fireEvent.click(nodeOf('[data-download-id="4:1"]'));
+
+    // DURANTE: the POST was accepted (the read is on the wire) and the queue row is not there yet.
+    await waitFor(() => expect(screen.reads()).toBeGreaterThanOrEqual(2));
+    expect(cardOf().getAttribute('data-episode-state')).toBe('missing');
+    expect(cardOf().getAttribute('data-pending')).toBe('queuing');
+    expect(cardOf().getAttribute('aria-busy')).toBe('true');
+    const during = nodeOf('[data-download-id="4:1"]');
+    expect(during.getAttribute('data-download-busy')).toBe('true');
+    expect(during.querySelector('.tv-series-download-ring')).toBeTruthy();
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('Iniciando download');
+    expect(cardOf().textContent).not.toContain('pronto para baixar');
+
+    // DEPOIS: the queue row landed; the row paints the download it really has, one ring, no blink.
+    screen.land();
+    await waitFor(() => expect(cardOf().getAttribute('data-episode-state')).toBe('preparing'));
+    await waitFor(() => expect(cardOf().getAttribute('data-pending')).toBe('none'));
+    observer.disconnect();
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+    expect(nodeOf('[data-cancel-id="4:1"]').querySelector('.tv-series-cancel-ring')).toBeTruthy();
+    expect(
+      document.querySelectorAll('.tv-series-download-ring, .tv-series-cancel-ring'),
+    ).toHaveLength(1);
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('Iniciando download');
+    expect(cardOf().textContent).not.toContain('pronto para baixar');
+    // The row went missing → preparing in one step; it never fell back to ready after the click.
+    expect(states).toEqual(['missing', 'preparing']);
+  });
+
+  it('hands the start feedback to the transfer sample, with no regression to ready (spec 35)', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const idle = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const downloading = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          thumbUrl: null,
+          status: 'downloading',
+          download: startedDownload('downloading', 'downloading'),
+        }),
+      ],
+    });
+    const screen = renderLateQueue(idle, downloading);
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('pronto para baixar');
+
+    fireEvent.click(nodeOf('[data-download-id="4:1"]'));
+
+    // DURANTE: the POST landed and the season read is still the old one.
+    await waitFor(() => expect(screen.reads()).toBeGreaterThanOrEqual(2));
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-pending')).toBe('queuing');
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('Iniciando download');
+    expect(nodeOf('[data-card-id="4:1"]').textContent).not.toContain('pronto para baixar');
+
+    // DEPOIS: the read paints the download; the line is released and the badge never says ready.
+    screen.land();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-pending')).toBe('none'),
+    );
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('Iniciando download');
+
+    // The first real sample replaces the start copy with the measured share.
+    await waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThan(0));
+    const stream = FakeEventSource.instances[0] as FakeEventSource;
+    await act(async () => {
+      stream.emit(
+        'queue',
+        queueFrame([
+          queueRow({
+            id: 'q-1',
+            episodes: [1],
+            state: 'downloading',
+            phase: 'downloading',
+            source: { infoHash: HASH.toLowerCase() } as QueueItemDTO['source'],
+          }),
+        ]),
+      );
+      stream.emit('progress', progressFrame(42, 588));
+    });
+    await waitFor(() =>
+      expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('baixando 42%'),
+    );
+    expect(nodeOf('[data-card-id="4:1"]').textContent).not.toContain('Iniciando download');
+  });
 });
 
 describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
@@ -5254,11 +5883,11 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     // The write is the ground truth: wait for it before reading the wait it paints on the button.
     await waitFor(() => expect(deletes).toHaveLength(1), { timeout: 5_000 });
 
-    // DURANTE: the button carries the wait and stays reachable from the remote.
+    // DURANTE: the button carries the wait and is blocked at button level, like the removal marker.
     await waitFor(() => expect(cancel().getAttribute('data-cancel-busy')).toBe('true'));
     expect(cancel().getAttribute('aria-busy')).toBe('true');
     expect(cancel().querySelector('.tv-series-cancel-ring')).toBeTruthy();
-    expect((cancel() as HTMLButtonElement).disabled).toBe(false);
+    expect((cancel() as HTMLButtonElement).disabled).toBe(true);
     expect(cancel().getAttribute('tabindex')).toBe('-1');
     expect(card().getAttribute('data-card-cancel-busy')).toBe('true');
     expect(card().getAttribute('aria-disabled')).toBe('true');
@@ -5278,6 +5907,103 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     expect(document.querySelector('[data-cancel-busy="true"]')).toBeNull();
     expect(document.querySelector('[data-card-cancel-busy="true"]')).toBeNull();
   });
+
+  /**
+   * S30 — the badge is the row's state until the viewer confirms. The POST is held open so the
+   * confirmed state (`pending {action:'cancel'}`) can be read before the season settles.
+   *
+   * ANTES: the download badge and its accessible name; DURANTE: the question is open but the badge
+   * and the name still name the download; DEPOIS: the second press paints `cancelando`, sends one
+   * POST and a third press writes nothing.
+   */
+  it('S30: o badge só vira cancelando depois da confirmação, não ao abrir a pergunta', async () => {
+    let cancelled = false;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const series = (): TvSeriesDetail =>
+      detail({
+        episodes: [
+          episode({
+            id: 14,
+            number: 1,
+            hasFile: false,
+            download: cancelled ? null : watchingDownload,
+            thumbUrl: null,
+          }),
+        ],
+      });
+    const cancels: string[] = [];
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series() }),
+      'POST /api/v1/queue/q-1/cancel': async () => {
+        cancels.push('cancel');
+        await gate;
+        cancelled = true;
+        return jsonResponse({ body: { id: 'q-1', state: 'cancelled' } });
+      },
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    await waitFor(
+      () => expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-focused')).toBe('true'),
+      { timeout: 5_000 },
+    );
+    const card = (): HTMLElement => nodeOf('[data-card-id="4:1"]');
+    const badge = (): string | null =>
+      card().querySelector('.tv-series-status-tag')?.textContent ?? null;
+    const label = (): string => (card().getAttribute('aria-label') ?? '').toLowerCase();
+    const cancel = (): HTMLElement => nodeOf('[data-cancel-id="4:1"]');
+
+    // ANTES: download sem amostra, nome acessível coerente e nada na wire.
+    expect(badge()).toBe('Iniciando download');
+    expect(label()).toContain('iniciando download');
+    expect(label()).not.toContain('cancelando');
+    expect(cancels).toHaveLength(0);
+    expect(cancel().getAttribute('data-cancel-confirm')).toBe('false');
+
+    // DURANTE: o 1º clique só abre a pergunta; o botão segue em confirmação normal.
+    fireEvent.click(cancel());
+    await waitFor(() => expect(cancel().getAttribute('data-cancel-confirm')).toBe('true'));
+    expect(badge()).toBe('Iniciando download');
+    expect(badge()).not.toBe('cancelando');
+    expect(label()).not.toContain('cancelando');
+    expect(cancels).toHaveLength(0);
+    expect(cancel().hasAttribute('data-cancel-busy')).toBe(false);
+    expect((cancel() as HTMLButtonElement).disabled).toBe(false);
+
+    // DEPOIS: o 2º clique confirma; `pending {action:'cancel'}` pinta cancelando e bloqueia o botão.
+    fireEvent.click(cancel());
+    await waitFor(() => expect(cancels).toHaveLength(1), { timeout: 5_000 });
+    expect(badge()).toBe('cancelando');
+    expect(label()).toContain('cancelando');
+    expect(cancel().getAttribute('data-cancel-busy')).toBe('true');
+
+    // Um OK extra enquanto a escrita está na wire não gera outro POST.
+    fireEvent.click(cancel());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(cancels).toHaveLength(1);
+
+    release();
+    await waitFor(() => expect(card().getAttribute('data-episode-state')).toBe('missing'));
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
+  });
+
+  it('sem pointer-events residual do cancel: nem o bloqueio do card nem a exceção do botão', () => {
+    expect(cssRule(".tv-series-item[data-card-cancel-busy='true']")).toBe('');
+    expect(cssRule(".tv-series-item[data-card-cancel-confirming='true']")).toBe('');
+    expect(cssRule(".tv-series-item[data-card-cancel-confirming='true'] .tv-series-cancel")).toBe(
+      '',
+    );
+    expect(seriesCss()).not.toMatch(
+      /\[data-card-cancel-(?:busy|confirming)='true'\][^{]*\{[^}]*pointer-events/,
+    );
+  });
 });
 
 describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
@@ -5292,21 +6018,68 @@ describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
 
   it('o anel do cancelar gira e para em movimento reduzido', () => {
     expect(cssRule('.tv-series-cancel-ring')).toMatch(
-      /animation:\s*tv-series-cancel-spin 900ms linear infinite/,
+      /animation:\s*tv-series-ring-spin 900ms linear infinite/,
     );
     expect(seriesCss()).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring \{\s*animation: none;/,
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring,\s*\.tv-series-cancel-progress \{\s*animation: none;/,
     );
   });
 
-  it('o aro determinado do progresso lê a custom property e não gira', () => {
+  it('o aro determinado do progresso lê a custom property e continua girando', () => {
     const blocks = [...seriesCss().matchAll(/\.tv-series-cancel-progress \{([^}]*)\}/g)].map(
       (match) => match[1] ?? '',
     );
     const progress = blocks.find((block) => block.includes('--download-progress')) ?? '';
     expect(progress).toMatch(/conic-gradient\(/);
     expect(progress).toMatch(/var\(--download-progress\)/);
-    expect(progress).not.toMatch(/animation:/);
+    expect(progress).toMatch(/var\(--tv-brand-from\b/);
+    expect(progress).not.toMatch(/var\(--accent\b/);
+    expect(progress).toMatch(/animation:\s*tv-series-ring-spin 900ms linear infinite/);
+  });
+});
+
+describe('<TvSeriesPage /> — borda do download preenchida (frente 12)', () => {
+  it('pinta a borda do cancelar com o mesmo progresso do anel, em volta arredondada', () => {
+    const border = cssRule('.tv-series-cancel[data-download-progress]::before');
+    expect(border).toMatch(/content:\s*''/);
+    expect(border).toMatch(/position:\s*absolute/);
+    expect(border).toMatch(/inset:\s*0/);
+    expect(border).toMatch(/border-radius:\s*inherit/);
+    expect(border).toMatch(/conic-gradient\(/);
+    expect(border).toMatch(/var\(--tv-brand-from\b/);
+    expect(border).not.toMatch(/var\(--accent\b/);
+    expect(border).toMatch(/var\(--download-progress\)/);
+    expect(border).toMatch(/mask:\s*radial-gradient/);
+    // `border-image` não arredonda: a moldura é um elemento pseudo com máscara, nunca uma imagem.
+    expect(seriesCss()).not.toMatch(/border-image\s*:/);
+  });
+
+  it('mantém o anel girando, o movimento reduzido e a borda única sob foco', () => {
+    expect(cssRule('.tv-series-cancel-progress')).toMatch(
+      /animation:\s*tv-series-ring-spin 900ms linear infinite/,
+    );
+    expect(seriesCss()).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring,\s*\.tv-series-cancel-progress \{\s*animation: none;/,
+    );
+    const focused = cssRule(
+      ".tv-series-cancel[data-cancel-focused='true'][data-download-progress],\n.tv-series-cancel[data-cancel-focused='true'][data-download-busy='true'],\n.tv-series-cancel[data-cancel-focused='true'][data-cancel-busy='true']",
+    );
+    expect(focused).toMatch(/transform:\s*scale\(1\.06\)/);
+    expect(focused).toMatch(/box-shadow:\s*none/);
+    expect(focused).toMatch(/outline:\s*none/);
+    // A moldura é decorativa: nunca rouba o clique do próprio botão.
+    expect(cssRule('.tv-series-cancel[data-download-progress]::before')).toMatch(
+      /pointer-events:\s*none/,
+    );
+  });
+
+  it('troca a borda para danger ao armar ou colocar o cancelamento em voo', () => {
+    const danger = cssRule(
+      ".tv-series-cancel[data-cancel-confirm='true'][data-download-progress]::before,\n.tv-series-cancel[data-cancel-busy='true'][data-download-progress]::before",
+    );
+    expect(danger).toMatch(/conic-gradient\(/);
+    expect(danger).toMatch(/var\(--danger\b/);
+    expect(danger).not.toMatch(/var\(--accent\b/);
   });
 });
 
@@ -5488,13 +6261,14 @@ describe('<TvSeriesPage /> — badge de status e dado fresco (lane tv-status-tag
     expect(tagText()).toBe('pronto para baixar');
     expect(nodeOf('[data-card-id="4:2"]').querySelector('[data-tv-progress]')).toBeNull();
 
-    // O novo download: sem amostra ainda, o card é processando — nada do 25%/42% antigo.
+    // O novo download: sem amostra ainda, o card diz Iniciando download — nada do 25%/42% antigo.
     fireEvent.click(nodeOf('[data-download-id="4:2"]'));
     await waitFor(() => expect(watches).toHaveLength(1));
     await waitFor(() =>
       expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-episode-state')).toBe('downloading'),
     );
-    expect(tagText()).toBe('processando');
+    expect(tagText()).toBe('Iniciando download');
+    expect(tagText()).not.toBe('processando');
     expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-label')).not.toMatch(/42%|baixado/);
 
     // O primeiro sample do torrent novo é 0%: o badge começa em 0.
@@ -5553,5 +6327,417 @@ describe('<TvSeriesPage /> — badge de status e dado fresco (lane tv-status-tag
     expect(seriesCss()).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-status-tag \{\s*transition: none;/,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// spec 10 — a temporada é re-lida no frame terminal, sem pageshow e sem polling
+// ---------------------------------------------------------------------------
+
+describe('<TvSeriesPage /> — re-leitura da temporada no fim do download', () => {
+  it('rele a temporada uma vez por transição terminal, sem pageshow nem visibilitychange', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+
+    const downloading = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          progress: null,
+          thumbUrl: null,
+          status: 'downloading',
+          download: {
+            queueItemId: 'q-1',
+            state: 'downloading',
+            phase: 'downloading',
+            infoHash: HASH.toLowerCase(),
+            prepareError: null,
+            lastError: null,
+            jumpedAt: null,
+          },
+        }),
+        episode({
+          id: 15,
+          number: 2,
+          hasFile: false,
+          progress: null,
+          thumbUrl: null,
+          download: null,
+        }),
+      ],
+    });
+    const imported = (): TvSeriesDetail => ({
+      ...downloading,
+      episodes: downloading.episodes.map((row) =>
+        row.number !== 1
+          ? row
+          : {
+              ...row,
+              hasFile: true,
+              status: 'imported',
+              download: {
+                ...(row.download as NonNullable<TvEpisode['download']>),
+                state: 'imported',
+                phase: 'imported',
+              },
+            },
+      ),
+    });
+
+    let reads = 0;
+    let watches = 0;
+    let switched = false;
+    let resolveRead: (() => void) | null = null;
+    stubFetch({
+      '/api/v1/series/2': () => {
+        reads += 1;
+        if (switched)
+          return new Promise<Response>((resolve) => {
+            resolveRead = () => resolve(jsonResponse({ body: imported() }));
+          });
+        return Promise.resolve(jsonResponse({ body: downloading }));
+      },
+      '/api/v1/episodes/14/playback': () =>
+        jsonResponse({
+          body: switched
+            ? playable()
+            : { ...playable(), mode: 'none', hash: null, file_index: null, reason: 'no_download' },
+        }),
+      'POST /api/v1/series/2/episodes/4/2/watch': () => {
+        watches += 1;
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-2', playback: null } });
+      },
+      '/api/v1/series/2/episodes/4/2/download': () =>
+        jsonResponse({ status: 404, body: { error: 'no_download' } }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // ANTES: the first read is the stale one, and the card really shows a cancelable download.
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    await waitFor(() => expect(reads).toBe(1));
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-playable')).toBe('false');
+    expect(document.querySelector('[data-cancel-id="4:1"]')).not.toBeNull();
+
+    // The POST is accepted; the screen's own sync list re-read happens before we switch the answer.
+    fireEvent.click(nodeOf('[data-download-id="4:2"]'));
+    await waitFor(() => expect(watches).toBe(1));
+    await waitFor(() => expect(reads).toBe(2));
+    switched = true;
+
+    const stream = onlyStream();
+    expect(stream.url).toBe('/api/v1/queue/stream');
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('progress', progressFrame(42, 600));
+      stream.emit(
+        'queue',
+        queueFrame([
+          queueRow({
+            id: 'q-1',
+            state: 'downloading',
+            source: { infoHash: HASH.toLowerCase() } as QueueItemDTO['source'],
+          }),
+        ]),
+      );
+    });
+    // DURANTE: the ring is really up, and the api would already answer `imported` — but nothing has
+    // asked it again, and no page event has been dispatched.
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"] [data-tv-orb]').getAttribute('data-ring-percent')).toBe(
+        '42',
+      ),
+    );
+    expect(reads).toBe(2);
+    expect(document.querySelector('[data-cancel-id="4:1"]')).not.toBeNull();
+
+    const terminalFrame = (revision: number) =>
+      queueFrame(
+        [
+          queueRow({
+            id: 'q-1',
+            state: 'imported',
+            files: [queueFile(1)],
+            source: { infoHash: HASH.toLowerCase() } as QueueItemDTO['source'],
+          }),
+        ],
+        revision,
+      );
+
+    await act(async () => {
+      stream.emit('queue', terminalFrame(2));
+    });
+    await waitFor(() => expect(reads).toBe(3));
+
+    // Repeating the same transition (and a stale revision) must not become a poll: the extra read is
+    // owed once per id+state, not once per frame. The deferred read keeps the stream mounted so the
+    // assertion measures dedupe, not an unsubscription.
+    await act(async () => {
+      stream.emit('queue', terminalFrame(2));
+      stream.emit('queue', terminalFrame(3));
+      stream.emit('queue', terminalFrame(4));
+      stream.emit('queue', terminalFrame(1));
+    });
+    expect(reads).toBe(3);
+    expect(document.querySelector('[data-cancel-id="4:1"]')).not.toBeNull();
+
+    await act(async () => {
+      resolveRead?.();
+    });
+    // DEPOIS: the fresh DTO paints the card; the cancel corner and the percent ring are gone.
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-playable')).toBe('true'),
+    );
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
+    // No download orb and no 42% share: a plain progress orb may still paint the watched ring.
+    const afterOrb = nodeOf('[data-card-id="4:1"] [data-tv-orb]');
+    expect(afterOrb.getAttribute('data-tv-orb')).not.toBe('download');
+    expect(afterOrb.getAttribute('data-ring-percent')).not.toBe('42');
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label') ?? '').not.toMatch(
+      /baixando 42%/,
+    );
+    expect(reads).toBe(3);
+    expect(watches).toBe(1);
+  }, 20000);
+});
+
+// ---------------------------------------------------------------------------
+// a barra acima da tela (run anime-tracker-ui-v3)
+// ---------------------------------------------------------------------------
+
+/**
+ * O contrato novo do run: a barra superior é a última linha da tela, não uma decoração.
+ *
+ * Antes disto o mapa de stops da série tinha `up: null` na linha da seta de voltar, e o anel
+ * clampava ali: um controle remoto não tinha caminho nenhum até «Biblioteca»/«Lançamentos»/«Buscar».
+ * O teste monta a barra de verdade ao lado da tela — o mesmo par que o `TvDetailShell` monta — e
+ * mede os três pontos da transição.
+ */
+describe('<TvSeriesPage /> — a barra superior', () => {
+  const renderWithBar = (): void => {
+    const series = detail();
+    stubFetch({
+      [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+    });
+    render(
+      <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+        <TvStageProvider>
+          <TvTopNav onPick={() => undefined} />
+          <Routes>
+            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          </Routes>
+        </TvStageProvider>
+      </MemoryRouter>,
+    );
+  };
+
+  const backButton = (): HTMLElement => {
+    const node = document.querySelector<HTMLElement>('[data-card-id="back"]');
+    if (node === null) throw new Error('a seta de voltar não foi pintada');
+    return node;
+  };
+
+  /** O stop que a tela mantém pintado (`data-focused`), mesmo com o foco do browser na barra. */
+  const ringCardId = (): string | null =>
+    document.querySelector('[data-card-id][data-focused="true"]')?.getAttribute('data-card-id') ??
+    null;
+
+  it('↑ na seta de voltar entrega o anel à barra; ↓ devolve à mesma linha', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+
+    // O caminho até a seta de voltar: topo da temporada, ← para as fichas, ↑ para a seta.
+    await focusChip('situation:downloading');
+    press('ArrowUp');
+    await waitFor(() => expect(focusedCardId()).toBe('back'));
+
+    // ANTES: o anel está na seta de voltar e a barra está pintada, sem o foco.
+    expect(document.activeElement).toBe(backButton());
+    expect(library.getAttribute('data-item-id')).toBe('library');
+    expect(document.activeElement).not.toBe(library);
+
+    // DURANTE: a seta de voltar não é um controle que age — ↑ só entrega o anel.
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+
+    // DEPOIS: a barra tem o foco (primeiro item) e a tela guarda o stop de onde veio — sem pintar
+    // nenhum controle da tela enquanto a barra é dona do anel (run anime-tracker-ui-v8, defeito 3).
+    expect(screen.getByRole('button', { name: 'Buscar' })).toBeTruthy();
+    expect(ringCardId()).toBeNull();
+    expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
+      false,
+    );
+
+    // E ↓ devolve o anel à mesma linha da tela, não à temporada. A tecla nasce no item da barra,
+    // que é quem tem o foco do browser (um keydown no window seria do anel, não da barra).
+    fireEvent.keyDown(library, { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(backButton()));
+    expect(ringCardId()).toBe('back');
+  });
+
+  it('↑ não é capturado quando a barra já tem o foco (cada navegação responde pelo seu)', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+    library.focus();
+    fireEvent.keyDown(library, { key: 'ArrowUp' });
+
+    // A barra não tem linha acima: a tecla morre nela, e a tela não rouba o foco de volta.
+    await waitFor(() => expect(document.activeElement).toBe(library));
+    expect(ringCardId()).toBe('4:2');
+  });
+
+  /**
+   * O seam da temporada (run anime-tracker-ui-v6, defeito 4): no EP1 — a primeira linha da lista —
+   * `↑` entrega o anel à barra, como a home faz na primeira fileira. Antes disto o mapa de stops
+   * não tinha `up` na linha dos episódios e a tecla clampava no primeiro still; o controle remoto
+   * só alcançava a barra pela seta de voltar.
+   *
+   * Medido nos três pontos, com asserção positiva e negativa:
+   * ANTES   — EP1 pintado como focado e segurando o foco do browser; barra clara.
+   * DURANTE — a tecla no EP1 solta o foco do episódio (nenhum episódio é `document.activeElement`).
+   * DEPOIS  — «Biblioteca» (primeiro item) com o foco, e o handler da barra ativo (`→` anda nela);
+   *           `↓` devolve o anel ao EP1, o stop que a tela guardou.
+   */
+  it('EP1 + ↑ entrega o anel à barra; ↓ devolve ao EP1', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    const episodeCard = (id: string): HTMLElement => {
+      const node = document.querySelector<HTMLElement>(`[data-card-id="${id}"]`);
+      if (node === null) throw new Error(`o episódio ${id} não foi pintado`);
+      return node;
+    };
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+
+    // ANTES: o anel desce até o EP1; a barra está pintada e sem o foco.
+    for (let step = 0; step < 8 && focusedCardId() !== '4:1'; step += 1) {
+      press('ArrowUp');
+      await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    }
+    expect(focusedCardId()).toBe('4:1');
+    expect(document.activeElement).toBe(episodeCard('4:1'));
+    expect(episodeCard('4:1').getAttribute('data-focused')).toBe('true');
+    expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(false);
+    expect(document.activeElement).not.toBe(library);
+
+    // DURANTE: ↑ no EP1 solta o foco do episódio — nenhum episódio continua sendo o foco.
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+    expect(document.activeElement?.getAttribute('data-card-id')).toBeNull();
+    expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
+      false,
+    );
+
+    // DEPOIS: o primeiro item da barra tem o foco, com o destino que ele carrega.
+    expect(library.getAttribute('data-item-id')).toBe('library');
+    expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(true);
+    expect(document.activeElement?.getAttribute('data-card-id')).toBeNull();
+
+    // E ↓ devolve o anel ao EP1, a linha que a tela guardou para o viewer — é o handler da barra
+    // respondendo (o `↓` da barra é quem entrega o anel de volta).
+    fireEvent.keyDown(library, { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(episodeCard('4:1')));
+    expect(episodeCard('4:1').getAttribute('data-focused')).toBe('true');
+    expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(false);
+  });
+
+  it('↑ no EP2 continua andando a lista e não entrega a barra', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+
+    // EP2 é a primeira linha visível da temporada, não a primeira do stop map: ↑ anda a lista.
+    press('ArrowUp');
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('4:1');
+    expect(document.activeElement).not.toBe(library);
+    expect(document.querySelector('[data-tv-topnav-item]:focus')).toBeNull();
+
+    // E o EP1, uma tecla depois, entrega: o seam depende do stop, não da ordem dos testes.
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+  });
+
+  /**
+   * A navegação é dona das teclas que nascem nela (run anime-tracker-ui-v6, achado da F2): com a
+   * barra focada, `→` era engolido pela gramática da temporada (`useRowSubfocus.enterCorner` lia a
+   * tecla sem a guarda `isInRail` que o `useRingKeys` já tinha): o item da barra não andava e o
+   * canto «Excluir» do EP1 era armado **sem o foco visível na tela**, um segundo estado pintado que
+   * o viewer não pediu. Medido nos três pontos, positiva e negativa:
+   *
+   * ANTES   — «Biblioteca» focada; nenhum canto de ação pintado.
+   * DURANTE — `→` na barra: o item não pode continuar em «Biblioteca» (negativa) e o caminho
+   *           `→` da temporada não pode armar o `Excluir` do EP1 (negativa).
+   * DEPOIS  — «Lançamentos» focada (positiva) e nenhum `data-delete-focused="true"` na tela.
+   */
+  it('→ na barra anda na barra e não arma o Excluir do EP1', async () => {
+    renderWithBar();
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+    const season = screen.getByRole('button', { name: 'Lançamentos' });
+    const deleteCorner = (): Element | null =>
+      document.querySelector('[data-delete-focused="true"]');
+
+    for (let step = 0; step < 8 && focusedCardId() !== '4:1'; step += 1) {
+      press('ArrowUp');
+      await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    }
+    expect(focusedCardId()).toBe('4:1');
+    press('ArrowUp');
+    await waitFor(() => expect(document.activeElement).toBe(library));
+
+    // ANTES: a barra tem o foco e a temporada não pintou nenhum canto de ação.
+    expect(deleteCorner()).toBeNull();
+    expect(document.activeElement?.hasAttribute('data-tv-topnav-item')).toBe(true);
+
+    // DURANTE: → é da barra; não pode ficar preso e não pode armar o canto do episódio.
+    fireEvent.keyDown(library, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.activeElement).toBe(season));
+    expect(document.activeElement).not.toBe(library);
+    expect(deleteCorner()).toBeNull();
+
+    // DEPOIS: a barra anda e a temporada continua com o stop guardado, sem canto armado.
+    expect(season.getAttribute('data-item-id')).toBe('season');
+    expect(document.activeElement?.getAttribute('data-tv-topnav-item')).toBe('true');
+    expect(document.activeElement?.getAttribute('data-card-id')).toBeNull();
+    expect(document.querySelector('[data-tv-series]')?.contains(document.activeElement)).toBe(
+      false,
+    );
+  });
+});
+
+/**
+ * Run anime-tracker-ui-v8, defeito 3: a tela de detalhes consome o `ringOwner`. Com a barra dona do
+ * anel, a lista de episódios, as chips e o voltar não pintam nada — o item do menu é o único
+ * selecionado. A regra é do v7 (shelf-only) e passa a valer aqui também.
+ */
+describe('o dono do anel na tela da série (run anime-tracker-ui-v8, defeito 3)', () => {
+  it('com a barra dona do anel, nenhum controle da tela pinta seleção', async () => {
+    renderPageWithBar();
+    await waitFor(() =>
+      expect(document.querySelectorAll('.tv-series-item').length).toBeGreaterThan(0),
+    );
+
+    // NEGATIVO: a lista, as chips e o voltar não pintam.
+    expect(document.querySelectorAll('[data-tv-card][data-focused="true"]').length).toBe(0);
+    expect(document.querySelector('[data-tv-card][data-focused="true"]')).toBeNull();
   });
 });

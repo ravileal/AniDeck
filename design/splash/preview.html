@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AniDeck — preview da splash</title>
+    <!--
+      Static preview of the TV splash. No build step, no framework: open it in a browser and judge
+      the movement before the real integration lands.
+
+      The keyframes and timings below are a snapshot of apps/web/src/tv/tv.css and
+      apps/web/src/tv/TvShellPage.tsx at commit 96921fe ("feat(tv): animate the AniDeck wordmark
+      with CSS instead of video"):
+        .tv-splash-in      260 ms ease-out        (container appears)
+        .tv-splash-enter   900 ms cubic-bezier(.2,.7,.2,1)   (lockup scales/blurs in)
+        .tv-splash-shine  2400 ms, 500 ms delay   (white sweep masked to the wordmark)
+        SPLASH_MIN_MS     3000 ms                 (the splash never leaves before this)
+        SPLASH_MAX_MS     5000 ms                 (hard ceiling when the api is slow)
+      This page holds for SPLASH_MIN_MS and then unmounts instantly, which is what TvSplash does
+      on the common path. tv.css is never edited by this file; when the real styles change, re-copy
+      these four blocks.
+
+      The asset is served from apps/web/public/brand/splash-lockup.svg, so the page expects a server
+      rooted at the repository: see "Preview on the TV" in design/splash/README.md.
+    -->
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg-page: #07070b;
+        --grad: radial-gradient(circle at 50% 45%, #12304a 0%, #06101a 62%, #03080d 100%);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-page);
+        color: #e7eef6;
+        font:
+          400 15px/1.4 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+
+      /* --- the splash, copied from tv.css ------------------------------------------------ */
+
+      .tv-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 80;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 18px;
+        pointer-events: none;
+        background: var(--grad);
+        animation: tv-splash-in 260ms ease-out both;
+      }
+
+      .tv-splash[data-bg='black'] {
+        background: var(--bg-page);
+      }
+
+      /* The 16:9 box the asset is drawn into: exact on a TV, letterboxed on any other shape. */
+      .tv-splash-lockup {
+        position: relative;
+        width: min(100vw, calc(100vh * 16 / 9));
+        aspect-ratio: 16 / 9;
+        animation: tv-splash-enter 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+      }
+
+      .tv-splash-logo {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        filter: drop-shadow(0 28px 72px rgb(0 0 0 / 55%));
+      }
+
+      /*
+       * The sweep is masked by the same vector the logo uses, so the highlight crosses the glyphs
+       * and nothing else. The sweep itself spans the middle 62% of the canvas -- the width the
+       * lockup occupies inside the asset -- so it crosses the wordmark at tv.css's speed instead
+       * of crawling across the empty margins.
+       */
+      .tv-splash-shine {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        -webkit-mask: url('../../apps/web/public/brand/splash-lockup.svg') center / contain
+          no-repeat;
+        mask: url('../../apps/web/public/brand/splash-lockup.svg') center / contain no-repeat;
+      }
+
+      .tv-splash-sweep {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 19%;
+        width: 62%;
+        background: linear-gradient(
+          105deg,
+          transparent 35%,
+          rgb(255 255 255 / 55%) 50%,
+          transparent 65%
+        );
+        animation: tv-splash-shine 2400ms 500ms ease-in-out both;
+      }
+
+      @keyframes tv-splash-enter {
+        from {
+          opacity: 0;
+          transform: scale(0.94) translateY(12px);
+          filter: blur(6px);
+        }
+
+        to {
+          opacity: 1;
+          transform: scale(1);
+          filter: blur(0);
+        }
+      }
+
+      @keyframes tv-splash-shine {
+        from {
+          transform: translateX(-120%);
+          opacity: 0;
+        }
+
+        25% {
+          opacity: 0.8;
+        }
+
+        to {
+          transform: translateX(120%);
+          opacity: 0;
+        }
+      }
+
+      @keyframes tv-splash-in {
+        from {
+          opacity: 0;
+          transform: scale(1.02);
+        }
+
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .tv-splash,
+        .tv-splash-lockup,
+        .tv-splash-sweep {
+          animation: none;
+        }
+      }
+
+      /* --- the bench around the splash -------------------------------------------------- */
+
+      .hud {
+        position: fixed;
+        left: 24px;
+        bottom: 20px;
+        z-index: 90;
+        display: grid;
+        gap: 6px;
+        padding: 10px 14px;
+        border: 1px solid rgb(255 255 255 / 12%);
+        border-radius: 10px;
+        background: rgb(4 8 14 / 72%);
+        font-size: 14px;
+        letter-spacing: 0.01em;
+        opacity: 0;
+        transition: opacity 240ms ease;
+        pointer-events: none;
+      }
+
+      .hud[data-visible='true'] {
+        opacity: 0.92;
+      }
+
+      .hud b {
+        color: #9fd8ff;
+        font-weight: 600;
+      }
+
+      .hud-key {
+        display: inline-block;
+        min-width: 1.5em;
+        padding: 0 0.4em;
+        border: 1px solid rgb(255 255 255 / 22%);
+        border-radius: 4px;
+        color: #fff;
+        font-weight: 600;
+        text-align: center;
+      }
+
+      .hud-state {
+        color: #8fa6bb;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .progress {
+        position: fixed;
+        inset: auto 0 0 0;
+        z-index: 90;
+        height: 2px;
+        background: rgb(255 255 255 / 8%);
+        pointer-events: none;
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0;
+        background: #58c8ff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="progress"><div class="progress-fill" id="progress-fill"></div></div>
+
+    <div class="hud" id="hud">
+      <div>
+        <span class="hud-key">R</span> ou clique repetir &nbsp;·&nbsp;
+        <span class="hud-key">L</span> loop <b id="loop">ligado</b> &nbsp;·&nbsp;
+        <span class="hud-key">B</span> fundo <b id="bg">gradiente</b> &nbsp;·&nbsp;
+        <span class="hud-key">F</span> tela cheia
+      </div>
+      <div class="hud-state" id="state">—</div>
+    </div>
+
+    <div id="stage"></div>
+
+    <script>
+      // Asset and timings. Keep in sync with tv.css / TvShellPage.tsx.
+      const SPLASH_MIN_MS = 3000;
+      const GAP_MS = 900;
+      const LOGO = '../../apps/web/public/brand/splash-lockup.svg';
+
+      const stage = document.getElementById('stage');
+      const hud = document.getElementById('hud');
+      const state = document.getElementById('state');
+      const loopLabel = document.getElementById('loop');
+      const bgLabel = document.getElementById('bg');
+      const progressFill = document.getElementById('progress-fill');
+
+      let loop = true;
+      let bg = 'grad';
+      let timers = [];
+      let startedAt = 0;
+      let raf = 0;
+
+      const clearTimers = () => {
+        timers.forEach((t) => window.clearTimeout(t));
+        timers = [];
+        cancelAnimationFrame(raf);
+      };
+
+      const tick = () => {
+        const elapsed = performance.now() - startedAt;
+        const shown = Math.min(elapsed, SPLASH_MIN_MS);
+        progressFill.style.width = `${(shown / SPLASH_MIN_MS) * 100}%`;
+        state.textContent =
+          `t ${Math.round(elapsed)} ms · entra 900 ms · brilho 500–2900 ms · sai aos ${SPLASH_MIN_MS} ms` +
+          (loop ? '' : ' · parado no último quadro');
+        if (elapsed < SPLASH_MIN_MS) raf = requestAnimationFrame(tick);
+      };
+
+      const play = () => {
+        clearTimers();
+        // A fresh node restarts every CSS animation, exactly like a remount of <TvSplash>.
+        stage.innerHTML = '';
+        const splash = document.createElement('div');
+        splash.className = 'tv-splash';
+        splash.dataset.bg = bg === 'black' ? 'black' : 'grad';
+        splash.setAttribute('aria-hidden', 'true');
+        splash.innerHTML =
+          '<div class="tv-splash-lockup">' +
+          `<img class="tv-splash-logo" src="${LOGO}" alt="" />` +
+          '<span class="tv-splash-shine"><span class="tv-splash-sweep"></span></span>' +
+          '</div>';
+        stage.append(splash);
+
+        startedAt = performance.now();
+        raf = requestAnimationFrame(tick);
+
+        timers.push(
+          window.setTimeout(() => {
+            splash.remove(); // instant unmount, as on the common path in TvSplash
+            if (loop) timers.push(window.setTimeout(play, GAP_MS));
+          }, SPLASH_MIN_MS),
+        );
+      };
+
+      const revealHud = () => {
+        hud.dataset.visible = 'true';
+        window.clearTimeout(revealHud.timer);
+        revealHud.timer = window.setTimeout(() => {
+          hud.dataset.visible = 'false';
+        }, 4000);
+      };
+
+      const toggleLoop = () => {
+        loop = !loop;
+        loopLabel.textContent = loop ? 'ligado' : 'desligado';
+        if (!loop) clearTimers();
+        else play();
+        revealHud();
+      };
+
+      const toggleBg = () => {
+        bg = bg === 'grad' ? 'black' : 'grad';
+        bgLabel.textContent = bg === 'grad' ? 'gradiente' : 'preto';
+        play();
+        revealHud();
+      };
+
+      const toggleFullscreen = () => {
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else void document.documentElement.requestFullscreen?.();
+        revealHud();
+      };
+
+      document.addEventListener('keydown', (event) => {
+        const key = event.key.toLowerCase();
+        if (key === 'r' || key === ' ' || key === 'enter') play();
+        else if (key === 'l') toggleLoop();
+        else if (key === 'b') toggleBg();
+        else if (key === 'f') toggleFullscreen();
+        else revealHud();
+      });
+
+      window.addEventListener('click', () => {
+        play();
+      });
+      window.addEventListener('mousemove', revealHud);
+      window.addEventListener('touchstart', revealHud, { passive: true });
+
+      // Small hook so the page can be driven from a console or a screenshot harness.
+      window.splashPreview = { play, toggleLoop, toggleBg };
+
+      play();
+      revealHud();
+    </script>
+  </body>
+</html>

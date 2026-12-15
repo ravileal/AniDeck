@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { TvLoading } from '../TvLoading';
 
 /**
  * The foot of the list, which is the lazy list's own status line: a page in flight, the invitation
@@ -23,9 +24,10 @@ export function SeasonFoot(props: SeasonFootProps): ReactElement {
   return (
     <div className="tv-season-foot" data-tv-season-foot>
       {loading ? (
-        <p className="tv-season-loading" role="status" data-tv-season-loading>
-          Carregando mais lançamentos…
-        </p>
+        // The next page is the mode's one loading block (operator's correction 10), kept inline.
+        <div className="tv-season-loading-block" data-tv-season-loading>
+          <TvLoading label="Carregando mais lançamentos…" compact />
+        </div>
       ) : null}
       {error === null && !loading && hasNext ? (
         <p className="tv-season-more" role="status" data-tv-season-more>

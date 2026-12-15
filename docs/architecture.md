@@ -1,4 +1,4 @@
-# Architecture — anime-tracker v1
+# Architecture — AniDeck v1
 
 How the merged code is put together, why the boundaries are where they are, and what breaks
 when a component is unavailable. This documents the implementation, not the plan: where the
@@ -15,9 +15,9 @@ are frozen in [`contracts.md`](contracts.md).
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
 | event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.4.0`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
 | event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch, scheduled activities. |
-| executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` (`download.queued`) asks the api (`GET /api/v1/queue/:id`, `ANIME_API_URL`) before adding a torrent and treats a `cancelled` row as a no-op (exit 0, no add, torrent removed if a retry brought it back); `transmission-remove` (`file.removed`) is the other anime-tracker command and honours `torrent_action`, deselecting a file from a pack (`keep`) and only dropping the torrent on the last one (`remove`). |
+| executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` (`download.queued`) asks the api (`GET /api/v1/queue/:id`, `ANIME_API_URL`) before adding a torrent and treats a `cancelled` row as a no-op (exit 0, no add, torrent removed if a retry brought it back); `transmission-remove` (`file.removed`) is the other AniDeck command and honours `torrent_action`, deselecting a file from a pack (`keep`) and only dropping the torrent on the last one (`remove`). |
 | Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
-| SQLite | `infra/sandbox/data/api/anime-tracker.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
+| SQLite | `infra/sandbox/data/api/anideck.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
 | sandbox | `infra/sandbox` | Isolated compose project, 12-topic topology, host ports 8481/8491/8495. |
 
 ## Diagram
@@ -235,13 +235,13 @@ Sandbox host paths (all outside the repo except the two `data` roots):
 | What | Host | Container |
 |---|---|---|
 | hub DB + backups | `infra/sandbox/data/hub/` (root-owned, git-ignored) | `/data` |
-| api SQLite | `infra/sandbox/data/api/anime-tracker.db` | `/data/anime-tracker.db` |
+| api SQLite | `infra/sandbox/data/api/anideck.db` | `/data/anideck.db` |
 | Transmission config/resume | `infra/sandbox/data/transmission/` | `/config` |
 | downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` | `/downloads` |
 | library | `/mnt/hdd/anime-tracker-sandbox/animes` | `/animes` |
 | topology + hook | `infra/sandbox/{events.json,transmission/on-torrent-done.sh}` | `/data/events.json`, `/config/on-torrent-done.sh` (ro) |
 
-The dev compose at the repository root is a separate project (`anime-tracker-dev`): one api
+The dev compose at the repository root is a separate project (`anideck-dev`): one api
 service, a named database volume and `./data/{downloads,animes}` binds. It never shares state
 with the sandbox.
 
@@ -277,7 +277,7 @@ HTTP call failed:
 ## Scheduled activities
 
 The sandbox topology is the single source of the clock: `infra/sandbox/events.json` declares the
-`airing.scan` topic, its `anime-tracker-airing` webhook subscriber and the `airing-scan` activity
+`airing.scan` topic, its `anideck-airing` webhook subscriber and the `airing-scan` activity
 that publishes to it. There is no host cron and no side channel — the hub owns the schedule.
 
 - On boot the hub reconciles the `activities` section **by `slug`**: an absent slug is created, a

@@ -1,4 +1,4 @@
-import { filterTitleAliases } from '@ravileal/anime-tracker-indexers';
+import { filterTitleAliases } from '@ravileal/anideck-indexers';
 import type { Series } from '../db/types.js';
 import type { AnimeRelation } from '../metadata/index.js';
 import type { SeriesDto, SeriesRelationDto } from './series.dto.js';

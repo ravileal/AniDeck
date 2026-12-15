@@ -5,11 +5,13 @@ import type {
   DescriptionCacheRepository,
   EpisodeProgressRepository,
   EpisodeRepository,
+  PendingPlayerSessionsRepository,
   QueueRepository,
   ReleaseRepository,
   SeriesRepository,
   SettingsRepository,
 } from './ports.js';
+import { KnexPendingPlayerSessionsRepository } from './repositories/pending-player-sessions.repository.js';
 
 /**
  * Nest provider factory for the persistence layer (T1.1). The repository classes themselves stay
@@ -20,14 +22,15 @@ import type {
  * silently resolve to `undefined` under test (see apps/api/vitest.config.ts).
  */
 
-export const DATABASE_CONTEXT = 'ANIME_TRACKER_DATABASE_CONTEXT';
-export const SERIES_REPOSITORY = 'ANIME_TRACKER_SERIES_REPOSITORY';
-export const EPISODE_REPOSITORY = 'ANIME_TRACKER_EPISODE_REPOSITORY';
-export const EPISODE_PROGRESS_REPOSITORY = 'ANIME_TRACKER_EPISODE_PROGRESS_REPOSITORY';
-export const RELEASE_REPOSITORY = 'ANIME_TRACKER_RELEASE_REPOSITORY';
-export const QUEUE_REPOSITORY = 'ANIME_TRACKER_QUEUE_REPOSITORY';
-export const SETTINGS_REPOSITORY = 'ANIME_TRACKER_SETTINGS_REPOSITORY';
-export const DESCRIPTION_REPOSITORY = 'ANIME_TRACKER_DESCRIPTION_REPOSITORY';
+export const DATABASE_CONTEXT = 'ANIDECK_DATABASE_CONTEXT';
+export const SERIES_REPOSITORY = 'ANIDECK_SERIES_REPOSITORY';
+export const EPISODE_REPOSITORY = 'ANIDECK_EPISODE_REPOSITORY';
+export const EPISODE_PROGRESS_REPOSITORY = 'ANIDECK_EPISODE_PROGRESS_REPOSITORY';
+export const RELEASE_REPOSITORY = 'ANIDECK_RELEASE_REPOSITORY';
+export const QUEUE_REPOSITORY = 'ANIDECK_QUEUE_REPOSITORY';
+export const PLAYER_PENDING_SESSIONS_REPOSITORY = 'ANIDECK_PLAYER_PENDING_SESSIONS_REPOSITORY';
+export const SETTINGS_REPOSITORY = 'ANIDECK_SETTINGS_REPOSITORY';
+export const DESCRIPTION_REPOSITORY = 'ANIDECK_DESCRIPTION_REPOSITORY';
 
 export const REPOSITORY_TOKENS = [
   SERIES_REPOSITORY,
@@ -37,6 +40,7 @@ export const REPOSITORY_TOKENS = [
   QUEUE_REPOSITORY,
   SETTINGS_REPOSITORY,
   DESCRIPTION_REPOSITORY,
+  PLAYER_PENDING_SESSIONS_REPOSITORY,
 ] as const;
 
 export interface DatabaseProviderOptions {
@@ -86,5 +90,11 @@ export const createDatabaseProviders = (options: DatabaseProviderOptions = {}): 
     provide: DESCRIPTION_REPOSITORY,
     inject: [DATABASE_CONTEXT],
     useFactory: (context: DatabaseContext): DescriptionCacheRepository => context.descriptions,
+  },
+  {
+    provide: PLAYER_PENDING_SESSIONS_REPOSITORY,
+    inject: [DATABASE_CONTEXT],
+    useFactory: (context: DatabaseContext): PendingPlayerSessionsRepository =>
+      new KnexPendingPlayerSessionsRepository(context.knex),
   },
 ];

@@ -13,7 +13,7 @@ const rule = (id: string, weight: number, patterns: string[] = [id]): AttributeR
 
 describe('DEFAULT_SCORING_WEIGHTS', () => {
   it('derives the shipped policy from the default value sets', () => {
-    expect(DEFAULT_SCORING_WEIGHTS.subsPtbr).toBe(30);
+    expect(DEFAULT_SCORING_WEIGHTS.subsPtbr).toBe(46);
     expect(DEFAULT_SCORING_WEIGHTS.subsRaw).toBe(-100);
     expect(DEFAULT_SCORING_WEIGHTS.seeders50).toBe(22);
     expect(DEFAULT_SCORING_WEIGHTS.preferredGroup).toBe(20);
@@ -24,7 +24,7 @@ describe('mergeScoringWeights', () => {
   it('keeps every base point the patch does not name', () => {
     const merged = mergeScoringWeights(DEFAULT_SCORING_WEIGHTS, { subsEng: 9 });
     expect(merged.subsEng).toBe(9);
-    expect(merged.subsPtbr).toBe(30);
+    expect(merged.subsPtbr).toBe(46);
     expect(merged.trusted).toBe(5);
   });
 

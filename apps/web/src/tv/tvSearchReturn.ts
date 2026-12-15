@@ -60,3 +60,73 @@ export function tvSearchTermOf(state: unknown): string {
   const term = (state as { tvSearchTerm?: unknown }).tvSearchTerm;
   return typeof term === 'string' ? term : '';
 }
+
+/**
+ * A search asked for from a screen that has **no wall** (run anime-tracker-ui-v3).
+ *
+ * «Buscar» is an item of the bar on every route, but the answers are painted by the shelf's wall —
+ * which only `/tv` renders. Pressing `s` (or picking «Buscar») on `/tv/season`, `/tv/series/:id` or a
+ * preview used to open a field whose answers had nowhere to land: a dead end on a television with no
+ * address bar to escape through.
+ *
+ * The request is one in-document flag, on purpose: the bar that sees the press unmounts on the way
+ * to `/tv`, and the bar that mounts there has to know it owes a field. The same memory as the answer
+ * cache above (not storage), and the claim is once — a second mount does not reopen a search nobody
+ * asked for.
+ */
+let searchRequested = false;
+
+/** The bar asks for the field, then navigates to the wall that paints it. */
+export function requestTvSearch(): void {
+  searchRequested = true;
+}
+
+/** The bar on `/tv` answers the request once, in the effect after its first paint. */
+export function claimTvSearchRequest(): boolean {
+  const requested = searchRequested;
+  searchRequested = false;
+  return requested;
+}
+
+/**
+ * Drops a request nobody can answer (run anime-tracker-ui-v3).
+ *
+ * A bar mounted on a screen with no wall — the series, a preview — calls this: a pending request is
+ * the remains of a trip that did not reach `/tv`, and letting it live reopens the field on the next
+ * wall the viewer happens to open.
+ */
+export function discardTvSearchRequest(): void {
+  searchRequested = false;
+}
+
+/**
+ * Where the search was opened from (run anime-tracker-ui-v6, defect 9).
+ *
+ * «Buscar» is an item of the bar on every route, but the answers live on `/tv`, so opening the
+ * field from `/tv/season` (or a series, or a preview) is a trip to the wall. Voltar used to close
+ * the field **on the wall**, stranding the viewer one route away from where they started; the
+ * origin is the one fact the trip has to carry back, and it is a route string, not storage.
+ */
+let searchOrigin: string | null = null;
+
+/** The bar records where the field was opened before it takes the viewer to the wall. */
+export function rememberSearchOrigin(origin: string): void {
+  searchOrigin = origin;
+}
+
+/** The origin of the standing search, claimed once: a close is one trip back. */
+export function claimSearchOrigin(): string | null {
+  const origin = searchOrigin;
+  searchOrigin = null;
+  return origin;
+}
+
+/** `true` while a search owes the viewer a route back. */
+export function hasSearchOrigin(): boolean {
+  return searchOrigin !== null;
+}
+
+/** Drops an origin no close will claim (the trip ended somewhere else, e.g. a preview opened). */
+export function discardSearchOrigin(): void {
+  searchOrigin = null;
+}

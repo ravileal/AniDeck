@@ -1,5 +1,7 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
+import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
@@ -7,8 +9,11 @@ import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
 import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
+import { isFinished } from './queue.completion-recovery.js';
+import { QueueEventService } from './queue.events.js';
 import { reconcileMissingTorrents } from './queue.reconcile.js';
-import { dueRows, describe, isPaused } from './torrent-watchdog.rows.js';
+import { recomputeWantedAfterTerminal } from './active-episodes.js';
+import { dueRows, describe, isPaused, isStalledDownload } from './torrent-watchdog.rows.js';
 import { NO_HEALTHY_PEERS, TorrentSwapService } from './torrent-swap.service.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import { TORRENT_HEALTH_PORT } from './torrent-health.port.js';
@@ -19,18 +24,13 @@ import type { TransmissionPort } from './transmission.port.js';
 /** States that mean "a download is on the way": any of them keeps the hub clock awake (T28.5). */
 export const IN_FLIGHT_STATES = ['queued', 'published', 'downloading'] as const;
 
-/** The result of one pass, which is also the hub delivery's answer. */
+/** One pass, which is also the hub delivery's answer. */
 export interface WatchdogTick {
-  /** The pass ran to the end. A `false` here is a database/hub fault, never a verdict. */
-  ok: boolean;
-  /** Another pass was still running, so this delivery did nothing — the hub must not retry. */
-  skipped: boolean;
-  /** Probeable rows (`queued`/`published`/`downloading` + infohash) at the start; 0 stops the clock. */
-  inFlight: number;
-  /** Rows actually probed. */
-  probed: number;
-  /** Rows that left the chain this pass: swapped for a candidate, or failed as exhausted. */
-  swaps: number;
+  ok: boolean; // ran to the end; false is a database/hub fault, never a verdict
+  skipped: boolean; // a pass was already running; the hub must not retry
+  inFlight: number; // probeable rows at the start; 0 stops the clock
+  probed: number; // rows judged this pass
+  swaps: number; // rows swapped or failed as exhausted
 }
 
 const EMPTY_TICK: WatchdogTick = { ok: true, skipped: false, inFlight: 0, probed: 0, swaps: 0 };
@@ -46,32 +46,16 @@ export const JUDGEMENT_TALLY: Readonly<Record<Judgement, { probed: number; swaps
   fail: { probed: 1, swaps: 1 },
 };
 
+const nextStrikes = (bad: boolean, row: QueueItem): number => (bad ? (row.strikes ?? 0) + 1 : 0);
+
 /**
- * The torrent watchdog (T28.3), clocked by the hub (T28.5).
- *
- * There is no timer in this process any more: the hub's `torrent-watchdog-tick` activity publishes
- * a tick every 60 s and its `webhook` subscriber calls `tick()`. The activity is paused while the
- * queue has nothing in flight and resumed by the grab (and by the boot, see `reconcile`), so an
- * idle tracker costs the hub one paused activity instead of a webhook every minute forever.
- *
- * One run at a time: a delivery that arrives while a pass is still probing answers `skipped`, so a
- * hub retry cannot double-count strikes. Before judging anything, the pass fails the rows whose
- * torrent the client no longer holds (T-orphan). A run lists the rows in flight, ignores anything
- * younger than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, and asks the hub for the health of **all**
- * remaining infohashes in one command (T30.1): a pass costs one container however many rows it
- * judges.
- *
- * - `healthy` / `complete` / `stopped` complete → strikes reset to 0;
- * - `no_peers` / `idle` / `missing` / `stopped` incomplete → strikes += 1 (T39: `stopped` is only
- *   good at `percent >= 100`, where the command already answers `complete`);
- * - `null` / a thrown probe → nothing changes, a warning is logged, and it can never cause a swap;
- * - a hash the batch answered nothing about → that row alone keeps its strikes;
- * - a row with `pausedAt` set (T43) is not probed at all: its silence is the user's decision.
- *
- * At the threshold the row is swapped while the chain is under `TORRENT_WATCHDOG_MAX_SWAPS`; past
- * it the row fails with `no_healthy_peers` once. Every row and every run is wrapped: a pass that
- * throws is logged, and — proving nothing about the queue — never pauses the clock. No due row
- * means no `POST /run` at all, so the idle case costs zero hub calls.
+ * The torrent watchdog (T28.3), clocked by the hub (T28.5): one delivery, one pass, no timer here.
+ * It sleeps when nothing is in flight and wakes on a grab or boot. At most one pass runs at a time;
+ * rows whose torrent left the client fail before any judgement (T-orphan). One batch probes all due
+ * hashes (T30.1). `healthy`/`complete`/`stopped` at 100% reset strikes, and a finished torrent on
+ * an import-eligible row goes through `QueueEventService.complete()`; bad verdicts accrue strikes,
+ * swap at the threshold or fail once the chain is exhausted. `null` probes and paused rows (T43)
+ * change nothing. A throw is logged and never pauses the clock.
  */
 @Injectable()
 export class TorrentWatchdogService implements OnModuleInit {
@@ -79,12 +63,22 @@ export class TorrentWatchdogService implements OnModuleInit {
   private running = false;
   private lastTick: WatchdogTick = EMPTY_TICK;
 
-  /**
-   * The client the orphan reconcile reads (T-orphan). Property injection, so the constructor keeps
-   * the five collaborators the pass judges with — the client is read once per pass, never judged.
-   */
+  /** The client the orphan reconcile reads (T-orphan); read once per pass, never judged. */
   @Inject(TRANSMISSION_PORT)
   private transmission!: TransmissionPort;
+
+  /** Completion is domain work, never a republished hub event; property-injected like the client. */
+  @Inject(QueueEventService)
+  private events!: QueueEventService;
+
+  /**
+   * The spec-53 wanted recompute the watchdog fires after its own terminals (`failed` when the
+   * chain is exhausted, `swapped` once the swap service answered). Optional like the other
+   * property injections: a stack without a publisher warns-and-skips instead of failing the pass.
+   */
+  @Optional()
+  @Inject(EVENT_PUBLISHER)
+  private publisher?: EventPublisherPort;
 
   constructor(
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
@@ -235,8 +229,10 @@ export class TorrentWatchdogService implements OnModuleInit {
 
   /** One verdict and its bookkeeping: persist, reset/accrue strikes, swap or fail at the threshold. */
   private async judge(row: QueueItem, health: TorrentHealth, now: Date): Promise<Judgement> {
-    const bad = isBadHealth(health);
-    const strikes = bad ? (row.strikes ?? 0) + 1 : 0;
+    // S56: a download the probe calls healthy but has not seen move (rate 0, idle past the
+    // stall threshold) accrues strikes like a bad verdict.
+    const bad = isBadHealth(health) || isStalledDownload(health);
+    const strikes = nextStrikes(bad, row);
     const updated = await this.queue.updateHealth(row.id, {
       verdict: health.verdict,
       checkedAt: now.toISOString(),
@@ -247,8 +243,29 @@ export class TorrentWatchdogService implements OnModuleInit {
     if (updated === null) return 'none';
     const current = updated;
 
+    // The probe is the only witness for a torrent already at 100%: domain work, no hub event.
+    if (isFinished(current, health)) {
+      const hash = (current.infoHash ?? '').trim();
+      const name = (await this.transmission.listFiles(hash))[0]?.name.split('/')[0];
+      const dir = this.config.downloadsPath;
+      await this.events.complete({ download_id: current.id, hash, name, dir });
+      return 'probed';
+    }
+
+    // DL-13: o acompanhamento emite published -> downloading uma vez quando
+    // o probe testemunha progresso (percentual ou taxa) num item publicado
+    // com torrent em voo. O guarda de estado impede repetir por amostra e
+    // regredir; pausados nem chegam aqui (dueRows os exclui). Concluir so'
+    // no 100% segue no isFinished acima (DL-03).
+    if (current.state === 'published' && (health.percent > 0 || health.rateDownload > 0)) {
+      await this.queue.transition(current.id, 'downloading', {});
+    }
+
     if (!bad || strikes < this.config.torrentWatchdogStrikes) return 'probed';
 
+    // S56 teto: this cap is the ONLY health failure — a chain that already performed the maximum
+    // number of real swaps and is still bad at the threshold has nowhere healthy left to go.
+    // A kept torrent records no swap, so it never consumes the cap and never reaches this branch.
     const chainId = current.chainId ?? current.id;
     const performed = await this.queue.countSwapsInChain(chainId);
     if (performed >= this.config.torrentWatchdogMaxSwaps) {
@@ -256,10 +273,50 @@ export class TorrentWatchdogService implements OnModuleInit {
         `chain ${chainId} exhausted ${performed} swap(s); marking ${current.id} failed`,
       );
       await this.queue.transition(current.id, 'failed', { lastError: NO_HEALTHY_PEERS });
+      await this.recomputeWanted(current);
       return 'fail';
     }
 
-    await this.swaps.swap(current, health);
+    const swapped = await this.swaps.swap(current, health);
+    if (swapped === null) return this.keepProbing(current, health, now);
+    await this.recomputeWanted(current);
     return 'swap';
+  }
+
+  /**
+   * Spec 53: the row just turned terminal under the watchdog (`failed`/`swapped` above), so the
+   * torrent's wanted set is recomputed from the rows still active on its hash. The import
+   * terminals the watchdog merely triggers through `complete()` recompute inside
+   * `QueueEventService` instead — this hook never duplicates that publish. Never throws.
+   */
+  private async recomputeWanted(row: QueueItem): Promise<void> {
+    await recomputeWantedAfterTerminal(
+      {
+        queue: this.queue,
+        publisher: this.publisher ?? null,
+        transmission: this.transmission ?? null,
+        warn: (message) => this.logger.warn(message),
+      },
+      row,
+    );
+  }
+
+  /**
+   * No usable/healthier candidate (S56): keep this torrent and keep probing it next cycle. The
+   * strike cycle restarts so the candidate search re-runs only after another full threshold of
+   * bad verdicts instead of on every tick.
+   */
+  private async keepProbing(
+    current: QueueItem,
+    health: TorrentHealth,
+    now: Date,
+  ): Promise<Judgement> {
+    await this.queue.updateHealth(current.id, {
+      verdict: health.verdict,
+      checkedAt: now.toISOString(),
+      details: { ...health },
+      strikes: 0,
+    });
+    return 'probed';
   }
 }

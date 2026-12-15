@@ -300,6 +300,50 @@ describe('WatchService', () => {
     },
   );
 
+  it('re-grabs instead of resuming a row whose torrent was removed by a delete', async () => {
+    const removedAt = '2026-12-08T12:00:00.000Z';
+    const removed = {
+      id: 'q-removed',
+      magnet: 'magnet:?xt=urn:btih:hash123',
+      prepareState: null,
+      downloadRemovedAt: removedAt,
+    } as QueueItem;
+    const harness = build({
+      episodes: [
+        episode({
+          download: {
+            queueItemId: 'q-removed',
+            state: 'published',
+            infoHash: 'hash123',
+            phase: 'queued',
+            prepareError: null,
+            lastError: 'torrent_removed',
+            jumpedAt: null,
+          },
+        }),
+      ],
+      row: removed,
+    });
+
+    // ANTES: the episode still names the old row, but that row carries the removal stamp.
+    expect(removed.downloadRemovedAt).toBe(removedAt);
+    expect(harness.record.grabbed).toEqual([]);
+
+    const outcome = await watchOf(harness);
+    await harness.preparer.whenIdle();
+
+    // DEPOIS: a fresh grab answers 202 and only the new row is ever prepared or written.
+    expect(outcome.status).toBe(202);
+    expect(outcome.body.queueItemId).toBe('q-new');
+    expect(outcome.body.state).toBe('preparing');
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+    expect(harness.record.prepared.map((input) => input.queueItemId)).toEqual(['q-new']);
+    // Negative: no preparation and no phase write went to the retired row.
+    expect(harness.record.prepared.some((input) => input.queueItemId === 'q-removed')).toBe(false);
+    expect(harness.record.phases.some((phase) => phase.id === 'q-removed')).toBe(false);
+    expect(harness.record.phases.every((phase) => phase.id === 'q-new')).toBe(true);
+  });
+
   /**
    * T53, the measured complaint: the row that imported an episode stays behind after its file is
    * deleted, and treating it as "already queued" answered 200 with a row that would never produce a

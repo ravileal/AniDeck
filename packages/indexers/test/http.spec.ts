@@ -11,7 +11,7 @@ describe('fetchText', () => {
     await expect(fetchText('https://nyaa.si/?page=rss', { fetchImpl })).resolves.toBe('<rss/>');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.headers['user-agent']).toBe(INDEXER_USER_AGENT);
-    expect(INDEXER_USER_AGENT).toBe('anime-tracker/0.1');
+    expect(INDEXER_USER_AGENT).toBe('anideck/0.1');
     expect(DEFAULT_TIMEOUT_MS).toBe(15_000);
   });
 

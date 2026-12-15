@@ -1,21 +1,12 @@
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import { TERMINAL_QUEUE_STATES } from '../db/types.js';
 import type { QueueItemWithContext } from '../db/types.js';
 import type { RemovalDeps } from './series.removal.deps.js';
 
-/**
- * The queue-side half of the episode-file delete (lane api-episode-lifecycle).
- *
- * Kept beside `series.removal.episode.ts` instead of inside `series.removal.support.ts`: that module
- * is shared with the series delete and the queue cancel, while this purge belongs to the one route
- * whose contract is "all data of the EP".
- */
-
-/** A settled row is history: it no longer carries work the download client is running. */
+/** Settled history is purged; a live row whose torrent the delete removes is retired. */
 const isSettled = (state: string): boolean =>
   (TERMINAL_QUEUE_STATES as readonly string[]).includes(state);
 
-/** The row names this episode in its own season. */
 const covers = (item: QueueItemWithContext, season: number, number: number): boolean =>
   item.season === season && item.episodes.includes(number);
 
@@ -32,68 +23,86 @@ const hashesOf = (
       return hash === null ? [] : [normaliseInfoHash(hash)];
     });
 
-/** What one row asked of the purge. */
-type RowOutcome = 'deleted' | 'trimmed' | 'kept';
+type RowOutcome = 'deleted' | 'trimmed' | 'retired' | 'kept';
+
+/** Why a live row stops being a download when the delete takes its torrent away. */
+const TORRENT_REMOVED = 'torrent_removed';
+
+interface RowContext {
+  readonly season: number;
+  readonly number: number;
+  readonly removeTorrent: boolean;
+  readonly at: string;
+}
+
+/** Stamp the removed payload and end the row: the DTO keeps spelling an active state otherwise. */
+const retireRow = async (
+  deps: RemovalDeps,
+  item: QueueItemWithContext,
+  ctx: RowContext,
+): Promise<RowOutcome> => {
+  if (!ctx.removeTorrent) return 'kept';
+  if ((await deps.queueRepo.markDownloadRemoved(item.id, ctx.at)) === null) return 'kept';
+  const retired = await deps.queueRepo.transition(item.id, 'cancelled', {
+    lastError: TORRENT_REMOVED,
+  });
+  return retired === null ? 'kept' : 'retired';
+};
 
 /**
- * One matching row: a settled single-episode row goes, a settled pack row loses this episode, and
- * a live row is left alone — it is a download in progress, not stale history.
+ * A settled row goes or loses the episode; a live one loses it too (S71) and retires only
+ * when its torrent is removed — the deleted number must not stay on a live roster, or a
+ * later grab/cancel recomputes the wanted set from it and re-wants the deleted file.
  */
 const settleRow = async (
   deps: RemovalDeps,
   item: QueueItemWithContext,
-  season: number,
-  number: number,
+  ctx: RowContext,
 ): Promise<RowOutcome> => {
-  if (!covers(item, season, number) || !isSettled(item.state)) return 'kept';
+  if (!covers(item, ctx.season, ctx.number)) return 'kept';
+  if (!isSettled(item.state)) {
+    await deps.queueRepo.setEpisodes(
+      item.id,
+      item.episodes.filter((sibling) => sibling !== ctx.number),
+    );
+    if (!ctx.removeTorrent) return 'trimmed';
+    const outcome = await retireRow(deps, item, ctx);
+    return outcome === 'retired' ? 'retired' : 'trimmed';
+  }
   if (item.episodes.length > 1) {
     await deps.queueRepo.setEpisodes(
       item.id,
-      item.episodes.filter((sibling) => sibling !== number),
+      item.episodes.filter((sibling) => sibling !== ctx.number),
     );
     return 'trimmed';
   }
   return (await deps.queueRepo.deleteById(item.id)) ? 'deleted' : 'kept';
 };
 
-/**
- * Drops every queue-side fact of one deleted episode (lane api-episode-lifecycle).
- *
- * The owner's contract for the episode delete is "all data of the EP": the settled queue row that
- * imported the file, its transition history (the FK cascade) and the blocklist refusals that would
- * answer the next grab `409 release_blocked`. The episode's removal stamp is cleared everywhere in
- * the same pass, so a re-grab is born without it.
- *
- * Best effort, like `afterFileRemoved`: the file is already gone, so a queue write that fails is a
- * log line, never a 5xx that would tell the screen the delete did not happen.
- */
+/** Blocklist writes come first: a rejection leaves the file, rows and event intact for a retry. */
 export const purgeEpisodeDownloads = async (
   deps: RemovalDeps,
   seriesId: number,
-  season: number,
-  number: number,
   downloads: readonly QueueItemWithContext[],
+  ctx: RowContext,
 ): Promise<void> => {
-  try {
-    const outcomes: RowOutcome[] = [];
-    for (const item of downloads) {
-      outcomes.push(await settleRow(deps, item, season, number));
-    }
-    const deleted = outcomes.filter((outcome) => outcome === 'deleted').length;
-    const trimmed = outcomes.filter((outcome) => outcome === 'trimmed').length;
+  const unblocked = await deps.queueRepo.unblockInfoHashes(
+    hashesOf(downloads, ctx.season, ctx.number),
+  );
+  const targetExists = await deps.queueRepo.unblockSeries(seriesId, 'target_exists');
 
-    if (deleted > 0 || trimmed > 0) {
-      await deps.queueRepo.clearEpisodeRemoved(seriesId, season, number);
-    }
-    const unblocked = await deps.queueRepo.unblockInfoHashes(hashesOf(downloads, season, number));
-    const targetExists = await deps.queueRepo.unblockSeries(seriesId, 'target_exists');
-    deps.logger.log(
-      `episode file removed: series ${seriesId} S${season}E${number} — ${deleted} queue row(s) deleted, ${trimmed} trimmed, ${unblocked} hash(es) and ${targetExists} target_exists refusal(s) unblocked`,
-    );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    deps.logger.error(
-      `could not purge the queue data of series ${seriesId} episode ${number}: ${message}`,
-    );
+  const outcomes: RowOutcome[] = [];
+  for (const item of downloads) outcomes.push(await settleRow(deps, item, ctx));
+  const count = (outcome: RowOutcome): number =>
+    outcomes.filter((entry) => entry === outcome).length;
+  const deleted = count('deleted');
+  const trimmed = count('trimmed');
+  const retired = count('retired');
+
+  if (deleted + trimmed + retired > 0) {
+    await deps.queueRepo.clearEpisodeRemoved(seriesId, ctx.season, ctx.number);
   }
+  deps.logger.log(
+    `episode file removed: series ${seriesId} S${ctx.season}E${ctx.number} — ${deleted} queue row(s) deleted, ${trimmed} trimmed, ${retired} retired, ${unblocked} hash(es) and ${targetExists} target_exists refusal(s) unblocked`,
+  );
 };

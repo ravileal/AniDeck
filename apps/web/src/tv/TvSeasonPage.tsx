@@ -50,9 +50,9 @@ import './tvSeason.css';
  * The pager is gone, and so are its stops: ↓ on the last line of the wall clamps (there is nothing
  * below to page), and reaching the last tile *is* how the remote asks for more.
  *
- * The one verb that does not fit a grid — "Adicionar", which belongs *inside* one tile — is reached
- * the way the series screen reaches `Baixar` (T40 §4): `→` at the right end of a line enters the
- * action of the tile the ring is on, `←` puts the ring back on the poster, and Enter there adds.
+ * A poster has one verb — opening it. «Adicionar» is not painted inside the cards (operator's v8
+ * defect 5): the flow lives on the detail screen, so the wall keeps the ring's `→`/`←` for walking
+ * the grid instead of stepping into an action.
  *
  * Escape and webOS' back key (keyCode 461) leave for the shelf, which is the page one level up.
  *
@@ -61,10 +61,9 @@ import './tvSeason.css';
  * The screen is orchestrated by `season-screen/useSeasonScreen` and painted by
  * `season-screen/SeasonView`; everything the original 870-line component decided lives in
  * `season-screen/`, one concern per module — the calendar (`seasonWindows`), the stop map
- * (`seasonStopMap`), one cour's state (`seasonWindowState`), the pages (`useSeasonWindows`), the one
- * write (`useSeasonAdd`), the two triggers (`useSeasonLazyList`), the ring (`useSeasonRing`), the
- * capture-phase grammar (`seasonKeys`, `useSeasonRail`) and the per-cour offset
- * (`useSeasonScrollMemory`).
+ * (`seasonStopMap`), one cour's state (`seasonWindowState`), the pages (`useSeasonWindows`), the
+ * two triggers (`useSeasonLazyList`), the ring (`useSeasonRing`), the capture-phase grammar
+ * (`seasonKeys`, `useSeasonRail`) and the per-cour offset (`useSeasonScrollMemory`).
  */
 export interface TvSeasonPageProps {
   /**

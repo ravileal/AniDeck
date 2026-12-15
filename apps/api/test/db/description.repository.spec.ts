@@ -1,4 +1,4 @@
-import { DESCRIPTION_PARSER_VERSION } from '@ravileal/anime-tracker-indexers';
+import { DESCRIPTION_PARSER_VERSION } from '@ravileal/anideck-indexers';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KnexDescriptionRepository } from '../../src/db/repositories/description.repository.js';
 import { createTempDatabase } from './helpers.js';

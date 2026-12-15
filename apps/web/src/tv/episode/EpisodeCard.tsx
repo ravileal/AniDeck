@@ -1,7 +1,7 @@
 import { forwardRef } from 'react';
 import type { ReactElement } from 'react';
 import { PlainEpisodeCard } from './episode-card/plain';
-import { StillCard } from './episode-card/still/StillCard';
+import { MediaItemCard } from './episode-card/media-item/MediaItemCard';
 import type { EpisodeCardProps } from './episode-card/types';
 
 export type { EpisodeCardFocus, EpisodeCardHandlers, EpisodeCardProps } from './episode-card/types';
@@ -21,9 +21,9 @@ export type { EpisodeCardFocus, EpisodeCardHandlers, EpisodeCardProps } from './
  *
  * ## Two skins, one decision
  *
- * The default skin (`episode-card/plain.tsx`) is the generic one the wave-2 suite asserts. The `still`
- * skin (`episode-card/still/`) is the television's own row — the same union and the same action
- * table, painted as the season list a viewer on a sofa reads: a still, a circle, a seal and three
+ * The default skin (`episode-card/plain.tsx`) is the generic one the wave-2 suite asserts. The
+ * media-item skin (`episode-card/media-item/`) is the television's own row — the same union and
+ * the same action table, painted as the season list a viewer on a sofa reads: a still, a circle, a seal and three
  * icon corners. It exists because `TvSeriesPage` must stop deciding buttons inside itself while
  * keeping the paint the TV already approved; a second card component would have been the fork this
  * refactor is against. This file is only the fork: it reads `display` and picks the skin.
@@ -40,7 +40,7 @@ export const EpisodeCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
   function EpisodeCard(props, ref): ReactElement {
     const { state, title, handlers = {}, ringPercent = null, display } = props;
     if (display !== undefined) {
-      return <StillCard ref={ref} {...props} handlers={handlers} />;
+      return <MediaItemCard ref={ref} {...props} handlers={handlers} />;
     }
     return (
       <PlainEpisodeCard state={state} title={title} handlers={handlers} ringPercent={ringPercent} />

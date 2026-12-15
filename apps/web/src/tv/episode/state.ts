@@ -1,6 +1,11 @@
+import {
+  isPlayableAnswer,
+  isWatchableNow,
+} from '../../../../../packages/domain/src/playback-rules.js';
 import type { TransferVerdict } from '../../api/transfer';
 import type { QueuePhase, QueueState } from '../../api/types';
 import { upcomingNote } from './copy';
+import { sampledDownloadStep } from './sampledDownloadStep';
 
 /**
  * The one state union the episode card renders (`docs/plans/episode-item-refactor.md` §2.1).
@@ -68,8 +73,15 @@ export type EpisodeCardState =
   | { kind: 'downloaded'; progress?: EpisodeProgress }
   /** The removal owns the card for its whole length (T70): write, proof, read and undo window. */
   | { kind: 'removing'; undoOpen: boolean; busy: boolean }
-  /** Something broke. `retryable` says whether another download can change the outcome. */
-  | { kind: 'failed'; reason: string; retryable: boolean };
+  /**
+   * Something broke. `retryable` says whether another download can change the outcome.
+   *
+   * `hasFile` is the episode's own file presence, carried here so a failure can offer the file's
+   * verbs (the trash) without the card re-reading the episode. `true` is only set by `fileStep`,
+   * where a file on disk met an explicit negative playback answer; a queue failure sets `false`.
+   * Optional so a hand-built state from an older caller stays a valid fileless failure.
+   */
+  | { kind: 'failed'; reason: string; retryable: boolean; hasFile?: boolean };
 
 /** The episode fields this derivation reads: a structural subset of `EpisodeDTO`/`TvEpisode`. */
 export interface EpisodeCardEpisode {
@@ -156,22 +168,6 @@ const isAheadOf = (airDate: string | null, now: number): boolean => {
   return Number.isFinite(at) && at > now;
 };
 
-/** The answer, when it is an answer at all: `enabled` and a mode that serves something. */
-const playableAnswer = (playback: EpisodePlaybackAnswer | null): EpisodePlaybackAnswer | null => {
-  if (playback === null || playback.enabled !== true) return null;
-  return playback.mode === 'none' ? null : playback;
-};
-
-/**
- * Whether an episode with **no file yet** can be watched while it lands (T64).
- *
- * Only a `live` answer counts there: `file` describes a file on disk, so a `file` answer read before
- * a deletion is exactly the stale answer the union exists to refuse. The fileless rows that answer
- * `live` (translation pending import) are the ones the viewer can really stream.
- */
-const watchableInFlight = (hasFile: boolean, answer: EpisodePlaybackAnswer | null): boolean =>
-  answer !== null && (hasFile || answer.mode === 'live');
-
 const phaseOf = (download: EpisodeDownloadRef): QueuePhase =>
   download.phase ?? LEGACY_PHASE[download.state];
 
@@ -237,6 +233,8 @@ const fileStep = (
     kind: 'failed',
     reason: reason === undefined || reason === '' ? 'player_unavailable' : reason,
     retryable: false,
+    // The file is on disk: this failure is the one that can offer the trash (S8.1).
+    hasFile: true,
   };
 };
 
@@ -253,7 +251,7 @@ const queueStep = (input: EpisodeCardInput, playable: boolean): EpisodeCardState
   if (download === null) return null;
   const phase = phaseOf(download);
   if (phase === 'failed')
-    return { kind: 'failed', reason: failureReasonOf(download), retryable: true };
+    return { kind: 'failed', reason: failureReasonOf(download), retryable: true, hasFile: false };
   if (phase === 'downloading') {
     return {
       kind: 'downloading',
@@ -275,10 +273,8 @@ const queueStep = (input: EpisodeCardInput, playable: boolean): EpisodeCardState
       transfer: { kind: 'arrived', percent: 100 },
     };
   if (phase !== 'queued' && phase !== 'preparing') return null;
-  const note = input.note?.trim();
-  return note === undefined || note === ''
-    ? { kind: 'preparing', playable }
-    : { kind: 'preparing', note, playable };
+  // The client's own verdict decides this phase; the helper owns the wait when there is no sample.
+  return sampledDownloadStep(input.transfer, input.note, playable);
 };
 
 /**
@@ -303,13 +299,14 @@ const nothingToGrabStep = (
  */
 export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardState {
   const { episode, playback } = input;
-  const answer = playableAnswer(playback);
+  // The fileless-row rule lives in the shared helper: a stale `file` answer never wins here.
+  const answer = isPlayableAnswer(playback) ? playback : null;
 
   return (
     removalStep(input.removal) ??
     calendarStep(episode, input.now) ??
     fileStep(input, answer) ??
-    queueStep(input, watchableInFlight(episode.hasFile === true, answer)) ??
+    queueStep(input, isWatchableNow(episode.hasFile === true, answer)) ??
     nothingToGrabStep(episode, playback) ?? { kind: 'missing' }
   );
 }

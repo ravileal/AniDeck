@@ -95,6 +95,7 @@ describe('POST /api/v1/queue — fresh grab', () => {
       dir: '/library/Yagate Kimi ni Naru',
       season: 1,
       episodes: [1],
+      active_episodes: [1],
       narrow_to_episodes: false,
       indexer: 'nyaa',
       size: release.size,

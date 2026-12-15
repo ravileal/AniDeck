@@ -25,7 +25,11 @@ export type {
   SeriesRepository,
 } from './ports.series.js';
 export type { ReleaseRepository } from './ports.release.js';
-export type { QueueRepository } from './ports.queue.js';
+export type {
+  PendingPlayerSession,
+  PendingPlayerSessionsRepository,
+  QueueRepository,
+} from './ports.queue.js';
 export type {
   CachedDescription,
   DescriptionCacheRepository,

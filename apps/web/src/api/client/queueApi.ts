@@ -55,6 +55,23 @@ export const queueApi = {
   },
 
   /**
+   * `POST /api/v1/queue/:id/episodes/:number/cancel` (spec 51): cancels one episode inside a
+   * multi-episode item; the answer is the trimmed item (or the cancelled one when it was the last).
+   */
+  cancelQueueEpisodeItem(
+    id: string,
+    episodeNumber: number,
+    options: RequestOptions = {},
+  ): Promise<QueueItemDTO> {
+    return send<QueueItemDTO>(
+      'POST',
+      `/api/v1/queue/${segment(id)}/episodes/${segment(episodeNumber)}/cancel`,
+      undefined,
+      options,
+    );
+  },
+
+  /**
    * `POST /api/v1/queue/:id/jump`: moves the row's torrent to the front of the client's queue.
    * Idempotent — a row already carrying `jumpedAt` answers its current document.
    */

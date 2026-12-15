@@ -112,16 +112,22 @@ test('/tv/play alterna a reprodução com Enter no controle do meio', async ({ p
     { timeout: 10_000 },
   );
 
-  // The library hides its OSD and blurs the ring 5 s into playback. The route keeps resetting that
-  // deadline while the ring is on a stop, so past it the button is still focused and still painted.
+  // The library hides its OSD and blurs the ring 5 s into playback, and nothing re-arms that
+  // deadline while the ring sits on a stop: a66e166 removed the periodic wake on purpose, so the HUD
+  // fades after a few seconds without interaction. Past the deadline the OSD is idle-hidden and the
+  // ring is blurred to the body — but playback is still running.
   await page.waitForTimeout(5_200);
-  expect(await osdVisible(page)).toBe(true);
-  expect((await snapshot(page)).id).toBe('pl-play');
+  expect(await osdVisible(page)).toBe(false);
+  expect((await snapshot(page)).id).toBeNull();
   expect((await state()).paused).toBe(false);
+  expect((await state()).label).toBe('Pausar');
 
+  // The next Enter is real activity: it wakes the OSD and toggles playback again in the same press,
+  // even with the ring blurred.
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('video')?.paused === true);
   await expect(page.locator('#pl-play')).toHaveAttribute('aria-label', 'Reproduzir');
+  expect(await osdVisible(page)).toBe(true);
   const after = await state();
   expect(after.time).toBeGreaterThan(start);
 

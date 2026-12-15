@@ -2,6 +2,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ImporterTestApp } from './helpers.js';
+import { QueueEventService } from '../../src/queue/queue.events.js';
 import {
   INFO_HASH,
   RELEASE_TITLE,
@@ -56,6 +57,7 @@ describe('download.completed clears the removal stamp of the episode it imports 
       .type('json')
       .send(JSON.stringify(completion(item.id, directory)))
       .expect(200);
+    await app.app.get(QueueEventService).whenIdle();
 
     const [episode] = await app.db.episodes.listBySeries(series.id);
     expect(episode?.hasFile).toBe(true);

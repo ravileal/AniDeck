@@ -1,58 +1,53 @@
 import type { ReactElement } from 'react';
-import { TvHomeTile } from './TvHomeTile';
-import type { TvHomeSection } from './types';
+import { SectionNode } from './SectionNode';
+import type { TvHomeCard, TvHomeSection } from './types';
 
 /**
- * The wall: every section the page is showing, in order, each one a poster grid.
+ * The wall: every section the page is showing, in order.
  *
- * The grid container is what the ring measures (`grid-template-columns`), so it is registered by
- * section **id** — a section inserted above never moves the key — and each tile registers itself by
- * card id. The component decides nothing: `onActivate` is the page's "open the card at this
- * position", which is the same call for a click and for OK.
+ * This component only walks them — `SectionNode` decides which paint (the wide band, the episode
+ * carousel, the poster carousel) and each of those owns its own row, which is what the ring measures
+ * by section **id**, so a section inserted above never moves the key. `onActivate` is the page's
+ * "open the card at this position", the same call for a click and for OK.
  */
 export interface ShelfWallProps {
   view: readonly TvHomeSection[];
-  focusedId: string | null;
+  /**
+   * The card painted as selected, or `null` when the ring belongs to another subtree (the bar's
+   * items, the search field). The page paints **one** selected control at a time, so the wall's last
+   * card lets go the moment the bar carries the ring (operator's v7 defect 4).
+   */
+  paintedId: string | null;
   registerGrid: (id: string) => (element: HTMLElement | null) => void;
   registerCard: (id: string) => (element: HTMLElement | null) => void;
   onActivate: (sectionIndex: number, index: number) => void;
+  /** Cards per line of one section, as measured off its painted row (`useShelfGrids`). */
+  columnsFor: (sectionIndex: number) => number;
+  /** The band's full list and its pager; every other section ignores it. */
+  band: {
+    entries: readonly TvHomeCard[];
+    index: number;
+    onCycle: (direction: -1 | 1) => void;
+  };
 }
 
 export function ShelfWall(props: ShelfWallProps): ReactElement {
-  const { view, focusedId, registerGrid, registerCard, onActivate } = props;
+  const { view, paintedId, registerGrid, registerCard, onActivate, columnsFor, band } = props;
 
   return (
     <>
       {view.map((section, sectionIndex) => (
-        <section
-          className="tv-home-section"
-          aria-label={section.title}
-          id={`tv-section-${section.id}`}
+        <SectionNode
           key={section.id}
-          data-section={section.id}
-        >
-          <h2 className="tv-home-heading">{section.title}</h2>
-          {/* The search's own line (T66 §2): «Buscando…», the failure, «Nenhum resultado». It sits
-              under the heading and above the wall, which is where the viewer looks for an answer. */}
-          {section.note === undefined ? null : (
-            <p className="tv-home-status" role="status" data-tv-search-status>
-              {section.note}
-            </p>
-          )}
-          <div className="tv-home-grid" data-tv-grid ref={registerGrid(section.id)}>
-            {section.cards.map((card, index) => (
-              <TvHomeTile
-                key={card.id}
-                card={card}
-                focused={focusedId === card.id}
-                register={registerCard(card.id)}
-                onActivate={() => {
-                  onActivate(sectionIndex, index);
-                }}
-              />
-            ))}
-          </div>
-        </section>
+          section={section}
+          sectionIndex={sectionIndex}
+          paintedId={paintedId}
+          columns={columnsFor(sectionIndex)}
+          registerGrid={registerGrid}
+          registerCard={registerCard}
+          onActivate={onActivate}
+          band={band}
+        />
       ))}
     </>
   );

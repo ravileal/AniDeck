@@ -1,11 +1,8 @@
 /**
- * Domain barrel: the only entry point other packages import.
- *
- * `packages/domain` is pure TypeScript — no IO, no database, no network, no runtime dependency.
- * Everything here is either a type (contracts §DTOs) or a total function over those types
- * (the queue state machine, the completion guard, `episodeKey`).
+ * Domain barrel: the only entry point other packages import. Pure TypeScript — no IO, no network.
+ * Everything here is a type (contracts §DTOs) or a total function (state machine, guards, rules).
  */
-export const DOMAIN_PACKAGE = '@ravileal/anime-tracker-domain';
+export const DOMAIN_PACKAGE = '@ravileal/anideck-domain';
 
 export type {
   AudioTrack,
@@ -47,4 +44,6 @@ export {
 } from './queue-item.js';
 export type { TransitionContext } from './queue-item.js';
 
-export { episodeKey, IMPORT_ELIGIBLE_STATES, normaliseInfoHash, shouldImport } from './guards.js';
+export { episodeKey, IMPORT_ELIGIBLE_STATES, shouldImport } from './guards.js';
+export * from './hash.js';
+export * from './playback-rules.js';

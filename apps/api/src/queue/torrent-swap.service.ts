@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import { QUEUE_REPOSITORY, RELEASE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository, ReleaseRepository } from '../db/ports.js';
 import type { DownloadSwap, QueueItem } from '../db/types.js';
@@ -9,6 +9,7 @@ import { providesEpisode, selectBestReleaseForEpisode } from '../series/series.s
 import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { BadTorrentHealthVerdict, TorrentHealth } from './dto/torrent-health.dto.js';
 import { GrabService } from './grab.service.js';
+import { isStalledDownload } from './torrent-watchdog.rows.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
 import type { TransmissionPort } from './transmission.port.js';
 
@@ -17,9 +18,6 @@ export const NO_HEALTHY_PEERS = 'no_healthy_peers';
 
 /** `last_error` prefix of a row the watchdog replaced (the suffix is the verdict). */
 export const TORRENT_SWAPPED = 'torrent_swapped';
-
-/** The reason recorded when no candidate could replace the dropped torrent. */
-export const NO_CANDIDATE = 'no_candidate';
 
 /** A candidate release plus the episodes of the dropped row it can actually serve. */
 interface Candidate {
@@ -33,16 +31,17 @@ interface Candidate {
  * The watchdog decides *when* (strikes, min age, chain cap); this service performs the ordered
  * effects, and the order is the contract:
  *
- * 1. `removeTorrent(hash, true)` — the payload is useless whether or not the client answers, so a
- *    failure is logged and never aborts.
- * 2. Pick the best remaining candidate for the row's episodes, excluding the current hash and every
+ * 1. Pick the best remaining candidate for the row's episodes, excluding the current hash and every
  *    hash the blocklist already refuses. Stored rows first; one refresh only when nothing usable is
  *    stored, exactly like `AiringGrabService`.
- * 3. Grab through `GrabService` — never a second row writer — carrying the chain fields so the new
- *    row knows where it came from, then mark the dropped row `swapped` and append the swap row.
- * 4. No candidate (or a grab throw): mark the dropped row `failed` with `no_healthy_peers` and
- *    still append the swap row with `next_download_id = NULL` and `reason = 'no_candidate'`. The
- *    episodes stay due for the airing scan.
+ * 2. Grab through `GrabService` — never a second row writer — carrying the chain fields so the new
+ *    row knows where it came from.
+ * 3. Only with a replacement in flight: `removeTorrent(hash, true)` (best effort — a failure is
+ *    logged and never aborts), mark the dropped row `swapped` and append the swap row.
+ * 4. No candidate, no healthier candidate, or a grab throw (S56): KEEP the current torrent and
+ *    row untouched and answer `null`. No removal, no transition, no swap row — the item is never
+ *    failed for lack of an alternative, the swap cap counts only real swaps, and the watchdog
+ *    keeps probing the row it already has.
  *
  * Step 2 deliberately does **not** blocklist the dropped hash (T39): "no peers right now" is
  * transient — the peers come back — and the old `no_healthy_peers` row turned a few bad minutes into
@@ -65,26 +64,22 @@ export class TorrentSwapService {
     @Inject(TRANSMISSION_PORT) private readonly transmission: TransmissionPort,
   ) {}
 
-  async swap(item: QueueItem, health: TorrentHealth): Promise<DownloadSwap> {
-    if (!isBadHealth(health)) {
+  async swap(item: QueueItem, health: TorrentHealth): Promise<DownloadSwap | null> {
+    if (!isBadHealth(health) && !isStalledDownload(health)) {
       throw new Error(`torrent swap requires a bad verdict (got "${health.verdict}")`);
     }
-    const reason: BadTorrentHealthVerdict = health.verdict;
+    // A stalled download the probe still calls healthy swaps under the `idle` reason (S56).
+    const reason: BadTorrentHealthVerdict = isBadHealth(health) ? health.verdict : 'idle';
     const now = new Date().toISOString();
     const from = await this.provenance(item);
 
-    // No blocklist row: a transient absence of peers must never become a permanent refusal (T39).
-    if (item.infoHash !== null && item.infoHash.trim() !== '') {
-      await this.removeTorrent(item.infoHash);
-    }
-
-    const candidate = await this.pick(item);
+    const candidate = await this.pick(item, health);
     if (candidate === null) {
       this.logger.warn(
-        `no candidate for series ${item.seriesId} episodes ${item.episodes.join(',')}; ` +
-          `marking download ${item.id} failed`,
+        `no usable candidate for series ${item.seriesId} episodes ${item.episodes.join(',')}; ` +
+          `keeping download ${item.id} and its torrent`,
       );
-      return this.fail(item, health, from, now);
+      return null;
     }
 
     const chainId = item.chainId ?? item.id;
@@ -108,6 +103,11 @@ export class TorrentSwapService {
           swapReason: reason,
         })) ?? outcome.item;
 
+      // Only now that a replacement is in flight is the dropped payload removed, best effort (T39:
+      // no blocklist row either — a transient absence of peers is never a permanent refusal).
+      if (item.infoHash !== null && item.infoHash.trim() !== '') {
+        await this.removeTorrent(item.infoHash);
+      }
       await this.queue.transition(item.id, 'swapped', {
         lastError: `${TORRENT_SWAPPED}:${reason}`,
       });
@@ -134,7 +134,7 @@ export class TorrentSwapService {
       });
     } catch (error) {
       this.logger.warn(`could not grab a replacement for download ${item.id}: ${describe(error)}`);
-      return this.fail(item, health, from, now);
+      return null;
     }
   }
 
@@ -147,8 +147,8 @@ export class TorrentSwapService {
     }
   }
 
-  /** Step 2: stored rows, then one refresh when nothing usable is stored. */
-  private async pick(item: QueueItem): Promise<Candidate | null> {
+  /** Step 1: stored rows, then one refresh when nothing usable is stored. */
+  private async pick(item: QueueItem, health: TorrentHealth): Promise<Candidate | null> {
     const blocked = await this.queue.listBlockedInfoHashes(item.seriesId);
     const excluded = new Set(blocked.map(normaliseInfoHash));
     if (item.infoHash !== null && item.infoHash.trim() !== '') {
@@ -156,44 +156,18 @@ export class TorrentSwapService {
     }
 
     const stored = await this.releases.list(item.seriesId, { refresh: false });
-    const fromStored = choose(stored, item.episodes, excluded);
+    const fromStored = choose(stored, item.episodes, excluded, health);
     if (fromStored !== null) return fromStored;
 
     try {
       const refreshed = await this.releases.list(item.seriesId, { refresh: true });
-      return choose(refreshed, item.episodes, excluded);
+      return choose(refreshed, item.episodes, excluded, health);
     } catch (error) {
       this.logger.warn(
         `release refresh failed while swapping download ${item.id}: ${describe(error)}`,
       );
       return null;
     }
-  }
-
-  /** Step 4: failed + a `no_candidate` swap row, never an orphan (the row always exists). */
-  private async fail(
-    item: QueueItem,
-    health: TorrentHealth & { verdict: BadTorrentHealthVerdict },
-    from: { title: string; indexer: string | null },
-    at: string,
-  ): Promise<DownloadSwap> {
-    await this.queue.transition(item.id, 'failed', { lastError: NO_HEALTHY_PEERS });
-    return this.queue.recordSwap({
-      downloadId: item.id,
-      nextDownloadId: null,
-      seriesId: item.seriesId,
-      season: item.season,
-      episodes: [...item.episodes],
-      fromInfoHash: item.infoHash,
-      fromTitle: from.title,
-      fromIndexer: from.indexer,
-      toInfoHash: null,
-      toTitle: null,
-      toIndexer: null,
-      reason: NO_CANDIDATE,
-      details: detailsOf(health),
-      createdAt: at,
-    });
   }
 
   /** The dropped row's display facts; its release may already be gone (FK SET NULL). */
@@ -218,6 +192,7 @@ const choose = (
   releases: readonly ReleaseDto[],
   episodes: readonly number[],
   excluded: ReadonlySet<string>,
+  health: TorrentHealth,
 ): Candidate | null => {
   const usable = releases.filter(
     (release) => release.infoHash === null || !excluded.has(normaliseInfoHash(release.infoHash)),
@@ -225,14 +200,56 @@ const choose = (
   const ordered = [...new Set(episodes)].sort((left, right) => left - right);
 
   for (const episode of ordered) {
-    const selected = selectBestReleaseForEpisode(usable, episode);
-    if (selected === null) continue;
-    const release = usable.find((row) => row.id === selected.id);
-    if (release === undefined) continue;
+    const release = bestForEpisode(usable, episode, health);
+    if (release === null) continue;
     const covered = ordered.filter((number) => providesEpisode(release, number));
     return { release, episodes: covered.length === 0 ? [episode] : covered };
   }
   return null;
+};
+
+/**
+ * The best release for one episode that also beats the current torrent's health (S56).
+ *
+ * The single selection rule still ranks; this walk only passes over winners that do not beat
+ * the current health, never re-scoring them here.
+ */
+const bestForEpisode = (
+  usable: readonly ReleaseDto[],
+  episode: number,
+  health: TorrentHealth,
+): ReleaseDto | null => {
+  const rejected = new Set<number>();
+  for (;;) {
+    const pool = usable.filter((release) => !rejected.has(release.id));
+    const selected = selectBestReleaseForEpisode(pool, episode);
+    if (selected === null) return null;
+    const release = pool.find((row) => row.id === selected.id);
+    if (release === undefined) return null;
+    if (beatsCurrentHealth(release, health)) return release;
+    rejected.add(release.id);
+  }
+};
+
+/** Seeds the current torrent's trackers actually reported; `null` when no tracker answered (`-1`). */
+const knownTrackerSeeds = (health: TorrentHealth): number | null => {
+  const known = health.trackers.filter((tracker) => tracker.seeds >= 0);
+  return known.length === 0 ? null : known.reduce((sum, tracker) => sum + tracker.seeds, 0);
+};
+
+/**
+ * Whether replacing the current torrent with this candidate is a health improvement (S56).
+ *
+ * A `no_peers`/`missing`/`stopped` torrent has no usable swarm, so any covering candidate wins.
+ * An `idle`/stalled one still has seeds but is not moving: the candidate must prove itself
+ * healthier — feed seeders strictly above the tracker seeds the current torrent reports (any
+ * known positive count when no tracker answered; an unknown feed count never proves it).
+ */
+const beatsCurrentHealth = (release: ReleaseDto, health: TorrentHealth): boolean => {
+  if (['no_peers', 'missing', 'stopped'].includes(health.verdict)) return true;
+  if (release.seeders === null) return false;
+  const known = knownTrackerSeeds(health);
+  return known === null ? release.seeders > 0 : release.seeders > known;
 };
 
 /** The probe facts the swap row keeps; the feed shows the first three (T28.3). */

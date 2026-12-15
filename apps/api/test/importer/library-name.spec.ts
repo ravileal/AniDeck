@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { parseRelease } from '@ravileal/anime-tracker-indexers';
+import { parseRelease } from '@ravileal/anideck-indexers';
 import { describe, expect, it } from 'vitest';
 import { mediaLinkPath } from '../../src/importer/media-link.js';
 import { planImport } from '../../src/importer/map.js';

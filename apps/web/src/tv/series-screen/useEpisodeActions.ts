@@ -1,14 +1,28 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { toApiError } from '../../api/client';
+import { awaitEpisodeAction } from '../../api/series';
+import type { PlaybackDTO } from '../../api/types';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
 import { useWatchWait } from '../episode/useWatchWait';
 import { allows } from '../episode/actions';
-import { cancelDownload, deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
+import {
+  cancelDownload,
+  cancelDownloadEpisode,
+  deleteEpisodeFile,
+  watchEpisode,
+} from '../tvSeriesApi';
 import type { TvSeriesDetail } from '../tvSeriesApi';
 import { patchEpisodeMonitored } from '../../api/series/episodes';
+import type { ActionContext } from '../episode/episode-card/service/actionContract';
+import { runAction } from '../episode/episode-card/service/actionRunner';
+import { buildEpisodeIntentRegistry } from '../episode/episode-card/service/intentRegistry';
+import type {
+  EpisodeIntentRegistry,
+  SystemActionDeps,
+} from '../episode/episode-card/service/intentRegistry';
 import type { PendingState } from './pending';
 import { useOpenPlayer } from './useOpenPlayer';
 import { watchFailureLine } from './watchFailure';
@@ -16,12 +30,23 @@ import { useStartWatch } from './useStartWatch';
 
 export type { PendingState } from './pending';
 
-/**
- * Everything the sofa can start for one episode: open the player, queue and wait, download without
- * leaving, cancel, retry (T38, T40 §5, T53, T67 T68, T81, T83 §1, T87). They are five writes that
- * differ in one thing each — whether the screen leaves, whether it re-reads the season, and what the
- * row paints — so they live here behind one `pending` state.
- */
+/** The one registry the TV writes dispatch through; card-only intents stay inert here (spec 03/4). */
+function registryFor(overrides: Partial<SystemActionDeps>): EpisodeIntentRegistry {
+  const inert = async (): Promise<void> => undefined;
+  return buildEpisodeIntentRegistry({
+    // The play intent is reached through `useStartWatch`, never through this registry.
+    performWatch: inert,
+    requestDownloadStart: inert,
+    requestDownloadCancel: inert,
+    deleteDownloadedFile: inert,
+    removeDownloadedRecord: inert,
+    restoreRemovedItem: inert,
+    setMonitoring: inert,
+    syncList: inert,
+    openReasonDialog: inert,
+    ...overrides,
+  });
+}
 
 /** What the actions need from the screen: the series, the season's data and the write guards. */
 export interface EpisodeActionOptions {
@@ -41,6 +66,10 @@ export interface EpisodeActionOptions {
   invalidate: (episodeId: number | null) => void;
   /** Re-reads the season: the row then paints the download that really exists. */
   reload: () => void;
+  /** The same read, answered: the answer a cancel waits for before it unblocks. */
+  refreshDetail: () => Promise<TvSeriesDetail | null>;
+  /** The answer the screen holds for one episode, identity included. */
+  playbackOf: (episode: TvSeriesDetail['episodes'][number]) => PlaybackDTO | null;
   /** What the screen just did, in the accent tone. */
   setFlash: (value: string | null) => void;
   /** The row's own line: shared with the removal, which fails in the same place. */
@@ -78,19 +107,19 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     noticeKeyRef,
     invalidate,
     reload,
+    refreshDetail,
+    playbackOf,
     setFlash,
     setPending,
   } = options;
 
-  /**
-   * "Assistir enquanto baixa", from the sofa: the wait lives in its own hook (`useWatchWait.ts`),
-   * so the screen only says which episode and what to do when the player can finally open it.
-   */
+  // The wait owns the stream; this screen only names the episode and how to report a failure.
   const wait = useWatchWait({
     seriesId,
     alive,
+    // The wait's own sentence is the reason: keep it as the title and give the row a `detail` too.
     onFailure: (key: string, message: string) =>
-      setPending({ key, phase: 'error', action: 'watch', message }),
+      setPending({ key, phase: 'error', action: 'watch', message, detail: message }),
   });
   /** T87: a cancellation already on the wire takes no second DELETE from the same row. */
   const cancelInFlight = useRef<Set<string>>(new Set());
@@ -98,11 +127,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   const retryInFlight = useRef<Set<string>>(new Set());
   /** The monitoring PATCH is one write per row: a double press must not flip it twice. */
   const monitorInFlight = useRef<Set<string>>(new Set());
-  /**
-   * A1/A5: cancel owns the row. Any play/download continuation started before cancel must not
-   * reopen the player, clear the cancel pending, or overwrite the row after cancel begins.
-   * Bumped when cancel starts; checked after every awaited play/download step.
-   */
+  // A1/A5: cancel bumps this token; stale play/download continuations are checked against it.
   const actionToken = useRef<Map<string, number>>(new Map());
   const bumpToken = useCallback((key: string): number => {
     const next = (actionToken.current.get(key) ?? 0) + 1;
@@ -120,6 +145,12 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       return cancelInFlight.current.has(key) || confirming;
     },
     [subfocusRef],
+  );
+  /** Spec 35: every continuation after an await re-checks the row is still this call's to finish. */
+  const stillOwns = useCallback(
+    (key: string, token: number): boolean =>
+      alive.current === true && !cancelOwns(key) && tokenIs(key, token),
+    [alive, cancelOwns, tokenIs],
   );
   const { stop: stopPolling, begin: beginWait } = wait;
 
@@ -145,40 +176,74 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     tokenIs,
   });
 
-  /**
-   * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen** — the same `POST …/watch`,
-   * minus the trip; the season is re-read before the wait clears (T53).
-   */
+  // One real signal for every write; unmount aborts the run instead of leaking four controllers.
+  // The controller is created **by the effect**, not by the ref alone: StrictMode runs the effect,
+  // its cleanup and the effect again on mount, and a controller created once would stay aborted for
+  // the life of the screen — every `POST …/watch` of a dev build became a silent no-op (run
+  // anime-tracker-ui-v4, measured: OK on a failed row wrote nothing).
+  const actionAbort = useRef(new AbortController());
+  useEffect(() => {
+    const controller = new AbortController();
+    actionAbort.current = controller;
+    return () => controller.abort();
+  }, []);
+  const context = useCallback((): ActionContext => ({ signal: actionAbort.current.signal }), []);
+
+  // `Baixar`: the same POST, without the trip; the season is re-read before the wait clears.
   const downloadOnly = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
-      if (row.episodeId === null) return;
-      if (removingRef.current === row.key) return;
-      // T68: the row is on its way out — the undo window takes no new write from it.
-      if (noticeKeyRef.current === row.key) return;
-      // A1/A5: cancel owns the row — do not start or finish a download under it.
+      if (
+        row.episodeId === null ||
+        removingRef.current === row.key ||
+        noticeKeyRef.current === row.key
+      )
+        return;
       if (cancelOwns(row.key)) return;
       const token = actionToken.current.get(row.key) ?? 0;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', action: 'download', message: 'Enfileirando…' });
+      const deps = {
+        requestDownloadStart: async () => {
+          await watchEpisode(seriesId, row.season, row.number);
+        },
+        // The read that paints the queue row is the awaited `refreshDetail` below, not a fire-and-
+        // forget reload: the start line has to outlive the write and end on that answer.
+        syncList: async () => {
+          invalidate(row.episodeId);
+        },
+      };
+      const action = registryFor(deps).download;
       try {
-        await watchEpisode(seriesId, row.season, row.number);
-        if (!alive.current) return;
-        if (cancelOwns(row.key) || !tokenIs(row.key, token)) return;
+        const result = await runAction(action, context(), deps);
+        if (!stillOwns(row.key, token)) return;
+        if (result.status === 'error') throw result.error;
+        /*
+         * Spec 35: the `202` accepts the write, but the queue row is created behind it. The start
+         * line stays up until the read that paints that row has landed — clearing on the `202` is
+         * exactly what left the card on "pronto para baixar" while the download was on its way.
+         */
+        await refreshDetail();
+        if (!stillOwns(row.key, token)) return;
         setPending(null);
-        invalidate(row.episodeId);
-        reload();
       } catch (reason: unknown) {
-        if (!alive.current) return;
-        if (cancelOwns(row.key) || !tokenIs(row.key, token)) return;
+        if (!stillOwns(row.key, token)) return;
         setPending(watchFailureLine(row.key, reason));
       }
     },
-    [alive, invalidate, reload, removingRef, seriesId, setPending, stopPolling, noticeKeyRef],
+    [
+      context,
+      invalidate,
+      refreshDetail,
+      removingRef,
+      seriesId,
+      setPending,
+      stillOwns,
+      stopPolling,
+      noticeKeyRef,
+    ],
   );
-  /**
-   * `Cancelar` (T40 §5): the queue screen's action, from the sofa, behind the same `canCancel`
-   * predicate the queue page uses — destructive, so it asks before it runs.
-   */
+
+  // `Cancelar`: destructive, so it asks first and waits for the season read to settle.
   const cancelBlocked = useCallback(
     (row: TvEpisodeRow): boolean =>
       removingRef.current === row.key ||
@@ -186,16 +251,6 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       cancelInFlight.current.has(row.key),
     [noticeKeyRef, removingRef],
   );
-  const finishCancel = useCallback(
-    (row: TvEpisodeRow): void => {
-      invalidate(row.episodeId);
-      reload();
-      setPending(null);
-      setFlash('Download cancelado');
-    },
-    [invalidate, reload, setFlash, setPending],
-  );
-
   const cancelRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.cancelItemId === null || cancelBlocked(row)) return;
@@ -205,66 +260,130 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       subfocusRef.current?.answerCancel();
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', action: 'cancel', message: 'Cancelando…' });
+
+      const deps = {
+        requestDownloadCancel: async () => {
+          try {
+            // Spec 51: a covering item with more than one episode loses only this episode;
+            // a single-episode item keeps the whole-item cancel it always had.
+            const covering = series?.episodes.find(
+              (episode) => episode.season === row.season && episode.number === row.number,
+            );
+            if ((covering?.pack?.total ?? 0) > 1) {
+              await cancelDownloadEpisode(row.cancelItemId as string, row.number);
+            } else {
+              await cancelDownload(row.cancelItemId as string);
+            }
+          } catch (reason: unknown) {
+            const apiError = toApiError(reason);
+            const lostRace =
+              (apiError.code === 'not_cancellable' || apiError.code === 'wrong_state') &&
+              row.episodeId !== null;
+            if (!lostRace) throw new Error(`não foi possível cancelar: ${apiError.message}`);
+            try {
+              await deleteEpisodeFile(seriesId, row.season, row.number);
+            } catch (deleteReason: unknown) {
+              throw new Error(
+                `não foi possível remover o arquivo: ${toApiError(deleteReason).message}`,
+              );
+            }
+          }
+        },
+        syncList: async () => {
+          invalidate(row.episodeId);
+          reload();
+        },
+      };
+      const action = registryFor(deps)['cancel-download'];
+
       try {
-        await cancelDownload(row.cancelItemId);
+        const result = await runAction(action, context(), deps);
         if (!alive.current) return;
-        finishCancel(row);
-      } catch (reason: unknown) {
+        if (result.status === 'error') throw result.error;
+        // Keep the row blocked until the season read proves the cancel settled.
+        let settlement = await awaitEpisodeAction(refreshDetail, {
+          season: row.season,
+          number: row.number,
+          playbackFor: (episode) => playbackOf(episode),
+        });
         if (!alive.current) return;
-        const apiError = toApiError(reason);
-        const lostRace =
-          (apiError.code === 'not_cancellable' || apiError.code === 'wrong_state') &&
-          row.episodeId !== null;
-        if (!lostRace) {
-          setPending({
-            key: row.key,
-            phase: 'error',
-            action: 'cancel',
-            message: `não foi possível cancelar: ${apiError.message}`,
+        if (settlement.action === null && row.episodeId !== null) {
+          // Cancel won but the file landed in the race: remove it and re-read.
+          try {
+            await deleteEpisodeFile(seriesId, row.season, row.number);
+          } catch {
+            // Fall through to reload: the next read will show the real state.
+          }
+          invalidate(row.episodeId);
+          settlement = await awaitEpisodeAction(refreshDetail, {
+            season: row.season,
+            number: row.number,
+            playbackFor: (episode) => playbackOf(episode),
           });
+          if (!alive.current) return;
+        }
+        if (settlement.action === null) {
+          setPending(null);
+          reload();
           return;
         }
-        try {
-          await deleteEpisodeFile(seriesId, row.season, row.number);
-          if (!alive.current) return;
-          finishCancel(row);
-        } catch (deleteReason: unknown) {
-          if (!alive.current) return;
-          setPending({
-            key: row.key,
-            phase: 'error',
-            action: 'cancel',
-            message: `não foi possível remover o arquivo: ${toApiError(deleteReason).message}`,
-          });
-        }
+        setPending(null);
+        setFlash('Download cancelado');
+      } catch (reason: unknown) {
+        if (!alive.current) return;
+        const message =
+          reason instanceof Error
+            ? reason.message
+            : `não foi possível cancelar: ${toApiError(reason).message}`;
+        setPending({ key: row.key, phase: 'error', action: 'cancel', message });
       } finally {
         cancelInFlight.current.delete(row.key);
       }
     },
-    [alive, bumpToken, cancelBlocked, finishCancel, seriesId, setPending, stopPolling, subfocusRef],
+    [
+      alive,
+      bumpToken,
+      cancelBlocked,
+      context,
+      invalidate,
+      playbackOf,
+      refreshDetail,
+      reload,
+      series,
+      seriesId,
+      setFlash,
+      setPending,
+      stopPolling,
+      subfocusRef,
+    ],
   );
+
   /** `Tentar de novo`: a failed download refaz o `POST …/watch`; um arquivo recusado só relê. */
   const retryRow = useCallback(
     (row: TvEpisodeRow): void => {
       if (removingRef.current === row.key) return;
-      // B1: retry queues the episode again without leaving the screen; it is not the play path.
       if (row.card.kind === 'failed' && row.card.retryable === true) {
-        // One retry per row on the wire: the big circle is a button, and two quick OKs must not
-        // enqueue the same episode twice.
         if (retryInFlight.current.has(row.key)) return;
         retryInFlight.current.add(row.key);
-        void downloadOnly(row).finally(() => retryInFlight.current.delete(row.key));
+        const deps = {
+          performWatch: async () => {
+            await downloadOnly(row);
+          },
+        };
+        const action = registryFor(deps).retry;
+        void runAction(action, context(), deps).finally(() => {
+          retryInFlight.current.delete(row.key);
+        });
         return;
       }
       setPending(null);
       invalidate(row.episodeId);
     },
-    [downloadOnly, invalidate, removingRef, setPending],
+    [context, downloadOnly, invalidate, removingRef, setPending],
   );
   /** The OK of a row (T83 §1, T87): play through the answer it has, else ask the api for it. */
   const activateRow = useCallback(
     (row: TvEpisodeRow): void => {
-      // A1: cancel confirmation/in-flight owns the row — play must not start.
       if (cancelOwns(row.key)) return;
       if (allows(row.card, 'play') && row.answer !== null) {
         openPlayer(row);
@@ -275,11 +394,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     [cancelOwns, openPlayer, startWatch],
   );
 
-  /**
-   * The future episode's monitoring toggle: one `PATCH …/episodes/:season/:number` with the flag the
-   * card is not showing. The state of the write lives on the corner (`pending.action === 'monitor'`)
-   * and the season is re-read on success, so the icon flips from what the api really stores.
-   */
+  // The future episode's toggle: one PATCH, the row's corner shows the write, the season re-reads.
   const monitorRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.episodeId === null || row.card.kind !== 'upcoming') return;
@@ -293,12 +408,22 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
         action: 'monitor',
         message: monitored ? 'Monitorando…' : 'Parando de monitorar…',
       });
+      const deps = {
+        setMonitoring: async (on: boolean) => {
+          await patchEpisodeMonitored(seriesId, row.season, row.number, on);
+        },
+        syncList: async () => {
+          invalidate(row.episodeId);
+          reload();
+        },
+      };
+      const registry = registryFor(deps);
+      const action = monitored ? registry.monitor : registry.unmonitor;
       try {
-        await patchEpisodeMonitored(seriesId, row.season, row.number, monitored);
+        const result = await runAction(action, context(), deps);
         if (!alive.current) return;
+        if (result.status === 'error') throw result.error;
         setPending(null);
-        invalidate(row.episodeId);
-        reload();
       } catch (reason: unknown) {
         if (!alive.current) return;
         setPending({
@@ -311,7 +436,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
         monitorInFlight.current.delete(row.key);
       }
     },
-    [alive, invalidate, reload, removingRef, seriesId, setPending, noticeKeyRef],
+    [alive, context, invalidate, reload, removingRef, seriesId, setPending, noticeKeyRef],
   );
 
   return {

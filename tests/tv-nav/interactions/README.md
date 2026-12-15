@@ -49,7 +49,6 @@ happened".
 | `tab:<t>` | the wall re-reads the cour `<t>` names, the tab paints active, the subtitle names it |
 | `past:<S>:<Y>` | the wall re-reads that past cour, the chip paints active |
 | `season:<id>` | `/tv/anilist/<id>` |
-| `add:<id>` (in place) | `POST /api/v1/series`, and the tile says «Na biblioteca» |
 | `rail:library` / `rail:season` | the library anchor scrolled to the scroller's own `scroll-padding-top` (or `/tv` where that section does not exist) / `/tv/season` |
 | `back`, `remove-series` | `/tv` / `DELETE …` then `/tv` |
 | `situation:<s>` | `PATCH /api/v1/series/<id>` |
@@ -95,7 +94,7 @@ diff is generic — it walks whatever the file holds — so a field cannot fall 
 because nobody remembered to compare it.
 
 One reason the OK suite clears `sessionStorage` before each measurement, and the Voltar journeys do
-not: OK on a shelf card is what *writes* the focus memory (`anime-tracker:tv-focus:shelf`), so a
+not: OK on a shelf card is what *writes* the focus memory (`anideck:tv-focus:shelf`), so a
 second measurement would open on the card the previous one left and replay its approach path from the
 wrong stop. In the journeys the memory is the thing under test, so it stays.
 

@@ -1,4 +1,4 @@
-import { normalizeTitle } from '@ravileal/anime-tracker-indexers';
+import { normalizeTitle } from '@ravileal/anideck-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AnimeMetadata } from '../../src/metadata/index.js';

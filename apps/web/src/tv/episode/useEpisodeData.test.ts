@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
 import type { PlaybackDTO } from '../../api/types';
 import type { TvEpisode, TvSeriesDetail } from '../tvSeriesApi';
 import { useEpisodeData } from './useEpisodeData';
@@ -82,6 +83,17 @@ const series = (episodes: TvEpisode[]): TvSeriesDetail => ({
   relations: [],
   episodes,
 });
+
+/** One read held open by the test, so the three phases are measured on real, pending requests. */
+const deferred = <T>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
 
 /** The api's own shape, as `curl` answers it: the payload is the body, with no envelope. */
 const jsonResponse = (body: unknown, status = 200): Response => {
@@ -535,5 +547,76 @@ describe('the season read itself', () => {
     // awaits it instead of guessing how long a read takes.
     expect(fresh.value?.episodes[0]?.title).toBe('O primeiro dia');
     expect(api.calls.season).toBe(2);
+  });
+
+  it('replaces the episodes on the next reload after a failed read, without a remount', async () => {
+    const before = series([episode({ id: 14, title: 'Antes' })]);
+    const after = series([episode({ id: 14, title: 'Depois' })]);
+    const api = stubApi(before, { 14: () => jsonResponse(playback()) });
+    const reads = [deferred<Response>(), deferred<Response>(), deferred<Response>()];
+    let count = 0;
+    const mocked = vi.mocked(fetch);
+    const original = mocked.getMockImplementation();
+    mocked.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (/\/api\/v1\/series\/\d+$/.test(url)) {
+        api.calls.season += 1;
+        count += 1;
+        return reads[count - 1]!.promise;
+      }
+      if (original === undefined) throw new Error('no implementation');
+      return original(input);
+    });
+    const hook = mount({ retryMs: 60_000 });
+
+    // ANTES — the first read is in flight: no season, no failure, no rows to paint.
+    expect(hook.current.series).toBeNull();
+    expect(hook.current.loading).toBe(true);
+    expect(hook.current.error).toBeNull();
+    await act(async () => {
+      reads[0]!.resolve(jsonResponse(before));
+      await reads[0]!.promise;
+    });
+    await settled(hook);
+    expect(hook.current.series?.episodes[0]?.title).toBe('Antes');
+    expect(hook.current.loading).toBe(false);
+    expect(hook.current.error).toBeNull();
+    expect(api.calls.season).toBe(1);
+
+    act(() => hook.current.reload());
+    // DURING the read that fails: the old episodes stay on screen, no failure reported yet.
+    expect(hook.current.loading).toBe(true);
+    expect(hook.current.series?.episodes[0]?.title).toBe('Antes');
+    expect(hook.current.error).toBeNull();
+    await act(async () => {
+      reads[1]!.reject(new ApiError(503, 'service_unavailable', 'fora do ar'));
+      await reads[1]!.promise.catch(() => undefined);
+    });
+
+    // AFTER the failed read: no flicker — the old episodes remain — and the failure is observable.
+    await waitFor(() => expect(hook.current.error).toMatchObject({ status: 503 }));
+    expect(hook.current.series?.episodes[0]?.title).toBe('Antes');
+    expect(hook.current.loading).toBe(false);
+    expect(api.calls.season).toBe(2);
+
+    act(() => hook.current.reload());
+    // DURING the explicit retry: the old episodes stay, and the failure stays visible so the
+    // caller can tell stale from success without remounting the screen.
+    expect(hook.current.loading).toBe(true);
+    expect(hook.current.series?.episodes[0]?.title).toBe('Antes');
+    expect(hook.current.error).toMatchObject({ status: 503, code: 'service_unavailable' });
+
+    await act(async () => {
+      reads[2]!.resolve(jsonResponse(after));
+      await reads[2]!.promise;
+    });
+    await settled(hook);
+    // AFTER the retry: the new episodes replaced the old ones, the failure is gone, and the rows
+    // are answered again — no remount, no page reload.
+    expect(hook.current.series?.episodes[0]?.title).toBe('Depois');
+    expect(hook.current.error).toBeNull();
+    expect(hook.current.loading).toBe(false);
+    expect(api.calls.season).toBe(3);
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).not.toBeNull();
   });
 });

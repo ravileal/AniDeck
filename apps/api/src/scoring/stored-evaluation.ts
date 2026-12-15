@@ -1,10 +1,10 @@
-import { withFileCoverage } from '@ravileal/anime-tracker-indexers';
+import { withFileCoverage } from '@ravileal/anideck-indexers';
 import type {
   ParsedRelease,
   ReleaseDescription,
   ScoredRelease,
   SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+} from '@ravileal/anideck-indexers';
 import type { Release, ReleasePriceUpdate } from '../db/types.js';
 import type { ParsedReleaseData } from '../db/types.js';
 import {

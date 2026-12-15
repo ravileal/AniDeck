@@ -53,14 +53,39 @@ export interface ShelfScrollOptions {
 /** Focus the ring's card and scroll the page the exact delta that fits it inside the band. */
 export function useShelfScroll(options: ShelfScrollOptions): void {
   const { focusedId, sectionsKey, cardElements, scroller } = options;
+  const wasSearching = useRef(false);
+  const preSearchScrollTop = useRef<number | null>(null);
+
+  /* S54 item 5: leaving the search restores the scroll position it took over — remember it when
+   * the search wall appears (`search:` heads the key), put it back when the shelves return. */
+  useEffect(() => {
+    const searching = sectionsKey.startsWith('search:');
+    const page = scroller.current;
+    if (searching && !wasSearching.current && page !== null) {
+      preSearchScrollTop.current = page.scrollTop;
+    }
+    if (
+      !searching &&
+      wasSearching.current &&
+      page !== null &&
+      preSearchScrollTop.current !== null
+    ) {
+      page.scrollTop = preSearchScrollTop.current;
+    }
+    wasSearching.current = searching;
+  }, [sectionsKey, scroller]);
 
   useEffect(() => {
     if (focusedId === null) return;
     /*
      * A field owns the focus while it has it (T66 §2): the rail's search is a field, and the shelf
      * repaints itself under a query — stealing the caret mid-word would stop the search dead.
+     *
+     * The bar owns it the same way (operator's v7 defect 6): once the ring is up there, a data change
+     * that repaints the wall must not pull the focus back onto a card the viewer already left.
      */
     if (isTypingTarget(document.activeElement)) return;
+    if (document.activeElement?.closest('[data-tv-topnav]') != null) return;
 
     const element = cardElements.current.get(focusedId);
     if (element === undefined) return;

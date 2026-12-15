@@ -287,6 +287,9 @@ const loadDeployment = (
   const playerCompose = existsSync(spec.player)
     ? parseCompose(readFileSync(spec.player, 'utf8'))
     : null;
+  // The media-stack checkout still names the production service `anime-tracker`; the
+  // deploy phase renames it, and until then reading `anideck` would silently drop
+  // production from every assertion below.
   const apiName = id === 'production' ? 'anime-tracker' : 'api';
   const api = compose.get(apiName);
   if (api === undefined) return null;
@@ -838,11 +841,12 @@ if (PRODUCTION !== null) {
 
 describe('the census', () => {
   it('counts every variable the api reads, and where it reads it', () => {
-    // 26 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts)…
-    expect(CONFIG_KEYS).toHaveLength(26);
+    // 27 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
+    expect(CONFIG_KEYS).toHaveLength(27);
     expect(CONFIG_KEYS).toEqual(
       expect.arrayContaining([
         'ANIME_INPLACE',
+        'ANIME_INDEXERS',
         'CORS_ORIGINS',
         'MEDIA_LINKS_DIR',
         'PLAYER_ENABLED',

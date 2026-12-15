@@ -1,4 +1,4 @@
-import type { Episode, QueueItem, QueueItemWithContext, QueueState } from '../db/types.js';
+import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';
 import type { PlaybackDto } from './dto/playback.dto.js';
 
 /**
@@ -60,29 +60,9 @@ export interface PreparedPlayback {
   status: PreparedPlaybackStatus;
 }
 
-export const normalizeHash = (infoHash: string | null): string | null => {
-  const hash = (infoHash ?? '').trim().toLowerCase();
-  return hash === '' ? null : hash;
-};
-
 /** A finished torrent is the only one that plays as a file; `downloading` is live by definition. */
 export const isLive = (row: QueueItem, torrent: { percentDone: number }): boolean =>
   row.state === 'downloading' || torrent.percentDone < 1;
-
-/**
- * States that legitimately have no library file yet (T45): the download is still on its way, so
- * `assistir enquanto baixa` may play it. Anything else — `imported` above all — with no file is a
- * file that was deleted, and no cached torrent identity may bring it back.
- */
-const DOWNLOAD_IN_FLIGHT_STATES: readonly QueueState[] = [
-  'queued',
-  'published',
-  'downloading',
-  'importing',
-];
-
-export const isDownloadInFlight = (state: QueueState): boolean =>
-  DOWNLOAD_IN_FLIGHT_STATES.includes(state);
 
 /**
  * Paths an episode records for its library file, in the order they are tried (T73).
