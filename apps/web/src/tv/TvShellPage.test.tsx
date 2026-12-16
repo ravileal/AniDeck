@@ -275,13 +275,19 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(node.querySelectorAll('[data-splash-layer="words"]')).toHaveLength(2);
     expect(node.querySelector('[data-splash-layer="mark"]')).not.toBeNull();
     // Every window carries its own slice of the artwork, and the slices differ. The word windows
-    // are fixed frames (S41): the clip stays on the mark's edges while the image inside slides,
-    // so a letter disappears at the D's edge instead of showing through it or emerging past it.
+    // are fixed frames clipped at the mark's contour (S77): the clip stays on the D's measured
+    // edge while the image inside slides, so a letter disappears at the D's edge instead of
+    // showing through it or emerging past it — and never at a rectangle's cut short of the stem.
+    // The mark's own window stays an inset rectangle: measured on the rendered lockup, its four
+    // edges fall on alpha-0 pixels, so the rectangle cannot show (spec 54). The next test pins
+    // the contour points themselves.
     const slices = ['ani', 'eck'].map(
       (side) => declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '',
     );
     slices.push(declarations(".tv-splash-logo[data-splash-layer='mark']")['clip-path'] ?? '');
-    expect(slices.every((slice) => slice.startsWith('inset('))).toBe(true);
+    expect(slices[0]?.startsWith('polygon(')).toBe(true);
+    expect(slices[1]?.startsWith('polygon(')).toBe(true);
+    expect(slices[2]).toBe('inset(32% 41% 32% 41%)');
     expect(new Set(slices).size).toBe(3);
     for (const side of ['ani', 'eck']) {
       const win = node.querySelector(`[data-splash-window][data-splash-side='${side}']`);
@@ -292,6 +298,76 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(node.querySelectorAll('.tv-splash-card')).toHaveLength(3);
     // The screen is the brand: a viewer must never read a word the app itself did not write.
     expect(node.textContent).toBe('');
+  });
+
+  it('cuts the word windows at the D contour, not at rectangle edges (S77)', () => {
+    // Regression (spec 54): the word windows used to be `clip-path: inset(...)` rectangles — «Ani»
+    // cut 33 px (of 1600) before the D's left stem (x 694), leaving a dead black band against the
+    // stem, and «eck» cut by a straight vertical at x 915 against the D's curved right side
+    // (x 873 at the window's top row, 915 mid-height, 859 at the bottom), so the letters emerged
+    // sliced by the rectangle, not by the curve. The boundaries are now dense polygons traced off
+    // the rendered lockup's alpha (threshold 128): stem x 694 with its measured bite to 721 at
+    // y 471, curve 873→915→859. Pinning the mechanism here is what stops the rectangle coming back.
+    const points = (side: string): Array<readonly [number, number]> => {
+      const value =
+        declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '';
+      const body = /polygon\(([^)]*)\)/.exec(value)?.[1];
+      if (body === undefined) return [];
+      return body
+        .split(',')
+        .map((pair) =>
+          pair
+            .trim()
+            .split(/\s+/)
+            .map((token) => Number.parseFloat(token)),
+        )
+        .filter((pair): pair is [number, number] => pair.length === 2)
+        .map(([x, y]) => [x ?? Number.NaN, y ?? Number.NaN] as const);
+    };
+    const atY = (pts: Array<readonly [number, number]>, y: number): number => {
+      const hit = pts.reduce((best, p) => (Math.abs(p[1] - y) < Math.abs(best[1] - y) ? p : best));
+      return hit[0];
+    };
+
+    for (const side of ['ani', 'eck'] as const) {
+      const clip = declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '';
+      // Negative pin: no rectangle window may return on the word layers.
+      expect(clip, `'${side}' window is not a rectangle`).not.toMatch(/^inset\(/);
+      expect(clip, `'${side}' window follows the contour`).toMatch(/^polygon\(/);
+    }
+
+    const ani = points('ani');
+    const eck = points('eck');
+    // Positive pin: dense traces (a rectangle in disguise has four points), outer frame untouched.
+    expect(ani.length).toBeGreaterThanOrEqual(20);
+    expect(eck.length).toBeGreaterThanOrEqual(20);
+    expect(Math.min(...ani.map(([x]) => x))).toBeCloseTo(18.4, 1);
+    expect(Math.max(...eck.map(([x]) => x))).toBeCloseTo(81.6, 1);
+
+    // «Ani» reaches the measured stem (694/1600 = 43.38 %), not the old rect edge at 41.3 % …
+    const aniBoundary = ani.filter(([x]) => x > 20);
+    expect(atY(aniBoundary, 47)).toBeCloseTo(43.38, 1);
+    expect(atY(aniBoundary, 47)).toBeGreaterThan(42);
+    // … and follows the stem's measured bite (x 721 = 45.06 % at y 471/900 = 52.33 %).
+    expect(Math.max(...aniBoundary.map(([x]) => x))).toBeGreaterThan(44.5);
+    expect(atY(aniBoundary, 52.33)).toBeCloseTo(45.06, 1);
+
+    // «eck» emerges only at the curve: 873 (54.56 %) at the top row, 915 (57.19 %) mid-height,
+    // 859 (53.69 %) at the bottom — never the straight 57.2 % cut of the old rectangle.
+    const eckBoundary = eck.filter(([x]) => x < 80);
+    expect(atY(eckBoundary, 39)).toBeCloseTo(54.56, 1);
+    expect(atY(eckBoundary, 50.33)).toBeCloseTo(57.19, 1);
+    expect(atY(eckBoundary, 62)).toBeCloseTo(53.69, 1);
+    expect(atY(eckBoundary, 39)).toBeLessThan(atY(eckBoundary, 50.33) - 2);
+    expect(atY(eckBoundary, 62)).toBeLessThan(atY(eckBoundary, 50.33) - 2);
+
+    // The webOS shell's dead copy of the stage carries the same contour strings, verbatim.
+    const strip = (value: string): string => value.replace(/\s+/g, '');
+    const shell = strip(repoFile('webos/index.html'));
+    for (const side of ['ani', 'eck'] as const) {
+      const clip = declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '';
+      expect(shell, `shell mirrors the '${side}' contour`).toContain(strip(clip));
+    }
   });
 
   it('animates only transform and opacity: no blur, no mask, no layout property', () => {

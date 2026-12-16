@@ -6862,11 +6862,11 @@
       "statements": 32
     },
     "apps/web/src/tv/TvShellPage.test.tsx": {
-      "complexity": 5,
+      "complexity": 7,
       "cognitive": 4,
       "depth": 1,
       "params": 2,
-      "statements": 23
+      "statements": 28
     },
     "apps/web/src/tv/TvShellPage.tsx": {
       "lines": 134,
@@ -9850,10 +9850,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.21,
+    "percentage": 0.209,
     "clones": 16,
-    "lines": 92516,
-    "tokens": 515292,
+    "lines": 92605,
+    "tokens": 516427,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
