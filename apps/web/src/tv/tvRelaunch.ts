@@ -1,4 +1,4 @@
-import { detectTvMode } from './tvMode';
+import { TV_USER_AGENT } from './tvMode';
 
 /**
  * webOS relaunch (front E, instrumented in front R).
@@ -40,12 +40,13 @@ interface TvRelaunchEnvironment {
   win?: Window | null;
 }
 
-function isTvClient(win: Window): boolean {
-  return detectTvMode({
-    pathname: win.location.pathname,
-    search: win.location.search,
-    userAgent: win.navigator.userAgent,
-  });
+/**
+ * Relaunch is a platform behavior (webOS), not a layout mode. A desktop browser previewing /tv
+ * must keep normal tab-switch behavior; only the real TV platform gets yanked back to /tv on
+ * resume/relaunch.
+ */
+function isTvPlatform(win: Window): boolean {
+  return TV_USER_AGENT.test(win.navigator.userAgent);
 }
 
 /**
@@ -119,30 +120,30 @@ export function installTvRelaunch({
   };
 
   const onRelaunch = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('webOSRelaunch');
     returnToTv(win, doc);
   };
   const onVisibility = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('visibilitychange', { state: doc.visibilityState });
     if (doc.visibilityState !== 'visible') return;
     returnToTv(win, doc);
   };
   const onFocus = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('focus');
   };
   const onPageShow = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('pageshow');
   };
   const onBeforeUnload = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('beforeunload');
   };
 
-  if (isTvClient(win)) sendTvDiag(win, { stage: 'app', boot: '1', path: win.location.pathname });
+  if (isTvPlatform(win)) sendTvDiag(win, { stage: 'app', boot: '1', path: win.location.pathname });
 
   doc.addEventListener('webOSRelaunch', onRelaunch);
   doc.addEventListener('visibilitychange', onVisibility);
