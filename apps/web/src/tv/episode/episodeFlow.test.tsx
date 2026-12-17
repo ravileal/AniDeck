@@ -181,10 +181,10 @@ const stubApi = (initial: TvEpisode, initialAnswer: PlaybackDTO | null): Api => 
 
 const renderPage = (): void => {
   render(
-    <MemoryRouter initialEntries={['/tv/series/4']}>
+    <MemoryRouter initialEntries={['/series/4']}>
       <Routes>
-        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-        <Route path="/tv/play" element={<p>player</p>} />
+        <Route path="/series/:id" element={<TvSeriesPage />} />
+        <Route path="/play" element={<p>player</p>} />
       </Routes>
     </MemoryRouter>,
   );

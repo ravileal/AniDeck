@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import type { AnimePreviewDTO } from '../../api/types';
-import { BookmarkPlusIcon, DownloadIcon, EyeIcon } from '../../pages/components/icons';
-import type { PreviewActionIcon } from '../../pages/components/anime-preview/actions';
+import { BookmarkPlusIcon, DownloadIcon, EyeIcon } from '../../shared/icons';
+import type { PreviewActionIcon } from '../../shared/preview/actions';
 import { LibraryIcon } from '../components/TvRailIcons';
 import { TvLoading } from '../TvLoading';
 import type { TvFocusApi, TvStopMap } from '../useTvFocus';

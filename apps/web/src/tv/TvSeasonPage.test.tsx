@@ -801,7 +801,7 @@ describe('<TvSeasonPage /> — the remote', () => {
     expect(document.querySelector('[data-tv-season-add="1001"]')).toBeNull();
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
     // OK no poster continua abrindo a prévia — o caminho de adicionar é outro.
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/1001?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/anilist/1001?tv=1');
   });
 
   it('paints the focused poster art as the page background and follows the ring', async () => {
@@ -894,7 +894,7 @@ describe('<TvSeasonPage /> — the remote', () => {
     // ring cannot attribute is buffered and replayed a tick later, on purpose).
     await waitForRing('season:1000');
     press('Enter');
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/1000?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/anilist/1000?tv=1');
   });
 
   it('leaves for the shelf on Escape and on the back key', async () => {
@@ -925,7 +925,7 @@ describe('<TvSeasonPage /> — the remote', () => {
     function IrParaTemporada(): ReactElement {
       const navigate = useNavigate();
       return (
-        <button type="button" onClick={() => navigate({ pathname: '/tv/season', search: '?tv=1' })}>
+        <button type="button" onClick={() => navigate({ pathname: '/season', search: '?tv=1' })}>
           ir à temporada
         </button>
       );
@@ -935,14 +935,14 @@ describe('<TvSeasonPage /> — the remote', () => {
         <TvPageHistoryProvider>
           <Routes>
             <Route
-              path="/tv"
+              path="/"
               element={
                 <div>
                   estante <IrParaTemporada />
                 </div>
               }
             />
-            <Route path="/tv/season" element={<TvSeasonPage gridColumns={2} />} />
+            <Route path="/season" element={<TvSeasonPage gridColumns={2} />} />
           </Routes>
           <LocationProbe />
         </TvPageHistoryProvider>

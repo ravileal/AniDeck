@@ -56,7 +56,7 @@ describe('useRemoveSeries', () => {
       await done;
     });
     expect(remove).toHaveBeenCalledWith(2, { deleteFiles: false });
-    expect(screen.navigate).toHaveBeenCalledWith('/tv');
+    expect(screen.navigate).toHaveBeenCalledWith('/');
   });
 
   it('puts the button back and names the reason when the api refuses', async () => {

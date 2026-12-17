@@ -52,7 +52,7 @@ describe('searchSectionOf', () => {
     expect(section?.title).toBe('Resultados para “ble”');
     expect(section?.cards.map((card) => card.id)).toEqual(['search:101', 'search:202']);
     expect(section?.cards[0]?.kind).toBe('result');
-    expect(section?.cards[0]?.href).toBe('/tv/anilist/101');
+    expect(section?.cards[0]?.href).toBe('/anilist/101');
     expect(section?.note).toBeUndefined();
   });
 
@@ -103,7 +103,7 @@ describe('searchSectionOf — the initial browse of the cour', () => {
     expect(section?.title).toBe('Em exibição nesta temporada');
     expect(section?.cards.map((card) => card.id)).toEqual(['search:11', 'search:22']);
     expect(section?.cards[0]?.kind).toBe('result');
-    expect(section?.cards[0]?.href).toBe('/tv/anilist/11');
+    expect(section?.cards[0]?.href).toBe('/anilist/11');
     expect(section?.note).toBeUndefined();
   });
 

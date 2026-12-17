@@ -937,7 +937,7 @@ describe('<TvShelfPage /> — the vertical home', () => {
 
     key('Enter');
 
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/play'));
     expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('continue:series:4');
   });
 
@@ -948,9 +948,7 @@ describe('<TvShelfPage /> — the vertical home', () => {
 
     fireEvent.click(within(section('Biblioteca')).getByText('Death Note'));
 
-    await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/series/11?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/11?tv=1'));
   });
 });
 
@@ -1489,12 +1487,12 @@ describe('<TvShelfPage /> — OK num episódio', () => {
 
     key('Enter');
 
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/play'));
     expect(playbackReads(calls, 40)).toBe(1);
     // The route carries the answer it just received: series 4, episode 40, the API's own file.
     expect(screen.getByTestId('play-state').textContent).toBe('4:40:deadbeef');
     // And the origin: a play born on the home returns to the home (defeito 10), never to the series.
-    expect(screen.getByTestId('play-return').textContent).toBe('/tv');
+    expect(screen.getByTestId('play-return').textContent).toBe('/');
     // The way back still remembers the exact card that was pressed.
     expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('recent:series:4');
     // Negative: the press never went through the series screen.
@@ -1509,10 +1507,10 @@ describe('<TvShelfPage /> — OK num episódio', () => {
 
     key('Enter');
 
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/play'));
     expect(playbackReads(calls, 41)).toBe(1);
     expect(screen.getByTestId('play-state').textContent).toBe('4:41:deadbeef');
-    expect(screen.getByTestId('play-return').textContent).toBe('/tv');
+    expect(screen.getByTestId('play-return').textContent).toBe('/');
   });
 
   it('enfileira pelo watch e toca na hora quando o episódio ainda não está tocável', async () => {
@@ -1533,7 +1531,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
 
     key('Enter');
 
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/play'));
     // The press queued the episode through the same watch the series screen uses...
     expect(
       calls.filter(
@@ -1579,7 +1577,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
     expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
 
     // DEPOIS: playback mounted during the wait and the player opened on it.
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/play'), {
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/play'), {
       timeout: 20_000,
     });
     expect(screen.getByTestId('play-state').textContent).toBe('4:40:deadbeef');
@@ -1613,9 +1611,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
 
     key('Enter');
 
-    await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/series/1?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/1?tv=1'));
     expect(calls.some((call) => call.url.includes('/playback'))).toBe(false);
   });
 
@@ -1873,7 +1869,7 @@ describe('<App /> in TV mode', () => {
   });
 
   it('takes the mode from the route: /tv needs no ?tv=1', async () => {
-    window.history.pushState({}, '', '/tv');
+    window.history.pushState({}, '', '/');
     stubApi({ series: [series({ id: 9 })] });
 
     render(<App />);

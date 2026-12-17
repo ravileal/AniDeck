@@ -87,7 +87,7 @@ describe('installTvRelaunch', () => {
     relaunch();
     vi.runAllTimers();
 
-    expect(window.location.pathname).toBe('/tv');
+    expect(window.location.pathname).toBe('/');
     expect(window.location.search).toBe('?tv=1');
     expect(document.activeElement).toBe(button);
   });
@@ -102,7 +102,7 @@ describe('installTvRelaunch', () => {
     vi.runAllTimers();
 
     expect(push).not.toHaveBeenCalled();
-    expect(window.location.pathname).toBe('/tv');
+    expect(window.location.pathname).toBe('/');
     expect(document.activeElement).toBe(button);
   });
 
@@ -119,7 +119,7 @@ describe('installTvRelaunch', () => {
   });
 
   it('keeps a desktop browser on /tv in place when the tab becomes visible again', () => {
-    setLocation('/tv/series/8');
+    setLocation('/series/8');
     const push = vi.spyOn(window.history, 'pushState');
     const button = appendFocusable();
 
@@ -129,7 +129,7 @@ describe('installTvRelaunch', () => {
     // A desktop browser previewing TV layout is not a webOS relaunch: tab switching must not yank
     // the user back to /tv or refocus the shelf.
     expect(push).not.toHaveBeenCalled();
-    expect(window.location.pathname).toBe('/tv/series/8');
+    expect(window.location.pathname).toBe('/series/8');
     expect(document.activeElement).not.toBe(button);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -142,7 +142,7 @@ describe('installTvRelaunch', () => {
     window.dispatchEvent(new Event('webOSRelaunch'));
     vi.runAllTimers();
 
-    expect(window.location.pathname).toBe('/tv');
+    expect(window.location.pathname).toBe('/');
     expect(document.activeElement).toBe(button);
   });
 
@@ -156,7 +156,7 @@ describe('installTvRelaunch', () => {
     vi.runAllTimers();
 
     expect(push).toHaveBeenCalledTimes(1);
-    expect(window.location.pathname).toBe('/tv');
+    expect(window.location.pathname).toBe('/');
     expect(document.activeElement).toBe(button);
   });
 
@@ -196,7 +196,7 @@ describe('lifecycle beacons', () => {
     const diag = lastDiag();
     expect(diag.get('stage')).toBe('app');
     expect(diag.get('boot')).toBe('1');
-    expect(diag.get('path')).toBe('/tv');
+    expect(diag.get('path')).toBe('/');
   });
 
   it('beacons the relaunch with the screen it came from', () => {

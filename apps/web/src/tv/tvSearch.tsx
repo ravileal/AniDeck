@@ -180,7 +180,7 @@ export function TvSearchProvider({ children }: { children: ReactNode }): ReactEl
       recordRecent(term);
       // `?tv=1` keeps a laptop preview in the 10-foot layout; the state is what Voltar gives back.
       navigate(
-        { pathname: `/tv/anilist/${String(anime.anilistId)}`, search: locationSearch },
+        { pathname: `/anilist/${String(anime.anilistId)}`, search: locationSearch },
         { state: searchReturnOf('result', term) },
       );
     },

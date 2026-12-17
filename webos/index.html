@@ -394,7 +394,7 @@
         // the TV browser over to it.
         var params = new URLSearchParams(location.search);
         var base = (params.get('server') || window.ANIME_TRACKER_SERVER || '').replace(/\/+$/, '');
-        var route = params.get('route') || window.ANIME_TRACKER_TV_ROUTE || '/tv';
+        var route = params.get('route') || window.ANIME_TRACKER_TV_ROUTE || '/';
         if (route.charAt(0) !== '/') route = '/' + route;
 
         var splash = document.getElementById('splash');

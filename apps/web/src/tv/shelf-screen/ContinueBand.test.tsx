@@ -21,7 +21,7 @@ const card = (overrides: Partial<TvHomeCard> = {}): TvHomeCard => ({
   cover: 'https://img.invalid/cover-4.jpg',
   wide: 'https://img.invalid/banner-4.jpg',
   still: null,
-  href: '/tv/series/4',
+  href: '/series/4',
   anilistId: null,
   seriesId: 4,
   ...overrides,

@@ -20,11 +20,11 @@ function LocationProbe(): ReactElement {
 
 const renderShell = (): void => {
   render(
-    <MemoryRouter initialEntries={['/tv/series/2?tv=1']}>
+    <MemoryRouter initialEntries={['/series/2?tv=1']}>
       <Routes>
-        <Route path="/tv" element={<LocationProbe />} />
+        <Route path="/" element={<LocationProbe />} />
         <Route
-          path="/tv/series/:id"
+          path="/series/:id"
           element={
             <TvDetailShell>
               <p data-testid="screen">a série</p>

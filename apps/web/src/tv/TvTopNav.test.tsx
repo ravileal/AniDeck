@@ -92,7 +92,7 @@ afterEach(cleanup);
 
 describe('the bar owns one painted item at a time (defect 3)', () => {
   it('entering from the wall lands on the destination of the route, not on the first item', () => {
-    renderBar('/tv/season');
+    renderBar('/season');
     enterBar();
 
     // POSITIVO: the ring lands on «Lançamentos», the screen the viewer is already on.
@@ -102,7 +102,7 @@ describe('the bar owns one painted item at a time (defect 3)', () => {
   });
 
   it('entering from the wall on /tv lands on «Biblioteca»', () => {
-    renderBar('/tv');
+    renderBar('/');
     enterBar();
 
     expect(document.activeElement).toBe(item('library'));
@@ -110,7 +110,7 @@ describe('the bar owns one painted item at a time (defect 3)', () => {
   });
 
   it('moves the block of light and drops the marker of the item it left', () => {
-    renderBar('/tv');
+    renderBar('/');
     enterBar();
 
     // ANTES: one item is both the ring and the screen — one paint, no ambiguity.
@@ -141,7 +141,7 @@ describe('the bar owns one painted item at a time (defect 3)', () => {
   });
 
   it('gives the marker back when the ring leaves the bar for the wall', () => {
-    renderBar('/tv');
+    renderBar('/');
     enterBar();
 
     fireEvent.keyDown(item('library'), { key: 'ArrowRight' });
@@ -160,7 +160,7 @@ describe('the bar owns one painted item at a time (defect 3)', () => {
 describe('OK activates the item under the ring (defect 3)', () => {
   it('opens the destination of the focused item and never the one it left', () => {
     const onPick = vi.fn();
-    renderBar('/tv', onPick);
+    renderBar('/', onPick);
     enterBar();
 
     fireEvent.keyDown(item('library'), { key: 'ArrowRight' });
@@ -178,14 +178,14 @@ describe('OK activates the item under the ring (defect 3)', () => {
 
     expect(leaked).not.toHaveBeenCalled();
     // POSITIVO: the destination of the item under the ring.
-    expect(location()).toBe('/tv/season');
+    expect(location()).toBe('/season');
     // NEGATIVO: the item the ring left was not activated.
     expect(onPick).not.toHaveBeenCalled();
   });
 
   it('activates «Biblioteca» after walking back to it from «Lançamentos»', () => {
     const onPick = vi.fn();
-    renderBar('/tv/season', onPick);
+    renderBar('/season', onPick);
     enterBar();
 
     fireEvent.keyDown(item('season'), { key: 'ArrowLeft' });
@@ -205,7 +205,7 @@ describe('the field’s arrow gives the ring back to the menu (defect 6)', () =>
   };
 
   it('lands on «Buscar» when the field was opened with `s` (S54, item 2)', async () => {
-    renderBar('/tv');
+    renderBar('/');
     await openFieldWithKey();
 
     // DURANTE: the field holds the caret; no item of the bar is painted.
@@ -223,7 +223,7 @@ describe('the field’s arrow gives the ring back to the menu (defect 6)', () =>
   });
 
   it('lands on «Buscar» when that is the item the viewer pressed', async () => {
-    renderBar('/tv');
+    renderBar('/');
     enterBar();
     fireEvent.keyDown(item('library'), { key: 'ArrowRight' });
     fireEvent.keyDown(item('season'), { key: 'ArrowRight' });
@@ -299,7 +299,7 @@ describe('the centred group is a floating glass pill (Frente B)', () => {
   });
 
   it('keeps the wordmark outside the pill and follows the current screen through the ring states', () => {
-    renderBar('/tv/season');
+    renderBar('/season');
 
     const pill = document.querySelector('.tv-topnav-items') as HTMLElement;
     expect(pill.contains(item('library'))).toBe(true);

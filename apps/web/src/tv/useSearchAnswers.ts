@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SUGGESTION_LIMIT, searchAnime } from '../api/series';
 import type { AnimeMetadataDTO } from '../api/types';
-import { rankSuggestions } from '../pages/components/AnimeSearchPanel';
+import { rankSuggestions } from './search/suggestions';
 import { cachedAnswers, rememberAnswers } from './tvSearchReturn';
 
 /**

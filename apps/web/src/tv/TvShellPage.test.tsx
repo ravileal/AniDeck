@@ -142,7 +142,7 @@ describe('TvSplash (T46 §4)', () => {
 
     render(
       <StrictMode>
-        <MemoryRouter initialEntries={['/tv']}>
+        <MemoryRouter initialEntries={['/']}>
           <TvShellPage />
         </MemoryRouter>
       </StrictMode>,
@@ -667,7 +667,7 @@ const LocationProbe = (): ReactElement => {
 
 const renderShell = (columns = 3): void => {
   render(
-    <MemoryRouter initialEntries={['/tv?tv=1']}>
+    <MemoryRouter initialEntries={['/?tv=1']}>
       <TvShellPage>
         <TvShelfPage gridColumns={columns} />
       </TvShellPage>
@@ -686,7 +686,7 @@ describe('the first frame of /tv (T51 §4)', () => {
   it('paints the splash before any status text, in the committed DOM', async () => {
     stubApi();
     render(
-      <MemoryRouter initialEntries={['/tv']}>
+      <MemoryRouter initialEntries={['/']}>
         <TvShellPage />
       </MemoryRouter>,
     );
@@ -711,7 +711,7 @@ describe('the first frame of /tv (T51 §4)', () => {
   it('does not come back when the shell remounts inside the same document', () => {
     stubApi();
     const view = render(
-      <MemoryRouter initialEntries={['/tv']}>
+      <MemoryRouter initialEntries={['/']}>
         <TvShellPage />
       </MemoryRouter>,
     );
@@ -719,7 +719,7 @@ describe('the first frame of /tv (T51 §4)', () => {
 
     view.unmount();
     render(
-      <MemoryRouter initialEntries={['/tv/season']}>
+      <MemoryRouter initialEntries={['/season']}>
         <TvShellPage>
           <div>outra aba</div>
         </TvShellPage>
@@ -823,15 +823,13 @@ describe('the top bar replaces the rail', () => {
     expect(shellCss()).toMatch(/\.tv-shell \{[^}]*height: 100vh;[^}]*height: 100dvh;/s);
   });
 
-  it('opens /tv/season keeping the query string, and marks «Lançamentos» current', async () => {
+  it('opens /season keeping the query string, and marks «Lançamentos» current', async () => {
     stubApi();
     renderShell();
     await waitFor(() => expect(cards()).toHaveLength(7));
 
     fireEvent.click(screen.getByRole('button', { name: 'Lançamentos' }));
-    await waitFor(() =>
-      expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/season?tv=1'));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Lançamentos' }).getAttribute('data-current')).toBe(
         'true',
@@ -1024,19 +1022,19 @@ describe('the bar’s remote (←/→ walk, ↓ hands the wall back)', () => {
       }),
     );
     render(
-      <MemoryRouter initialEntries={['/tv?tv=1']}>
+      <MemoryRouter initialEntries={['/?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
-            <Route path="/tv" element={<TvShellPage />} />
+            <Route path="/" element={<TvShellPage />} />
             <Route
-              path="/tv/anilist/:anilistId"
+              path="/anilist/:anilistId"
               element={
                 <TvDetailShell>
                   <TvPreviewPage />
                 </TvDetailShell>
               }
             />
-            <Route path="/tv/series/:id" element={<LocationProbe />} />
+            <Route path="/series/:id" element={<LocationProbe />} />
           </Routes>
         </TvPageHistoryProvider>
       </MemoryRouter>,
@@ -1140,9 +1138,7 @@ describe('the search lives in the bar and answers on the wall', () => {
 
     // DEPOIS: OK under the focus opens that action's route, not the one it left.
     fireEvent.keyDown(actions()[0] as HTMLElement, { key: 'Enter' });
-    await waitFor(() =>
-      expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/season?tv=1'));
   });
 
   it('opens on `s`, paints the field inside the bar, and gives the query to the wall', async () => {
@@ -1208,7 +1204,7 @@ describe('the search lives in the bar and answers on the wall', () => {
     expect(document.activeElement).toBe(cards()[0]);
 
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Enter' });
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/anilist/101?tv=1');
   });
 
   /*
@@ -1219,7 +1215,7 @@ describe('the search lives in the bar and answers on the wall', () => {
   it('Voltar closes a search opened from another route and gives that route back', async () => {
     stubApi(7);
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvShellPage>
           <div data-testid="wall-stub">temporada</div>
         </TvShellPage>
@@ -1341,11 +1337,11 @@ describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
   it('abre o campo ao escolher Buscar em /tv/season, sem o shell remontar', async () => {
     stubApi(1, threeAnimes);
     render(
-      <MemoryRouter initialEntries={['/tv/season']}>
+      <MemoryRouter initialEntries={['/season']}>
         <Routes>
-          <Route path="/tv" element={<TvShellPage />} />
+          <Route path="/" element={<TvShellPage />} />
           <Route
-            path="/tv/season"
+            path="/season"
             element={
               <TvShellPage>
                 <p>temporada</p>
@@ -1359,7 +1355,7 @@ describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
 
-    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/tv'));
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/'));
     await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
     expect(bar().contains(field())).toBe(true);
     expect(document.activeElement).toBe(field());
@@ -1369,7 +1365,7 @@ describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
     claimTvSearchRequest(); // zera um pedido de um teste anterior
     requestTvSearch();
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <TvStageProvider>
           <TvTopNav onPick={() => undefined} />
         </TvStageProvider>
@@ -1840,7 +1836,7 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
   function IrParaEstante(): ReactElement {
     const navigate = useNavigate();
     return (
-      <button type="button" onClick={() => navigate({ pathname: '/tv', search: '?tv=1' })}>
+      <button type="button" onClick={() => navigate({ pathname: '/', search: '?tv=1' })}>
         ir à estante
       </button>
     );
@@ -1849,18 +1845,18 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
   it('temporada → estante → Escape num cartão volta à temporada', async () => {
     stubApi(7);
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
             <Route
-              path="/tv/season"
+              path="/season"
               element={
                 <div>
                   temporada <IrParaEstante />
                 </div>
               }
             />
-            <Route path="/tv" element={<TvShellPage />} />
+            <Route path="/" element={<TvShellPage />} />
           </Routes>
           <LocationProbe />
         </TvPageHistoryProvider>
@@ -1875,9 +1871,7 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Escape' });
 
     // DEPOIS: a temporada acessada antes da estante; a parede da estante saiu.
-    await waitFor(() =>
-      expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/season?tv=1'));
     expect(screen.getByText(/temporada/)).toBeTruthy();
     expect(cards()).toHaveLength(0);
   });
@@ -1938,11 +1932,11 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
       }),
     );
     render(
-      <MemoryRouter initialEntries={['/tv?tv=1']}>
+      <MemoryRouter initialEntries={['/?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
-            <Route path="/tv" element={<TvShellPage />} />
-            <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
+            <Route path="/" element={<TvShellPage />} />
+            <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
           </Routes>
           <LocationProbe />
         </TvPageHistoryProvider>
@@ -1960,7 +1954,7 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
     // DURANTE: OK abre o resultado (preview); o voltar do controle sai dele.
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Enter' });
     await screen.findByRole('heading', { name: 'Bleach' });
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/anilist/101?tv=1');
     fireEvent.keyDown(window, { key: 'Escape' });
 
     // DEPOIS (1º voltar): a estante de novo COM a busca restaurada — termo e respostas,

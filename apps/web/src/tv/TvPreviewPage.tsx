@@ -4,9 +4,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { fetchAnimePreview } from '../api/series';
 import type { AddMode } from '../api/series';
 import type { AnimePreviewDTO } from '../api/types';
-import { previewActions } from '../pages/components/anime-preview/actions';
+import { previewActions } from '../shared/preview/actions';
 import { useApi } from '../state/useApi';
-import { useAddToLibrary } from '../pages/components/anime-preview/useAddToLibrary';
+import { useAddToLibrary } from '../shared/preview/useAddToLibrary';
 import { usePreviewLeave } from './preview-screen/usePreviewLeave';
 import { usePreviewSeams } from './preview-screen/usePreviewSeams';
 import { useTvFocus } from './useTvFocus';
@@ -59,14 +59,14 @@ export function TvPreviewPage(): ReactElement {
   const leave = usePreviewLeave();
 
   const { adding, addError, add } = useAddToLibrary(anilistId, (seriesId) => {
-    // Stay inside `/tv/**`: the player and the season both start from the TV series screen.
-    navigate(`/tv/series/${String(seriesId)}`);
+    // Stay inside TV routes: the player and the season both start from the TV series screen.
+    navigate(`/series/${String(seriesId)}`);
   });
   const startAdd = useCallback((mode: AddMode): void => add(mode), [add]);
 
   const openSeries = useCallback(
     (seriesId: number): void => {
-      void navigate(`/tv/series/${seriesId}`);
+      void navigate(`/series/${seriesId}`);
     },
     [navigate],
   );

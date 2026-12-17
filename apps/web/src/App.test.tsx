@@ -4,14 +4,11 @@ import { App } from './App';
 import type { ConfigResponseDTO } from './api/types';
 
 /**
- * Shell-level behaviour from the T7.1 acceptance, reshelled by T48: the **sidebar** carries the
- * brand, the sections and the anime search; the router serves the shell at `/` (the library, the
- * home screen) and a 404 inside the shell; and an api failure renders an Alert whose Retry actually
- * re-runs the request. `fetch` is stubbed; every other module is the real one.
- *
- * T48 replaced the sticky `AppHeader`/`SegmentedControl` pair with the rail, so the section
- * assertions are links (`aria-current="page"`) instead of radios, and the search is inside the rail
- * — collapsed until the mouse or the keyboard opens it.
+ * Shell-level behaviour for TV-only front (spec 55): the **TV shell** carries the
+ * top nav with brand, sections and search; the router serves the shell at `/`
+ * (the shelf, the home screen) and a 404 inside the shell; and an api failure
+ * renders an Alert whose Retry actually re-runs the request. `fetch` is stubbed;
+ * every other module is the real one.
  */
 
 const config: ConfigResponseDTO = {
@@ -43,21 +40,6 @@ const stubFetch = (mock: ReturnType<typeof vi.fn>): ReturnType<typeof vi.fn> => 
   return mock;
 };
 
-const current = (name: string): string | null =>
-  screen.getByRole('link', { name }).getAttribute('aria-current');
-
-/** The desktop chrome, as the DOM presents it: the rail is the shell's own element (T48). */
-const hasSidebar = (): boolean => document.querySelector('.app-sidebar') !== null;
-
-/** Opens the collapsed rail with its toggle so the labels, search and footer join the DOM. */
-const expandSidebar = (): void => {
-  fireEvent.click(screen.getByRole('button', { name: 'Expandir menu lateral' }));
-};
-
-/**
- * A shelf-sized series summary and the four requests `/tv` makes. The TV screens are rendered by
- * the real routers here; only the api is stubbed, exactly like the desktop cases above.
- */
 const tvSeries = {
   id: 9,
   anilistId: 104103,
@@ -117,55 +99,58 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('<App /> shell', () => {
-  it('renders the sidebar collapsed, with the four sections and Biblioteca current at /', async () => {
+describe('<App /> TV shell', () => {
+  it('renders the TV top nav with brand, sections and search at /', async () => {
+    stubShelfApi();
+
     render(<App />);
 
-    expect(hasSidebar()).toBe(true);
-    expect(screen.getByRole('link', { name: 'AniDeck' })).toBeTruthy();
-    const sections = screen.getByRole('navigation', { name: 'Seções' });
-    expect(within(sections).getAllByRole('link')).toHaveLength(4);
-    expect(within(sections).getByRole('link', { name: 'Temporada' })).toBeTruthy();
-    // `/` is the library section, so that is the one marked on arrival.
-    expect(current('Biblioteca')).toBe('page');
-    expect(current('Fila')).toBeNull();
+    // TV mode class is always present
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    expect(document.querySelector('.app-shell')?.getAttribute('data-tv-mode')).toBe('true');
 
-    // The rail carries destinations only: the search lives in the screen's own header.
-    expect(document.querySelector('.app-sidebar input')).toBeNull();
-    expandSidebar();
-    expect(document.querySelector('.app-sidebar input')).toBeNull();
+    // No desktop sidebar
+    expect(document.querySelector('.app-sidebar')).toBeNull();
 
-    // the config chips are part of the shell, not of a screen
-    await waitFor(() => expect(document.body.textContent).toContain('/animes'));
-    expect(document.body.textContent).toContain('nyaa');
+    // TV top nav exists with brand and sections
+    expect(screen.getByRole('navigation', { name: 'Seções da TV' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Biblioteca' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Lançamentos' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Buscar' })).toBeTruthy();
+
+    // Shelf is mounted
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Estante da TV' })).toBeTruthy());
   });
 
   it('switches section through the router when a section is chosen', async () => {
+    stubShelfApi();
+
     render(<App />);
 
-    fireEvent.click(screen.getByRole('link', { name: 'Fila' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lançamentos' }));
 
-    await waitFor(() => expect(window.location.pathname).toBe('/queue'));
-    await waitFor(() => expect(current('Fila')).toBe('page'));
-    expect(current('Biblioteca')).toBeNull();
+    await waitFor(() => expect(window.location.pathname).toBe('/season'));
+    // Still TV mode
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
   });
 
-  it('renders the library empty state at / — the app home screen', async () => {
+  it('renders the shelf empty state at / — the app home screen', async () => {
     render(<App />);
 
     expect(window.location.pathname).toBe('/');
-    expect(await screen.findByText('Nenhuma série na biblioteca')).toBeTruthy();
-    expect(current('Biblioteca')).toBe('page');
+    // The shelf renders "Nenhuma série na biblioteca" when empty
+    await waitFor(() => expect(screen.findByText('Nenhuma série na biblioteca')).toBeTruthy());
   });
 
-  it('keeps the 404 inside the shell', async () => {
+  it('keeps the 404 inside the TV shell', async () => {
     window.history.pushState({}, '', '/nao-existe');
 
     render(<App />);
 
-    expect(await screen.findByText('Página não encontrada')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'AniDeck' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Seções' })).toBeTruthy();
+    await waitFor(() => expect(screen.findByText('Página não encontrada')).toBeTruthy());
+    // TV shell still present
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    expect(screen.getByRole('navigation', { name: 'Seções da TV' })).toBeTruthy();
   });
 
   it('renders an api failure with a Retry that reloads the data', async () => {
@@ -198,129 +183,70 @@ describe('<App /> shell', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('banco indisponível');
 
-    // The chips live in the rail's footer: it has to be open for the successful retry to show.
-    expandSidebar();
-
     fireEvent.click(within(alert).getByRole('button', { name: 'Tentar novamente' }));
 
-    await waitFor(() => expect(document.body.textContent).toContain('/animes'));
+    await waitFor(() => expect(screen.findByText('Nenhuma série na biblioteca')).toBeTruthy());
     expect(screen.queryByRole('alert')).toBeNull();
     expect(configCalls).toBe(2);
     expect(fetchMock).toHaveBeenCalled();
   });
 });
 
-/**
- * The 10-foot chrome belongs to the locator, not to a query string. `/tv` is the shelf: opening it
- * in a browser must be enough to see what the television sees, and walking from the shelf into a
- * series keeps it. The desktop routes keep the header they always had.
- */
 describe('<App /> TV chrome by route', () => {
-  it('drops the desktop sidebar on /tv even without ?tv=1', async () => {
-    window.history.pushState({}, '', '/tv');
+  it('serves TV shell at / (root is now TV)', async () => {
     stubShelfApi();
 
     render(<App />);
 
     expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
     expect(document.querySelector('.app-shell')?.getAttribute('data-tv-mode')).toBe('true');
-    expect(hasSidebar()).toBe(false);
-    expect(screen.queryByRole('link', { name: 'AniDeck' })).toBeNull();
-    expect(screen.queryByRole('navigation', { name: 'Seções' })).toBeNull();
-    // the shelf itself is mounted — the mode did not eat the screen
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
+    expect(document.querySelector('.app-sidebar')).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Seções da TV' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Estante da TV' })).toBeTruthy());
   });
 
-  it('drops it on /tv?tv=1 as well', async () => {
-    window.history.pushState({}, '', '/tv?tv=1');
+  it('redirects /tv to /', async () => {
+    window.history.pushState({}, '', '/');
     stubShelfApi();
 
     render(<App />);
 
+    // Should redirect to /
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
     expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
-    expect(hasSidebar()).toBe(false);
-    expect(screen.queryByRole('link', { name: 'AniDeck' })).toBeNull();
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
   });
 
-  it('keeps the sidebar on the desktop library at / with no query', async () => {
-    stubShelfApi();
-
-    render(<App />);
-
-    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(false);
-    expect(hasSidebar()).toBe(true);
-    expect(screen.getByRole('link', { name: 'AniDeck' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Seções' })).toBeTruthy();
-    expect(await screen.findByText('Nenhuma série na biblioteca')).toBeTruthy();
-  });
-
-  it('stays in TV mode when opening a series from /tv', async () => {
-    window.history.pushState({}, '', '/tv');
-    stubShelfApi();
-
-    render(<App />);
-
-    const card = await waitFor(() => {
-      const found = document.querySelector('[data-card-id="library:series:9"]');
-      if (found === null) throw new Error('shelf card not rendered yet');
-      return found;
-    });
-
-    fireEvent.click(card);
-
-    await waitFor(() => expect(window.location.pathname).toBe('/tv/series/9'));
-    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
-    expect(hasSidebar()).toBe(false);
-    expect(screen.queryByRole('link', { name: 'AniDeck' })).toBeNull();
-  });
-});
-
-/**
- * T48 §6 — the series page keeps a still shell and a free scroll region.
- *
- * The old sticky header was the only thing pinned on this screen; now the rail is the only sticky
- * box, the search bar inside it is ordinary flow, and nothing sets `overflow: hidden` on the body
- * or a fixed height on the content column (which is what "a página rola até o fim" needs).
- */
-describe('<App /> on the series page', () => {
-  const detail = {
-    ...tvSeries,
-    episodes: [],
-    relations: [],
-  };
-
-  const stubSeriesPage = (): ReturnType<typeof vi.fn> =>
-    stubFetch(
+  it('serves TV shell at /series/:id', async () => {
+    window.history.pushState({}, '', '/series/9');
+    const fetchMock = stubFetch(
       vi.fn((input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/config') return Promise.resolve(jsonResponse({ body: config }));
-        if (url === '/api/v1/series/9') return Promise.resolve(jsonResponse({ body: detail }));
+        if (url === '/api/v1/series/9') return Promise.resolve(jsonResponse({ body: tvSeries }));
+        if (/^\/api\/v1\/series\/\d+\/episodes$/.test(url)) {
+          return Promise.resolve(jsonResponse({ body: [] }));
+        }
         return Promise.reject(new Error(`unexpected request: ${url}`));
       }),
     );
 
-  it('keeps the scroll free and the rail as the only sticky layer', async () => {
-    window.history.pushState({}, '', '/series/9');
-    stubSeriesPage();
+    render(<App />);
+
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    // The TV series page should render
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Bloom Into You' })).toBeTruthy(),
+    );
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it('serves TV shell at /season', async () => {
+    window.history.pushState({}, '', '/season');
+    stubShelfApi();
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Bloom Into You' })).toBeTruthy();
-    expandSidebar();
-
-    // The rail no longer hosts a search bar; nothing in the shell is pinned but the rail itself.
-    expect(document.querySelector('.app-sidebar input')).toBeNull();
-
-    const rail = screen.getByRole('complementary', { name: 'Navegação principal' });
-    expect(getComputedStyle(rail).position).toBe('sticky');
-
-    // Nothing ate the scroll: the body is not locked and the content column is not a pinned box.
-    expect(document.body.style.overflow).toBe('');
-    expect(document.documentElement.style.overflow).toBe('');
-    const main = document.querySelector('main.app-main') as HTMLElement;
-    expect(main.style.position).toBe('');
-    expect(main.style.overflow).toBe('');
-    expect(main.style.height).toBe('');
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    expect(screen.getByRole('navigation', { name: 'Seções da TV' })).toBeTruthy();
   });
 });

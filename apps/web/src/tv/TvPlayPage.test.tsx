@@ -176,11 +176,11 @@ function ShelfProbe(): ReactElement {
 
 const renderPlay = (state: unknown = playState()): void => {
   render(
-    <MemoryRouter initialEntries={[{ pathname: '/tv/play', state }]}>
+    <MemoryRouter initialEntries={[{ pathname: '/play', state }]}>
       <Routes>
-        <Route path="/tv/play" element={<TvPlayPage />} />
-        <Route path="/tv/series/:id" element={<SeriesProbe />} />
-        <Route path="/tv" element={<ShelfProbe />} />
+        <Route path="/play" element={<TvPlayPage />} />
+        <Route path="/series/:id" element={<SeriesProbe />} />
+        <Route path="/" element={<ShelfProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -252,9 +252,9 @@ describe('/tv/play — mounting the library', () => {
 
   it('destroys the player when the route goes away', async () => {
     const view = render(
-      <MemoryRouter initialEntries={[{ pathname: '/tv/play', state: playState() }]}>
+      <MemoryRouter initialEntries={[{ pathname: '/play', state: playState() }]}>
         <Routes>
-          <Route path="/tv/play" element={<TvPlayPage />} />
+          <Route path="/play" element={<TvPlayPage />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -327,7 +327,7 @@ describe('/tv/play — the way out', () => {
     // The fake answers `Escape` the way the library documents: it calls `onClose`.
     expect(mount.keys).toEqual(['Escape']);
     const landed = await screen.findByTestId('series-route');
-    expect(landed.textContent).toBe('/tv/series/2');
+    expect(landed.textContent).toBe('/series/2');
   });
 
   it('goes back to the series on the webOS back key too', async () => {
@@ -336,7 +336,7 @@ describe('/tv/play — the way out', () => {
 
     press('Unidentified', 461);
 
-    expect((await screen.findByTestId('series-route')).textContent).toBe('/tv/series/2');
+    expect((await screen.findByTestId('series-route')).textContent).toBe('/series/2');
   });
 
   it('falls back to the shelf when the answer carries no series', async () => {
@@ -367,7 +367,7 @@ describe('/tv/play — the way out', () => {
  */
 describe('/tv/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', () => {
   it('HOME → play → Escape → /tv, e nunca a página da série', async () => {
-    renderPlay(playState({ returnTo: '/tv' }));
+    renderPlay(playState({ returnTo: '/' }));
     await mounted();
 
     press('Escape');
@@ -377,33 +377,31 @@ describe('/tv/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', 
   });
 
   it('SÉRIE → play → Escape → /tv/series/2, e nunca a home', async () => {
-    renderPlay(playState({ returnTo: '/tv/series/2' }));
+    renderPlay(playState({ returnTo: '/series/2' }));
     await mounted();
 
     press('Escape');
 
-    expect((await screen.findByTestId('series-route')).textContent).toBe('/tv/series/2');
+    expect((await screen.findByTestId('series-route')).textContent).toBe('/series/2');
     expect(screen.queryByTestId('shelf-route')).toBeNull();
   });
 
   it('o estado carrega a origem, e o sem origem cai no fallback seguro', () => {
-    expect(readTvPlayState(playState({ returnTo: '/tv' }))?.returnTo).toBe('/tv');
-    expect(readTvPlayState(playState({ returnTo: '/tv/series/2' }))?.returnTo).toBe('/tv/series/2');
+    expect(readTvPlayState(playState({ returnTo: '/' }))?.returnTo).toBe('/');
+    expect(readTvPlayState(playState({ returnTo: '/series/2' }))?.returnTo).toBe('/series/2');
     // Um estado antigo (reload, deep link) não tem o campo: série quando há seriesId, senão /tv.
-    expect(readTvPlayState({ ...playState(), returnTo: undefined })?.returnTo).toBe('/tv/series/2');
+    expect(readTvPlayState({ ...playState(), returnTo: undefined })?.returnTo).toBe('/series/2');
     expect(
       readTvPlayState({ ...playState({ seriesId: null }), returnTo: undefined })?.returnTo,
-    ).toBe('/tv');
+    ).toBe('/');
   });
 
   it('destino inventado não vira rota: volta ao fallback do seriesId', () => {
     expect(readTvPlayState({ ...playState(), returnTo: 'https://evil.example/x' })?.returnTo).toBe(
-      '/tv/series/2',
+      '/series/2',
     );
     // Outra série também é inválida: a origem é a série que tocou.
-    expect(readTvPlayState({ ...playState(), returnTo: '/tv/series/99' })?.returnTo).toBe(
-      '/tv/series/2',
-    );
+    expect(readTvPlayState({ ...playState(), returnTo: '/series/99' })?.returnTo).toBe('/series/2');
   });
 
   it('o aviso sem destino de série diz «Voltar», não «Voltar para a série»', async () => {

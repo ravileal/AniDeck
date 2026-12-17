@@ -136,7 +136,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     setBrowsing(fieldOpen);
   }, [fieldOpen, setBrowsing]);
 
-  const current: DestinationId = pathname === '/tv/season' ? 'season' : 'library';
+  const current: DestinationId = pathname === '/season' ? 'season' : 'library';
   /** The item the route of the screen marks; the way in lands here, never on the first item. */
   const currentIndex = Math.max(
     0,
@@ -203,11 +203,11 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
        * nowhere to show its answers, so the press goes home first and the bar that mounts there
        * answers the request.
        */
-      if (pathname !== '/tv') {
+      if (pathname !== '/') {
         requestTvSearch();
         // Voltar with this search open owes the viewer the route they were browsing (defect 9).
         rememberSearchOrigin(`${pathname}${search}`);
-        navigate({ pathname: '/tv', search });
+        navigate({ pathname: '/', search });
         return;
       }
       claimRing('field');
@@ -230,7 +230,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
    * with nowhere to paint the answers.
    */
   useEffect(() => {
-    if (pathname !== '/tv') {
+    if (pathname !== '/') {
       discardTvSearchRequest();
       /*
        * The trip ended away from the wall (a result opened a preview, a series card was picked):
@@ -345,7 +345,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
        */
       claimRing('bar');
       if (id === 'season') {
-        navigate({ pathname: '/tv/season', search });
+        navigate({ pathname: '/season', search });
         return;
       }
       /* S54 item 3: «Biblioteca» while the search owns the wall leaves the search — clear +

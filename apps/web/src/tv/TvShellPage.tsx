@@ -94,8 +94,8 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const { pathname, search } = useLocation();
   const pickSection = useCallback(
     (_id: string): void => {
-      /* On `/tv` the pick is the screen itself: no navigation, no scroll (S54 items 3/5). */
-      if (pathname !== '/tv') navigate({ pathname: '/tv', search });
+      /* On `/` the pick is the screen itself: no navigation, no scroll (S54 items 3/5). */
+      if (pathname !== '/') navigate({ pathname: '/', search });
     },
     [navigate, pathname, search],
   );

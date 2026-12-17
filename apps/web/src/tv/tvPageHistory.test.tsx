@@ -17,13 +17,13 @@ function Probe(): ReactElement {
   return (
     <div>
       <span data-testid="result">{result}</span>
-      <button type="button" onClick={() => navigate({ pathname: '/tv', search: '?tv=1' })}>
+      <button type="button" onClick={() => navigate({ pathname: '/', search: '?tv=1' })}>
         go-a
       </button>
-      <button type="button" onClick={() => navigate({ pathname: '/tv/season', search: '?tv=1' })}>
+      <button type="button" onClick={() => navigate({ pathname: '/season', search: '?tv=1' })}>
         go-b
       </button>
-      <button type="button" onClick={() => navigate({ pathname: '/tv/series/1', search: '?tv=1' })}>
+      <button type="button" onClick={() => navigate({ pathname: '/series/1', search: '?tv=1' })}>
         go-c
       </button>
       <button type="button" onClick={() => setResult(history.popPrevious() ?? 'null')}>
@@ -41,9 +41,9 @@ const renderStack = (initial: string): void => {
     <MemoryRouter initialEntries={[initial]}>
       <TvPageHistoryProvider>
         <Routes>
-          <Route path="/tv" element={<Probe />} />
-          <Route path="/tv/season" element={<Probe />} />
-          <Route path="/tv/series/:id" element={<Probe />} />
+          <Route path="/" element={<Probe />} />
+          <Route path="/season" element={<Probe />} />
+          <Route path="/series/:id" element={<Probe />} />
         </Routes>
       </TvPageHistoryProvider>
     </MemoryRouter>,
@@ -74,7 +74,7 @@ describe('TvPageHistoryProvider', () => {
   });
 
   it('a deep link pops to the fallback, and to null with no fallback', () => {
-    renderStack('/tv/series/1?tv=1');
+    renderStack('/series/1?tv=1');
 
     press('pop-fallback');
     expect(result()).toBe('/tv?tv=1');
