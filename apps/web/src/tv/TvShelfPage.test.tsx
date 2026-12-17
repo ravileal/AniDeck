@@ -34,7 +34,7 @@ import type { TvEpisode, TvSeriesSummary, TvWatchAnswer } from './tvSeriesApi';
 import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
 
 /**
- * T37/F6 acceptance for `/tv` (S1 — the home as three poster walls, the search in an overlay).
+ * T37/F6 acceptance for `/` (S1 — the home as three poster walls, the search in an overlay).
  *
  * The screen the viewer asked for: «Lançando recentemente», «Continue assistindo» and «Biblioteca»
  * in the *same* grid, a search that opens over the page instead of replacing it, a tile that paints
@@ -278,7 +278,7 @@ const LocationProbe = (): ReactElement => {
 };
 
 /**
- * The route state `/tv/play` receives, flattened: the pair the player bar would paint plus the
+ * The route state `/play` receives, flattened: the pair the player bar would paint plus the
  * playback the press decided. `«»` when the route was mounted without one.
  */
 const PlayStateProbe = (): ReactElement => {
@@ -304,7 +304,7 @@ const PlayStateProbe = (): ReactElement => {
 
 const renderHome = (gridColumns?: number): void => {
   render(
-    <MemoryRouter initialEntries={['/tv?tv=1']}>
+    <MemoryRouter initialEntries={['/?tv=1']}>
       <TvShelfPage gridColumns={gridColumns} />
       <LocationProbe />
       <PlayStateProbe />
@@ -889,7 +889,7 @@ describe('<TvShelfPage /> — the vertical home', () => {
       ),
     );
     // A click on the pager is not a click on the card: no route change.
-    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('location').textContent).toBe('/?tv=1');
   });
 
   it('walks the row with ←/→ and crosses sections with ↑/↓', async () => {
@@ -1364,7 +1364,7 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
 
     // A click on the arrow pages the row and is not a click on the card: no route change.
     fireEvent.click(next as HTMLElement);
-    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('location').textContent).toBe('/?tv=1');
 
     // AFTER: the row fits again; the same press takes the arrows away with it.
     paintWidths(rowOf('Lançando recentemente'), 800, 800);
@@ -1496,7 +1496,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
     // The way back still remembers the exact card that was pressed.
     expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('recent:series:4');
     // Negative: the press never went through the series screen.
-    expect(screen.getByTestId('location').textContent).not.toMatch(/^\/tv\/series/);
+    expect(screen.getByTestId('location').textContent).not.toMatch(/^\/series/);
   });
 
   it('toca o episódio da banda de «Continue assistindo» com a mesma regra', async () => {
@@ -1540,7 +1540,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
     ).toHaveLength(1);
     // ...and opened the player on the watch's own answer, never the series page.
     expect(screen.getByTestId('play-state').textContent).toBe('4:40:deadbeef');
-    expect(screen.getByTestId('location').textContent).not.toMatch(/^\/tv\/series/);
+    expect(screen.getByTestId('location').textContent).not.toMatch(/^\/series/);
     expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('recent:series:4');
   });
 
@@ -1574,7 +1574,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
         'Preparando o player…',
       ),
     );
-    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('location').textContent).toBe('/?tv=1');
 
     // DEPOIS: playback mounted during the wait and the player opened on it.
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/play'), {
@@ -1599,7 +1599,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
       expect(screen.getByTestId('tv-shelf-play-pending').textContent?.trim()).not.toBe(''),
     );
     expect(screen.getByTestId('tv-shelf-play-pending').getAttribute('role')).toBe('alert');
-    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('location').textContent).toBe('/?tv=1');
     expect(screen.queryByTestId('play-state')?.textContent).toBe('');
   });
 
@@ -1627,7 +1627,7 @@ describe('<TvShelfPage /> — OK num episódio', () => {
 
     await waitFor(() => expect(playbackReads(calls, 40)).toBe(1));
     // DURING: nothing was navigated while the read is pending.
-    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('location').textContent).toBe('/?tv=1');
   });
 });
 
@@ -1856,7 +1856,7 @@ describe('<TvShelfPage /> — o anel de foco', () => {
 
 describe('<App /> in TV mode', () => {
   it('renders no title bar at all and mounts the home on /tv', async () => {
-    window.history.pushState({}, '', '/tv?tv=1');
+    window.history.pushState({}, '', '/?tv=1');
     stubApi({ series: [series({ id: 9 })] });
 
     render(<App />);

@@ -52,7 +52,7 @@ export function TvSeriesPage(): ReactElement {
    * keeps that promise: with only this page recorded, the shelf is still the way out.
    */
   const leaveToLibrary = useCallback((): void => {
-    navigate(history.popReturn('/tv'));
+    navigate(history.popReturn('/'));
   }, [history, navigate]);
 
   /**

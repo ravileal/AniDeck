@@ -25,7 +25,7 @@ import { TvPageHistoryProvider } from './tvPageHistory';
 /**
  * The shell of the TV mode: the opening frame and the **top bar**.
  *
- * The splash is a one-shot: it appears on the first paint of `/tv`, leaves when the listing answers
+ * The splash is a one-shot: it appears on the first paint of `/`, leaves when the listing answers
  * (or at the one-second ceiling), and never comes back on an internal navigation. The navigation is
  * the bar the operator approved — wordmark on the left, Biblioteca/Lançamentos/Buscar centred,
  * focus as a block of light, the search field in the bar itself — and the side rail is mounted
@@ -866,7 +866,7 @@ describe('the top bar replaces the rail', () => {
       // the document is taller than the visible viewport, that includes the document itself:
       // the shell slides up and the menu goes off-screen with the page stuck at the top. And
       // pinning the library section to the top threw the page up past the banner (S54 item 5):
-      // on `/tv` the pick is the screen itself, so the scroller does not move at all.
+      // on `/` the pick is the screen itself, so the scroller does not move at all.
       expect(intoView).not.toHaveBeenCalled();
       expect(scrollTopSets).toBe(0);
     } finally {
@@ -1210,7 +1210,7 @@ describe('the search lives in the bar and answers on the wall', () => {
   /*
    * Run anime-tracker-ui-v6, defect 9: «Buscar» from any route is a trip to the wall that paints the
    * answers. Voltar closes the search and gives the route the viewer was browsing back — never
-   * strands them on `/tv`.
+   * strands them on `/`.
    */
   it('Voltar closes a search opened from another route and gives that route back', async () => {
     stubApi(7);
@@ -1225,20 +1225,20 @@ describe('the search lives in the bar and answers on the wall', () => {
     const at = (): string => screen.getByTestId('tv-location').textContent ?? '';
 
     // ANTES: the viewer is browsing the season.
-    expect(at()).toBe('/tv/season?tv=1');
+    expect(at()).toBe('/season?tv=1');
 
-    // DURANTE: `s` asks for the field; the answers live on the wall, so the route becomes `/tv`.
+    // DURANTE: `s` asks for the field; the answers live on the wall, so the route becomes `/`.
     fireEvent.keyDown(window, { key: 's' });
-    await waitFor(() => expect(at()).toBe('/tv?tv=1'));
+    await waitFor(() => expect(at()).toBe('/?tv=1'));
     await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
     expect(document.activeElement).toBe(field());
 
     // DEPOIS: Voltar on the empty field closes the search and gives the season back.
     fireEvent.keyDown(field(), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
-    await waitFor(() => expect(at()).toBe('/tv/season?tv=1'));
+    await waitFor(() => expect(at()).toBe('/season?tv=1'));
     // NEGATIVO: the viewer was not left on the wall.
-    expect(at()).not.toBe('/tv?tv=1');
+    expect(at()).not.toBe('/?tv=1');
   });
 
   it('Escape limpa a busca e devolve o caret ao campo; o Escape seguinte volta à parede', async () => {
@@ -1292,8 +1292,8 @@ describe('the search lives in the bar and answers on the wall', () => {
 /**
  * Os dois defeitos que a revisão read-only da frente A mediu no navegador (manager id 116).
  *
- * `/tv` e `/tv/season` montam o MESMO shell e a MESMA barra: trocar de rota não remonta nada. O
- * pedido de busca era respondido num efeito de montagem, então «Buscar» na temporada levava a `/tv`
+ * `/` e `/season` montam o MESMO shell e a MESMA barra: trocar de rota não remonta nada. O
+ * pedido de busca era respondido num efeito de montagem, então «Buscar» na temporada levava a `/`
  * com o campo fechado — e o pedido ficava pendente, abrindo o campo sozinho na série (rota sem
  * parede para pintar respostas). O primeiro teste é o fluxo real; o segundo prova que a série não
  * herda pedido nenhum.
@@ -1334,7 +1334,7 @@ describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
     },
   ];
 
-  it('abre o campo ao escolher Buscar em /tv/season, sem o shell remontar', async () => {
+  it('abre o campo ao escolher Buscar em /season, sem o shell remontar', async () => {
     stubApi(1, threeAnimes);
     render(
       <MemoryRouter initialEntries={['/season']}>
@@ -1542,7 +1542,7 @@ describe('the open field: the cour first, the arrow back, one loading', () => {
  * returns to the menu — and the ring lands on the search item («Buscar»), never on Biblioteca.
  * Item 3: the search is its own screen: picking «Biblioteca» while it owns the wall goes back to
  * the library (today the pick is a no-op: the section anchor is absent from the search wall and
- * the shell, already on `/tv`, does not navigate — the search is read as the library itself).
+ * the shell, already on `/`, does not navigate — the search is read as the library itself).
  */
 describe('S54: só voltar/backspace volta ao menu, e Biblioteca sai da busca', () => {
   const anime = {
@@ -1866,7 +1866,7 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
     // ANTES: na temporada; DURANTE: chega à estante (Biblioteca) e aperta voltar num cartão.
     fireEvent.click(screen.getByRole('button', { name: 'ir à estante' }));
     await waitFor(() => expect(cards()).toHaveLength(7));
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1');
     expect(screen.queryByText(/temporada/)).toBeNull();
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Escape' });
 
@@ -1959,7 +1959,7 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
 
     // DEPOIS (1º voltar): a estante de novo COM a busca restaurada — termo e respostas,
     // campo fechado e menu de volta; nenhuma página pulada.
-    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1'));
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1'));
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy(),
     );
@@ -1971,7 +1971,7 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'Resultados para “ble”' })).toBeNull(),
     );
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1');
     expect(document.getElementById('tv-section-library')).not.toBeNull();
   });
 });

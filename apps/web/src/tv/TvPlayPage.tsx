@@ -118,7 +118,7 @@ export function TvPlayPage(): ReactElement {
    */
   const goNext = useCallback((): void => {
     if (next === null || state === null) return;
-    navigate('/tv/play', {
+    navigate('/play', {
       replace: true,
       state: tvPlayState({
         playback: next.playback,
@@ -161,7 +161,7 @@ export function TvPlayPage(): ReactElement {
       <TvPlayNotice
         message={failure}
         onLeave={leave}
-        backLabel={returnTo === '/tv' ? 'Voltar' : 'Voltar para a série'}
+        backLabel={returnTo === '/' ? 'Voltar' : 'Voltar para a série'}
         {...(state === null || target.key === null ? {} : { onRetry: retry })}
       />
     </section>

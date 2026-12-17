@@ -31,7 +31,7 @@ export function TvDetailShell({ children }: { children: ReactNode }): ReactEleme
         if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
         return;
       }
-      if (pathname !== '/tv') navigate({ pathname: '/tv', search });
+      if (pathname !== '/') navigate({ pathname: '/', search });
     },
     [navigate, pathname, search],
   );

@@ -107,8 +107,8 @@ export function returnToTv(win: Window, doc: Document): void {
     // Non-fatal: the navigation below still runs.
   }
   const { pathname, search } = win.location;
-  if (pathname !== '/tv') {
-    win.history.pushState({}, '', `/tv${search}`);
+  if (pathname !== '/') {
+    win.history.pushState({}, '', `/${search}`);
     const event =
       typeof globalThis.PopStateEvent === 'function'
         ? new globalThis.PopStateEvent('popstate', { state: {} })
@@ -119,8 +119,6 @@ export function returnToTv(win: Window, doc: Document): void {
 }
 
 /** Wire the listeners; returns the cleanup so tests (and a future hot reload) can detach them. */
-// This function has side effects (adds event listeners); prevent tree-shaking.
-/* @__NO_SIDE_EFFECTS__ */ false && installTvRelaunch({});
 
 export function installTvRelaunch({
   doc = document,

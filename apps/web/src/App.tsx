@@ -1,11 +1,10 @@
 import type { ReactElement } from 'react';
 import { Alert, Badge, Button, Spinner, ToastProvider } from '@ravileal/ui';
-import { BrowserRouter, useLocation } from 'react-router-dom';
+import { BrowserRouter } from 'react-router-dom';
 import { api } from './api/client';
 import type { ConfigResponseDTO } from './api/types';
 import { AppRoutes } from './routes';
 import { useApi } from './state/useApi';
-import { TvSplash } from './tv/TvSplash';
 
 /**
  * Config chips: prove the client wiring against the real `GET /config` contract and give the shell
@@ -43,7 +42,6 @@ export function ConfigLoading(): ReactElement {
  */
 function Shell(): ReactElement {
   const config = useApi((signal) => api.config({ signal }));
-  const { pathname, search } = useLocation();
 
   return (
     <div className="app-shell tv-mode" data-tv-mode="true">

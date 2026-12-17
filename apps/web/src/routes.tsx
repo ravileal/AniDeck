@@ -12,12 +12,12 @@ import { TvShelfPage } from './tv/TvShelfPage';
 
 /**
  * Route table of the shell — TV is now the only front.
- * Desktop routes (/series/:id, /queue, /scoring, /season, /anilist/:anilistId, /) are removed.
- * TV routes become root routes without the /tv prefix.
- * /tv redirects to / (302).
+ * Desktop routes are removed; TV routes live at root paths:
+ * `/` shelf, `/season`, `/series/:id`, `/anilist/:anilistId`, `/play`.
+ * The legacy `/tv*` paths redirect to their new equivalents.
  */
 
-/** Catch-all — stays inside the shell. */
+/** Catch-all — stays inside the TV shell. */
 export function NotFoundPage(): ReactElement {
   return (
     <EmptyState
@@ -32,6 +32,21 @@ export function NotFoundPage(): ReactElement {
   );
 }
 
+/*
+ * The two detail screens, wrapped once: `TvDetailShell` docks the bar beside them without
+ * moving a pixel of the page (they own the full viewport).
+ */
+const TV_PREVIEW = (
+  <TvDetailShell>
+    <TvPreviewPage />
+  </TvDetailShell>
+);
+const TV_SERIES = (
+  <TvDetailShell>
+    <TvSeriesPage />
+  </TvDetailShell>
+);
+
 export function AppRoutes(): ReactElement {
   return (
     <TvPageHistoryProvider>
@@ -45,8 +60,16 @@ export function AppRoutes(): ReactElement {
             </TvShellPage>
           }
         />
-        {/* /tv alias redirects to / */}
+        {/* /tv alias redirects to / (302) */}
         <Route path="/tv" element={<Navigate to="/" replace />} />
+        {/* Legacy /tv/* links redirect to the root routes */}
+        <Route path="/tv/season" element={<Navigate to="/season" replace />} />
+        <Route path="/tv/series/:id" element={<Navigate to="/series/:id" replace />} />
+        <Route
+          path="/tv/anilist/:anilistId"
+          element={<Navigate to="/anilist/:anilistId" replace />}
+        />
+        <Route path="/tv/play" element={<Navigate to="/play" replace />} />
         {/* Temporada tab */}
         <Route
           path="/season"
@@ -57,36 +80,11 @@ export function AppRoutes(): ReactElement {
           }
         />
         {/* TV series detail screen */}
-        <Route
-          path="/series/:id"
-          element={
-            <TvShellPage>
-              <TvDetailShell>
-                <TvSeriesPage />
-              </TvDetailShell>
-            </TvShellPage>
-          }
-        />
+        <Route path="/series/:id" element={TV_SERIES} />
         {/* TV AniList preview screen */}
-        <Route
-          path="/anilist/:anilistId"
-          element={
-            <TvShellPage>
-              <TvDetailShell>
-                <TvPreviewPage />
-              </TvDetailShell>
-            </TvShellPage>
-          }
-        />
+        <Route path="/anilist/:anilistId" element={TV_PREVIEW} />
         {/* Player page */}
-        <Route
-          path="/play"
-          element={
-            <TvShellPage>
-              <TvPlayPage />
-            </TvShellPage>
-          }
-        />
+        <Route path="/play" element={<TvPlayPage />} />
         {/* 404 - inside TV shell */}
         <Route
           path="*"

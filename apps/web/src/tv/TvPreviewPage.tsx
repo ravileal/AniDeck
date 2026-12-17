@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { fetchAnimePreview } from '../api/series';
 import type { AddMode } from '../api/series';
 import type { AnimePreviewDTO } from '../api/types';
-import { previewActions } from '../shared/preview/actions';
+import { previewActions } from './preview-screen/previewActions';
 import { useApi } from '../state/useApi';
 import { useAddToLibrary } from '../shared/preview/useAddToLibrary';
 import { usePreviewLeave } from './preview-screen/usePreviewLeave';

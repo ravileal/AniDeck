@@ -118,7 +118,7 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
 
   const openPreview = useCallback(
     (anime: AnimeMetadataDTO): void => {
-      navigate({ pathname: `/tv/anilist/${anime.anilistId}`, search });
+      navigate({ pathname: `/anilist/${anime.anilistId}`, search });
     },
     [navigate, search],
   );
@@ -126,7 +126,7 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
   /* S57: Voltar unwinds the visit stack (the shelf when reached from it); deep link falls back to it. */
   const history = useTvPageHistory();
   const leaveForShelf = useCallback((): void => {
-    navigate(history.popReturn(`/tv${search}`));
+    navigate(history.popReturn(`/${search}`));
   }, [history, navigate, search]);
 
   /* --- the ring -------------------------------------------------------------- */

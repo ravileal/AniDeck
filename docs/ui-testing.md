@@ -10,7 +10,7 @@ cliente e arquivo em disco).
 | camada | o que mede | o que **não** mede | onde vive |
 |---|---|---|---|
 | componente | DOM de **props fixas**: texto exato, `aria-label`, elemento presente/ausente, variável CSS preenchida | de onde veio o dado; geometria; animação correndo | `apps/web/src/**/*.test.tsx` |
-| matriz | **cada estado isolado** × o que deve e o que não deve existir | a passagem de um estado para outro | `apps/web/src/pages/queue-screen/episodeRowMatrix.test.tsx` |
+| matriz | **cada estado isolado** × o que deve e o que não deve existir | a passagem de um estado para outro | `apps/web/src/tv/episode/EpisodeCard.test.tsx` |
 | transição | **antes, durante e depois** de uma ação do usuário | o backend real | specs ao lado da tela que muda |
 | produção | a página real, com dado real, lida por seletor | nada que não esteja na tela | medição manual, registrada em `docs/conformance.md` |
 
@@ -47,7 +47,7 @@ essencial**: o verbo, o anel ou o giro. A coluna de status fica vazia: nenhuma p
 ("Fila de download", "Baixando", "Baixado", "Falhou"), nenhuma frase de espera
 ("aguardando…") e nenhuma contagem ("Faltam 9 min", "2 de 3", "Retentativas"). A fase
 "depois" devolve a legenda que o estado final prevê. A prova lê o `[data-episode-status]` vazio na
-fase "durante" e o texto de volta na fase "depois" em `SeriesPage.transitions.test.tsx`.
+fase "durante" e o texto de volta na fase "depois" em `apps/web/src/tv/episode/episodeFlow.test.tsx`.
 
 ## Regra do bug
 
@@ -91,20 +91,20 @@ nenhum. Um tipo pedido sem arquivo aparece como buraco nomeado — nunca como ve
 
 | tipo | o que mede | arquivo que cobre |
 | ---: | --- | --- |
-| 1 | variantes com limítrofes: percentual 0/1/99/100/100,4/negativo/>100/`null`/`undefined`/`NaN`, fase desconhecida, estado inesperado | `apps/web/src/pages/queue-screen/rowVariants.test.tsx` |
-| 2 | ausência: o que cada variante não pode mostrar (tag só na espera, legenda só com número, play ausente, sem info fora de falha) | `apps/web/src/pages/queue-screen/rowAbsence.test.tsx` |
-| 3 | interação: um clique, um handler, o payload certo (episódio, hash, ação); bloqueado não chama | `apps/web/src/pages/queue-screen/rowInteraction.test.tsx` |
-| 4 | proteção contra repetição: duplo clique/duplo submit, in-flight recusa o segundo clique | `apps/web/src/pages/queue-screen/rowRepetition.test.tsx` |
-| 5 | estado interno de UI: picker e modal de falha abrem/fecham, foco volta ao botão de origem | `apps/web/src/pages/queue-screen/rowModalCycle.test.tsx` |
-| 6 | ciclo assíncrono: carregando, sucesso, vazio, erro, nova tentativa, resposta fora de ordem | `apps/web/src/pages/queue-screen/rowAsyncCycle.test.tsx` |
-| 7 | dados degradados: campo `null`, fase ausente, estado inesperado, hub sem amostra | `apps/web/src/pages/queue-screen/rowDegradedData.test.tsx` |
-| 8 | acessibilidade: papel/nome, `disabled` × `aria-disabled`, foco inicial, `aria-live`, ordem de tab, nomes distintos entre banner e linha | `apps/web/src/pages/queue-screen/rowA11y.test.tsx` |
-| 9 | estilo observável: classe condicional, variável CSS exata, `prefers-reduced-motion` | `apps/web/src/pages/queue-screen/rowStyle.test.tsx` |
-| 10 | fronteira de erro: linha que lança não derruba a lista, fallback aparece, vizinhas continuam | `apps/web/src/pages/queue-screen/rowErrorBoundary.test.tsx` |
-| 11 | contrato DTO → visual: fixture gravada da api pelo mapeamento real (`episodeRowView`) | `apps/web/src/pages/queue-screen/rowDtoContract.test.tsx` |
-| 12 | conteúdo e formato PT-BR: `12%` sem espaço, vírgula decimal, plural, nenhum termo técnico | `apps/web/src/pages/queue-screen/rowFormat.test.tsx` |
-| 13 | determinismo: N renderizações com timer real, resultado não oscila | `apps/web/src/pages/queue-screen/rowDeterminism.test.tsx` |
+| 1 | variantes com limítrofes: percentual 0/1/99/100/100,4/negativo/>100/`null`/`undefined`/`NaN`, fase desconhecida, estado inesperado | `apps/web/src/tv/episode/EpisodeCard.test.tsx` |
+| 2 | ausência: o que cada variante não pode mostrar (tag só na espera, legenda só com número, play ausente, sem info fora de falha) | `apps/web/src/tv/episode/EpisodeCard.test.tsx` |
+| 3 | interação: um clique, um handler, o payload certo (episódio, hash, ação); bloqueado não chama | `apps/web/src/tv/episode/episodeFlow.test.tsx` |
+| 4 | proteção contra repetição: duplo clique/duplo submit, in-flight recusa o segundo clique | `apps/web/src/tv/episode/EpisodeCard.test.tsx` |
+| 5 | estado interno de UI: picker e modal de falha abrem/fecham, foco volta ao botão de origem | `apps/web/src/tv/episode/EpisodeCard.test.tsx` |
+| 6 | ciclo assíncrono: carregando, sucesso, vazio, erro, nova tentativa, resposta fora de ordem | `apps/web/src/tv/episode/episodeFlow.test.tsx` |
+| 7 | dados degradados: campo `null`, fase ausente, estado inesperado, hub sem amostra | `apps/web/src/tv/episode/state.test.ts` |
+| 8 | acessibilidade: papel/nome, `disabled` × `aria-disabled`, foco inicial, `aria-live`, ordem de tab, nomes distintos entre banner e linha | `apps/web/src/tv/episode/EpisodeCard.test.tsx` |
+| 9 | estilo observável: classe condicional, variável CSS exata, `prefers-reduced-motion` | `apps/web/src/tv/episode/EpisodeCard.test.tsx` |
+| 10 | fronteira de erro: linha que lança não derruba a lista, fallback aparece, vizinhas continuam | `apps/web/src/tv/episode/episodeFlow.test.tsx` |
+| 11 | contrato DTO → visual: fixture gravada da api pelo mapeamento real (`episodeRowView`) | `apps/web/src/tv/episode/state.test.ts` |
+| 12 | conteúdo e formato PT-BR: `12%` sem espaço, vírgula decimal, plural, nenhum termo técnico | `apps/web/src/tv/episode/copy.test.ts` |
+| 13 | determinismo: N renderizações com timer real, resultado não oscila | `apps/web/src/tv/episode/EpisodeCard.test.tsx` |
 
-O buraco também vale para a linha da **fila**: `RowBoundary` (tipo 10) embrulha cada card de
-`QueueList`, e o nome acessível do `×` do banner de troca ("Fechar aviso") não pode voltar a colidir
-com o "Dispensar <episódio>" da linha.
+Com o sunset do desktop (spec 55), a cobertura de linha de episódio vive na tela TV
+(`apps/web/src/tv/episode/`): os tipos 1–13 apontam para os testes atuais do card e do fluxo.
+

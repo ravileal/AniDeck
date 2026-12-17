@@ -54,7 +54,7 @@ export function SectionShell(props: SectionShellProps): ReactElement {
       stage.closeField();
       return;
     }
-    navigate({ pathname: action.getAttribute('data-to') ?? '/tv', search });
+    navigate({ pathname: action.getAttribute('data-to') ?? '/', search });
   };
 
   const onEmptyKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {

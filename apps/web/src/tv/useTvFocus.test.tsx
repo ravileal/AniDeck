@@ -410,7 +410,7 @@ describe('useTvFocus', () => {
   });
 
   it('keeps the DOM focus on the ring when a shelf appears above it', () => {
-    // `/tv` is live: "Na fila" shows up after the library already painted, and everything below it
+    // `/` is live: "Na fila" shows up after the library already painted, and everything below it
     // moves down one row. The ring must stay on the same *stop* and take the DOM focus with it,
     // otherwise the accent border and `document.activeElement` point at two different cards.
     const { rerender } = render(<Harness rows={[2]} rowIds={['library']} columns={2} />);
@@ -467,7 +467,7 @@ describe('useTvFocus', () => {
 
 const COLUMN_AXES = ['horizontal', 'vertical'] as const;
 
-/** `/tv/series/:id`'s shape: a chips row on the left, a vertical list of episodes on the right. */
+/** `/series/:id`'s shape: a chips row on the left, a vertical list of episodes on the right. */
 function ColumnsHarness({
   rows,
   initial = null,
@@ -774,7 +774,7 @@ describe('useTvFocus — the pointer and the presses of a screen still loading (
 
 describe('moveOnStopMap — a grid row (T51 §3)', () => {
   /**
-   * The shape `/tv/season` states: a header of two tabs, a wall of eleven posters that wraps into
+   * The shape `/season` states: a header of two tabs, a wall of eleven posters that wraps into
    * two lines of six, and a pager below. The wall is a `grid` row because neither a line nor a
    * column can describe it.
    */
@@ -839,7 +839,7 @@ describe('nearestInBand', () => {
   const banner = (y: number): StopBox => ({ x: 1076, y, width: 772, height: 125 });
 
   /**
-   * The geometry `/tv/season` really paints at 1920: six posters of 269 px over three tabs of 190,
+   * The geometry `/season` really paints at 1920: six posters of 269 px over three tabs of 190,
    * 216 and 235 px that start 690 px right of the wall's first column. The tabs are not aligned with
    * the posters, which is why the index never answered the question.
    */

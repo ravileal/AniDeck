@@ -29,7 +29,7 @@ function Probe(): ReactElement {
       <button type="button" onClick={() => setResult(history.popPrevious() ?? 'null')}>
         pop
       </button>
-      <button type="button" onClick={() => setResult(history.popReturn('/tv?tv=1'))}>
+      <button type="button" onClick={() => setResult(history.popReturn('/?tv=1'))}>
         pop-fallback
       </button>
     </div>
@@ -59,51 +59,51 @@ afterEach(cleanup);
 
 describe('TvPageHistoryProvider', () => {
   it('pops in access order and a second press before landing returns the same target', () => {
-    renderStack('/tv?tv=1');
+    renderStack('/?tv=1');
     press('go-b');
     press('go-c');
 
     // DURANTE: two pops with no navigation between them (the double-press window).
     press('pop');
-    expect(result()).toBe('/tv/season?tv=1');
+    expect(result()).toBe('/season?tv=1');
     press('pop');
 
     // DEPOIS: idempotent — the season entry was not popped by the second press.
-    expect(result()).toBe('/tv/season?tv=1');
-    expect(result()).not.toBe('/tv?tv=1');
+    expect(result()).toBe('/season?tv=1');
+    expect(result()).not.toBe('/?tv=1');
   });
 
   it('a deep link pops to the fallback, and to null with no fallback', () => {
     renderStack('/series/1?tv=1');
 
     press('pop-fallback');
-    expect(result()).toBe('/tv?tv=1');
+    expect(result()).toBe('/?tv=1');
     press('pop');
     expect(result()).toBe('null');
   });
 
   it('revisiting a page after popping to it records it again (forward is a new visit)', () => {
-    renderStack('/tv?tv=1');
+    renderStack('/?tv=1');
     press('go-b');
     press('pop');
-    expect(result()).toBe('/tv?tv=1');
+    expect(result()).toBe('/?tv=1');
 
     // The viewer actually goes back to A and forward to B again: B is visited anew.
     press('go-a');
     press('go-b');
     press('pop');
-    expect(result()).toBe('/tv?tv=1');
+    expect(result()).toBe('/?tv=1');
   });
 
   it('without a provider the consumer keeps the old fixed behavior', () => {
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <Probe />
       </MemoryRouter>,
     );
 
     press('pop-fallback');
-    expect(result()).toBe('/tv?tv=1');
+    expect(result()).toBe('/?tv=1');
     press('pop');
     expect(result()).toBe('null');
   });

@@ -178,7 +178,7 @@ describe('failed — a file the player refuses, a wait that broke', () => {
 
   /**
    * T83 §1, the systemic defect: "não perguntei" was read as "o player recusou". Every file row of
-   * `/tv/series/3` painted `Falhou: player_unavailable` for 26–75 ms on load (160 of 160), and a
+   * `/series/3` painted `Falhou: player_unavailable` for 26–75 ms on load (160 of 160), and a
    * read that failed or hung left 87 rows wrong for good. Absence of an answer is not a refusal.
    */
   it('is not failed when the file is on disk and nobody asked the player yet', () => {

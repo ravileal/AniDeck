@@ -16,7 +16,7 @@ import type { TvPlayState } from './tvPlayState';
 import { useTvPlayMount } from './useTvPlayMount';
 
 /**
- * T38 acceptance for `/tv/play`: the player mounted *inside* the app — plus T40 §2, which is about
+ * T38 acceptance for `/play`: the player mounted *inside* the app — plus T40 §2, which is about
  * what the host *asks* the library for: TV mode (no fullscreen, no (x)) and a real "Próximo
  * episódio" pill.
  *
@@ -26,7 +26,7 @@ import { useTvPlayMount } from './useTvPlayMount';
  *    the target derived from the playback, once, and destroys it on the way out;
  * 2. **keys are routed, not shared**: a press goes to `handleKey`, and only a consumed one is
  *    swallowed — a bubble listener registered by anyone else never sees it;
- * 3. **`onClose` is a route**: Esc/461 lands on `/tv/series/:id`, with the series id the answer
+ * 3. **`onClose` is a route**: Esc/461 lands on `/series/:id`, with the series id the answer
  *    carried, and never on a black screen;
  * 4. **`onReport` is the existing progress route**, POSTed from this origin with `X-Player-Token`.
  *
@@ -169,7 +169,7 @@ function SeriesProbe(): ReactElement {
   return <div data-testid="series-route">{location.pathname}</div>;
 }
 
-/** What `/tv` (the shelf) lands on, for the answer with no series. */
+/** What `/` (the shelf) lands on, for the answer with no series. */
 function ShelfProbe(): ReactElement {
   return <div data-testid="shelf-route">estante</div>;
 }
@@ -213,7 +213,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('/tv/play — mounting the library', () => {
+describe('/play — mounting the library', () => {
   it('mounts once with the base, the token and the torrent target of the answer', async () => {
     renderPlay();
 
@@ -280,7 +280,7 @@ describe('/tv/play — mounting the library', () => {
   });
 });
 
-describe('/tv/play — the remote', () => {
+describe('/play — the remote', () => {
   it('hands every key to the player and swallows only the ones it consumed', async () => {
     renderPlay();
     const mount = await mounted();
@@ -317,7 +317,7 @@ describe('/tv/play — the remote', () => {
   });
 });
 
-describe('/tv/play — the way out', () => {
+describe('/play — the way out', () => {
   it('goes back to the series on Escape, as a route', async () => {
     renderPlay();
     const mount = await mounted();
@@ -361,11 +361,11 @@ describe('/tv/play — the way out', () => {
 
 /**
  * Defeito 10 (run anime-tracker-ui-v6): o Voltar devolve o viewer à tela de **origem**. O estado da
- * rota carrega `returnTo` — `/tv` quando o play nasceu na home, `/tv/series/:id` quando nasceu na
+ * rota carrega `returnTo` — `/` quando o play nasceu na home, `/series/:id` quando nasceu na
  * página do anime — e o `readTvPlayState` sanea o campo: um estado sem ele (deep link, reload) ou
  * com um destino inventado cai no fallback seguro.
  */
-describe('/tv/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', () => {
+describe('/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', () => {
   it('HOME → play → Escape → /tv, e nunca a página da série', async () => {
     renderPlay(playState({ returnTo: '/' }));
     await mounted();
@@ -376,7 +376,7 @@ describe('/tv/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', 
     expect(screen.queryByTestId('series-route')).toBeNull();
   });
 
-  it('SÉRIE → play → Escape → /tv/series/2, e nunca a home', async () => {
+  it('SÉRIE → play → Escape → /series/2, e nunca a home', async () => {
     renderPlay(playState({ returnTo: '/series/2' }));
     await mounted();
 
@@ -413,7 +413,7 @@ describe('/tv/play — a origem do play (run anime-tracker-ui-v6, defeito 10)', 
   });
 });
 
-describe('/tv/play — progress', () => {
+describe('/play — progress', () => {
   it('writes the player report to the episode progress route, with the token', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -503,7 +503,7 @@ describe('/tv/play — progress', () => {
 /* T40 §2 — o modo TV pede TV, e a pill de próximo episódio existe             */
 /* ========================================================================== */
 
-describe('/tv/play — TV mode and the next episode (T40 §2)', () => {
+describe('/play — TV mode and the next episode (T40 §2)', () => {
   it('asks the library for TV mode and for the next episode pill', async () => {
     renderPlay();
     const mount = await mounted();
@@ -631,7 +631,7 @@ describe('the desktop player', () => {
 /* Regressão: o player que não carrega não pode virar spinner eterno          */
 /* ========================================================================== */
 
-describe('/tv/play — a player the route cannot load', () => {
+describe('/play — a player the route cannot load', () => {
   /**
    * Measured on the live TV: the answer carried `http://player.localhost`, which resolves to the
    * TV's own loopback, so the library mounted and `readyState` stayed `0` with nothing on screen
@@ -674,7 +674,7 @@ describe('/tv/play — a player the route cannot load', () => {
 /* Spec 03, item 6 — the mount's own error branches and a next with no playback */
 /* ========================================================================== */
 
-describe('/tv/play — a next episode that cannot be played', () => {
+describe('/play — a next episode that cannot be played', () => {
   it('offers no pill and opens nothing when the next episode has no playback', async () => {
     // `stubApi({next:null})` is the answer `/playback` gives for an episode with no file or stream.
     stubApi({ next: null });
@@ -829,7 +829,7 @@ const paintedColors = (value: string): Array<[number, number, number]> => {
 const chromatic = (value: string): Array<[number, number, number]> =>
   paintedColors(value).filter(([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) > 8);
 
-describe('/tv/play — slider limpo e fill azul (run anime-tracker-ui-v8, defeitos 1 e 2)', () => {
+describe('/play — slider limpo e fill azul (run anime-tracker-ui-v8, defeitos 1 e 2)', () => {
   it('a folha não pinta mais a banda/shadow colorido da marca em estado nenhum', () => {
     const source = playCss();
     expect(source).not.toBe('');

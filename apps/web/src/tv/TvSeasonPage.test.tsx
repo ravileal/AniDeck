@@ -251,7 +251,7 @@ const LocationProbe = (): ReactElement => {
 
 const renderSeason = (props: { gridColumns?: number } = {}): void => {
   render(
-    <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+    <MemoryRouter initialEntries={['/season?tv=1']}>
       <TvSeasonPage {...props} />
       <LocationProbe />
     </MemoryRouter>,
@@ -261,7 +261,7 @@ const renderSeason = (props: { gridColumns?: number } = {}): void => {
 /** The screen with the bar owning the ring (`ringOwner === 'bar'`), as the shell states it. */
 const renderSeasonWithBar = (props: { gridColumns?: number } = {}): void => {
   render(
-    <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+    <MemoryRouter initialEntries={['/season?tv=1']}>
       <TvStageContext.Provider value={{ ...NO_STAGE, hasRail: true, ringOwner: 'bar' }}>
         <TvSeasonPage {...props} />
       </TvStageContext.Provider>
@@ -903,7 +903,7 @@ describe('<TvSeasonPage /> — the remote', () => {
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
     press('Escape');
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1');
   });
 
   it('reads the same route for the back key, which arrives as keyCode 461', async () => {
@@ -912,7 +912,7 @@ describe('<TvSeasonPage /> — the remote', () => {
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
     press('Unidentified', 461);
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1');
   });
 
   /*
@@ -931,7 +931,7 @@ describe('<TvSeasonPage /> — the remote', () => {
       );
     }
     render(
-      <MemoryRouter initialEntries={['/tv?tv=1']}>
+      <MemoryRouter initialEntries={['/?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
             <Route
@@ -952,11 +952,11 @@ describe('<TvSeasonPage /> — the remote', () => {
     // ANTES: na estante; DURANTE: abre a temporada e aperta o voltar do controle.
     fireEvent.click(screen.getByRole('button', { name: 'ir à temporada' }));
     await waitFor(() => expect(tiles()).toHaveLength(2));
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/season?tv=1');
     press('Unidentified', 461);
 
     // DEPOIS: a estante acessada, sem temporada montada.
-    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1'));
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1'));
     expect(screen.getByText(/estante/)).toBeTruthy();
     expect(tiles()).toHaveLength(0);
   });
@@ -974,7 +974,7 @@ describe('← on the wall opens the bar (T66 §1)', () => {
     stubApi({ pages: { '*': () => ({ entries: cour(7), hasNext: false }) } });
 
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvShellPage>
           <TvSeasonPage gridColumns={3} />
         </TvShellPage>
@@ -1035,7 +1035,7 @@ describe('← on the wall opens the bar (T66 §1)', () => {
     stubApi({ pages: { '*': () => ({ entries: cour(7), hasNext: false }) } });
 
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvShellPage>
           <TvSeasonPage gridColumns={3} />
         </TvShellPage>
@@ -1074,7 +1074,7 @@ describe('← on the wall opens the bar (T66 §1)', () => {
 });
 
 /**
- * O verde do accent saiu de /tv/season (run anime-tracker-ui-v6, defeito 5): item, aba e botão de
+ * O verde do accent saiu de /season (run anime-tracker-ui-v6, defeito 5): item, aba e botão de
  * ação vestem a marca — gradiente de 3 px para foco, `--tv-brand-grad` com a tinta da página para o
  * estado ativo. A folha é lida como escrita (jsdom não resolve `var()`), e a folha inteira não pode
  * citar o token antigo.

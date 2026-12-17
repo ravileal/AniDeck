@@ -3940,13 +3940,13 @@
       "statements": 10
     },
     "apps/web/src/App.tsx": {
-      "lines": 79,
-      "functionLines": 26,
+      "lines": 77,
+      "functionLines": 25,
       "complexity": 2,
       "cognitive": 1,
       "depth": 0,
       "params": 1,
-      "statements": 3
+      "statements": 2
     },
     "apps/web/src/api/client.test.ts": {
       "complexity": 6,
@@ -4652,22 +4652,13 @@
       "statements": 12
     },
     "apps/web/src/routes.tsx": {
-      "lines": 102,
-      "functionLines": 68,
+      "lines": 100,
+      "functionLines": 51,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
       "params": 0,
       "statements": 1
-    },
-    "apps/web/src/shared/failure/failureReason.ts": {
-      "lines": 66,
-      "functionLines": 7,
-      "complexity": 5,
-      "cognitive": 3,
-      "depth": 1,
-      "params": 1,
-      "statements": 5
     },
     "apps/web/src/shared/icons.tsx": {
       "lines": 229,
@@ -4677,15 +4668,6 @@
       "depth": 0,
       "params": 1,
       "statements": 1
-    },
-    "apps/web/src/shared/preview/actions.ts": {
-      "lines": 112,
-      "functionLines": 29,
-      "complexity": 3,
-      "cognitive": 2,
-      "depth": 1,
-      "params": 2,
-      "statements": 5
     },
     "apps/web/src/shared/preview/useAddToLibrary.ts": {
       "lines": 53,
@@ -4705,15 +4687,6 @@
       "params": 1,
       "statements": 8
     },
-    "apps/web/src/shared/search/suggestions.ts": {
-      "lines": 146,
-      "functionLines": 19,
-      "complexity": 6,
-      "cognitive": 7,
-      "depth": 2,
-      "params": 3,
-      "statements": 10
-    },
     "apps/web/src/state/useApi.test.tsx": {
       "complexity": 2,
       "cognitive": 0,
@@ -4729,15 +4702,6 @@
       "depth": 1,
       "params": 2,
       "statements": 13
-    },
-    "apps/web/src/test/episodeRowHarness.tsx": {
-      "lines": 176,
-      "functionLines": 58,
-      "complexity": 10,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 1,
-      "statements": 4
     },
     "apps/web/src/test/fakeEventSource.ts": {
       "lines": 64,
@@ -4832,10 +4796,10 @@
     },
     "apps/web/src/tv/TvPreviewPage.test.tsx": {
       "complexity": 7,
-      "cognitive": 4,
-      "depth": 1,
+      "cognitive": 7,
+      "depth": 3,
       "params": 2,
-      "statements": 11
+      "statements": 15
     },
     "apps/web/src/tv/TvPreviewPage.tsx": {
       "lines": 135,
@@ -5000,15 +4964,6 @@
       "depth": 1,
       "params": 2,
       "statements": 37
-    },
-    "apps/web/src/tv/components/icons.tsx": {
-      "lines": 36,
-      "functionLines": 9,
-      "complexity": 1,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 0,
-      "statements": 1
     },
     "apps/web/src/tv/components/tv-rail/railItems.tsx": {
       "lines": 90,
@@ -5641,15 +5596,6 @@
       "params": 1,
       "statements": 7
     },
-    "apps/web/src/tv/failure-modal/failureReason.ts": {
-      "lines": 66,
-      "functionLines": 7,
-      "complexity": 5,
-      "cognitive": 3,
-      "depth": 1,
-      "params": 1,
-      "statements": 5
-    },
     "apps/web/src/tv/failure/tvFailureReason.ts": {
       "lines": 44,
       "functionLines": 7,
@@ -5964,15 +5910,6 @@
       "depth": 1,
       "params": 3,
       "statements": 14
-    },
-    "apps/web/src/tv/icons/tvIcons.tsx": {
-      "lines": 58,
-      "functionLines": 9,
-      "complexity": 1,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 0,
-      "statements": 1
     },
     "apps/web/src/tv/preview-screen/previewActions.ts": {
       "lines": 82,
@@ -7014,7 +6951,7 @@
       "statements": 14
     },
     "apps/web/src/tv/tvRelaunch.ts": {
-      "lines": 180,
+      "lines": 178,
       "functionLines": 56,
       "complexity": 6,
       "cognitive": 4,
@@ -7953,10 +7890,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.742,
-    "clones": 23,
-    "lines": 76145,
-    "tokens": 430719,
+    "percentage": 0.257,
+    "clones": 16,
+    "lines": 75479,
+    "tokens": 427912,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -7964,13 +7901,6 @@
         "lines": 12,
         "instances": 2,
         "where": "apps/web/src/tv/shelf-screen/EpisodeRow.tsx:15-26 <-> apps/web/src/tv/shelf-screen/ShelfSection.tsx:19-31"
-      },
-      {
-        "key": "03e4fe39065075fb",
-        "tokens": 217,
-        "lines": 49,
-        "instances": 3,
-        "where": "apps/web/src/shared/failure/failureReason.ts:18-66 <-> apps/web/src/tv/failure-modal/failureReason.ts:18-66"
       },
       {
         "key": "04d3270d8b5de88e",
@@ -7985,13 +7915,6 @@
         "lines": 11,
         "instances": 2,
         "where": "apps/web/src/tv/tvSeries.css:884-894 <-> apps/web/src/tv/tvSeries.css:963-973"
-      },
-      {
-        "key": "203f57e72d7fb49b",
-        "tokens": 103,
-        "lines": 34,
-        "instances": 2,
-        "where": "apps/web/src/shared/preview/actions.ts:17-50 <-> apps/web/src/tv/preview-screen/previewActions.ts:18-51"
       },
       {
         "key": "47e1e9e8725ac5b2",
@@ -8015,13 +7938,6 @@
         "where": "apps/web/src/tv/shelf-screen/shelf.css:331-344 <-> apps/web/src/tv/tv.css:282-296"
       },
       {
-        "key": "61aa1638172171df",
-        "tokens": 105,
-        "lines": 36,
-        "instances": 2,
-        "where": "apps/web/src/tv/components/icons.tsx:1-36 <-> apps/web/src/tv/icons/tvIcons.tsx:1-27"
-      },
-      {
         "key": "66b247fbb11cab7d",
         "tokens": 74,
         "lines": 11,
@@ -8029,32 +7945,11 @@
         "where": "apps/web/src/tv/shelf-screen/shelf.css:334-344 <-> apps/web/src/tv/tvSeries.css:337-347"
       },
       {
-        "key": "6eeeafbae2994f89",
-        "tokens": 98,
-        "lines": 24,
-        "instances": 2,
-        "where": "apps/web/src/shared/icons.tsx:120-143 <-> apps/web/src/tv/icons/tvIcons.tsx:35-58"
-      },
-      {
-        "key": "720ebaff31275c28",
-        "tokens": 160,
-        "lines": 33,
-        "instances": 2,
-        "where": "apps/web/src/shared/preview/actions.ts:80-112 <-> apps/web/src/tv/preview-screen/previewActions.ts:50-82"
-      },
-      {
         "key": "7b59eefc1f6aefde",
         "tokens": 75,
         "lines": 12,
         "instances": 6,
         "where": "apps/web/src/tv/shelf-screen/shelf.css:333-342 <-> apps/web/src/tv/tvSeason.css:162-171"
-      },
-      {
-        "key": "7c66d2a4dd58dba3",
-        "tokens": 830,
-        "lines": 146,
-        "instances": 2,
-        "where": "apps/web/src/shared/search/suggestions.ts:1-146 <-> apps/web/src/tv/search/suggestions.ts:1-146"
       },
       {
         "key": "852e403aa10806d9",

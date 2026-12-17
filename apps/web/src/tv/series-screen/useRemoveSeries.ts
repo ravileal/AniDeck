@@ -47,7 +47,7 @@ export function useRemoveSeries(options: RemoveSeriesOptions): RemoveSeries {
         new Promise<void>((resolve) => window.setTimeout(resolve, REMOVAL_ANIMATION_MS)),
       ]);
       if (!alive.current) return;
-      navigate('/tv');
+      navigate('/');
     } catch (reason: unknown) {
       if (!alive.current) return;
       setRemovingSeries(false);

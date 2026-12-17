@@ -7,7 +7,7 @@ import { installTvRelaunch } from './tvRelaunch';
  * `webos/appinfo.json` declares `handlesRelaunch: true`, so the platform hands the second tap on
  * the launcher icon to the running document as a `webOSRelaunch` event. The app is the remote page
  * served by the tracker, not the shell, so without a listener the tap does nothing. These tests pin
- * the two states (relaunch while away from `/tv`, relaunch already on `/tv`), the desktop negative,
+ * the two states (relaunch while away from `/`, relaunch already on `/`), the desktop negative,
  * the visibility path that must not reload, the cleanup, and the beacons the field diagnosis reads:
  * `stage=app&boot=1` once and one `stage=relaunch&event=…` line per lifecycle signal, with the
  * webOS window activation running before the route changes.
@@ -94,7 +94,7 @@ describe('installTvRelaunch', () => {
 
   it('keeps the current /tv route and does not push a duplicate history entry', () => {
     setTvPlatform();
-    setLocation('/tv?tv=1');
+    setLocation('/?tv=1');
     const push = vi.spyOn(window.history, 'pushState');
     const button = appendFocusable();
 
@@ -189,7 +189,7 @@ describe('lifecycle beacons', () => {
     cleanup?.();
     cleanup = null;
     setTvPlatform();
-    setLocation('/tv?tv=1');
+    setLocation('/?tv=1');
 
     cleanup = installTvRelaunch();
 
@@ -238,7 +238,7 @@ describe('lifecycle beacons', () => {
 
   it('beacons visibilitychange with the state, focus, pageshow and beforeunload', () => {
     setTvPlatform();
-    setLocation('/tv?tv=1');
+    setLocation('/?tv=1');
 
     setVisibility('hidden');
     const diag = lastDiag();

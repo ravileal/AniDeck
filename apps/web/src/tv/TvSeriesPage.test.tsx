@@ -54,7 +54,7 @@ import { readTvPlayState, tvPlayState } from './tvPlayState';
 import type { TvPlayState } from './tvPlayState';
 
 /**
- * T37/F5+S2 acceptance for `/tv/series/:id` (S4).
+ * T37/F5+S2 acceptance for `/series/:id` (S4).
  *
  * The screen answers five questions and this file asks them in that order: *where does the list
  * open* (the three situations of the spec), *what does a row say* (still, seal, circle, or the
@@ -229,7 +229,7 @@ const playbackHandlers = (series: TvSeriesDetail): Record<string, Handler> => {
 };
 
 /**
- * A probe for `/tv/play` (T38). The player route is *another* route of this app now, so "OK opened
+ * A probe for `/play` (T38). The player route is *another* route of this app now, so "OK opened
  * the player" is observable as a navigation — and what matters is the state it received: the target
  * the mount will use, the episode that reports progress and the api's subtitle verdict.
  */
@@ -243,7 +243,7 @@ function PlayProbe(): ReactElement {
   );
 }
 
-/** The state `/tv/play` received, or `null` while the series screen is still up. */
+/** The state `/play` received, or `null` while the series screen is still up. */
 const playState = (): TvPlayState | null => {
   const node = screen.queryByTestId('play-route');
   if (node === null) return null;
@@ -257,7 +257,7 @@ const renderPage = (series: TvSeriesDetail = detail()): void => {
     ...playbackHandlers(series),
   });
   render(
-    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+    <MemoryRouter initialEntries={[`/series/${series.id}`]}>
       <Routes>
         <Route path="/series/:id" element={<TvSeriesPage />} />
         {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
@@ -267,14 +267,14 @@ const renderPage = (series: TvSeriesDetail = detail()): void => {
   );
 };
 
-/** The screen inside a router that *has* a shelf, so "back to `/tv`" can be observed as a route. */
+/** The screen inside a router that *has* a shelf, so "back to `/`" can be observed as a route. */
 const renderWithShelf = (series: TvSeriesDetail = detail()): void => {
   stubFetch({
     [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
     ...playbackHandlers(series),
   });
   render(
-    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+    <MemoryRouter initialEntries={[`/series/${series.id}`]}>
       <Routes>
         <Route path="/" element={<p>estante</p>} />
         <Route path="/series/:id" element={<TvSeriesPage />} />
@@ -292,7 +292,7 @@ const renderPageWithBar = (series: TvSeriesDetail = detail()): void => {
     ...playbackHandlers(series),
   });
   render(
-    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+    <MemoryRouter initialEntries={[`/series/${series.id}`]}>
       <TvStageContext.Provider value={{ ...NO_STAGE, hasRail: true, ringOwner: 'bar' }}>
         <Routes>
           <Route path="/series/:id" element={<TvSeriesPage />} />
@@ -1390,13 +1390,13 @@ describe('<TvSeriesPage /> — the screen', () => {
     function IrParaSerie(): ReactElement {
       const navigate = useNavigate();
       return (
-        <button type="button" onClick={() => navigate(`/tv/series/${series.id}`)}>
+        <button type="button" onClick={() => navigate(`/series/${series.id}`)}>
           ir à série
         </button>
       );
     }
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
             <Route
@@ -1442,13 +1442,13 @@ describe('<TvSeriesPage /> — the screen', () => {
     function IrParaSerie(): ReactElement {
       const navigate = useNavigate();
       return (
-        <button type="button" onClick={() => navigate(`/tv/series/${series.id}`)}>
+        <button type="button" onClick={() => navigate(`/series/${series.id}`)}>
           ir à série
         </button>
       );
     }
     render(
-      <MemoryRouter initialEntries={['/tv?tv=1']}>
+      <MemoryRouter initialEntries={['/?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
             <Route
@@ -1483,7 +1483,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(screen.queryByText(/temporada/)).toBeNull();
   });
 
-  it('opens /tv/play inside the app with the torrent target and the PT-BR verdict, with no translate flag', async () => {
+  it('opens /play inside the app with the torrent target and the PT-BR verdict, with no translate flag', async () => {
     renderPage();
 
     const region = await episodesRegion();
@@ -3423,7 +3423,7 @@ describe('<TvSeriesPage /> — o anel fecha no raio do botão (run anime-tracker
 });
 
 /**
- * Run anime-tracker-ui-v7, defeito 8: `/tv/series/:id` painted no surface behind the bar (the shell
+ * Run anime-tracker-ui-v7, defeito 8: `/series/:id` painted no surface behind the bar (the shell
  * already does not), but the art started *below* it, so the viewer read a flat strip of `--bg` as
  * "the bar has a background". The art is fixed to the viewport, like the preview's, and reaches the
  * first pixel; the bar itself stays transparent.
@@ -4311,7 +4311,7 @@ describe('<TvSeriesPage /> — o loading da remoção é no botão (T74)', () =>
   /**
    * T83 §3 — the intermittent removal, reproduced deterministically.
    *
-   * The reviewer measured, on two of six removals of `/tv/series/10`: the ring left the row 375 ms
+   * The reviewer measured, on two of six removals of `/series/10`: the ring left the row 375 ms
    * after the press and appeared on **another** one, and the `Baixar` that came back never took the
    * focus. The cause is the screen's own "on deck" heuristic: the ring follows the episode the api
    * says the viewer stopped on until the first interaction, and a press on a *control* moves nothing
@@ -4660,7 +4660,7 @@ describe('<TvSeriesPage /> — the preparing phase holds the loading (T71)', () 
 // ---------------------------------------------------------------------------
 
 /**
- * The bug measured on the live TV (`/tv/series/4`, 13 episodes): the screen had been open for hours,
+ * The bug measured on the live TV (`/series/4`, 13 episodes): the screen had been open for hours,
  * the files of several episodes were deleted by another client, and every row still answered
  * `data-playable="true"` — the playback map only ever grew, so the answer an episode had *before* the
  * delete kept being painted. On the rows whose `hasFile` the api had already dropped that left a card
@@ -6532,7 +6532,7 @@ describe('<TvSeriesPage /> — a barra superior', () => {
       ...playbackHandlers(series),
     });
     render(
-      <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+      <MemoryRouter initialEntries={[`/series/${series.id}`]}>
         <TvStageProvider>
           <TvTopNav onPick={() => undefined} />
           <Routes>

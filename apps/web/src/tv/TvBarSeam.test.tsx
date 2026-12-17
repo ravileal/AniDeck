@@ -75,7 +75,7 @@ const stubWall = (): void => {
 
 const renderShell = (): void => {
   render(
-    <MemoryRouter initialEntries={['/tv?tv=1']}>
+    <MemoryRouter initialEntries={['/?tv=1']}>
       <TvShellPage>
         <TvShelfPage gridColumns={3} />
       </TvShellPage>

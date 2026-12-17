@@ -59,7 +59,7 @@ export function TvPageHistoryProvider({ children }: { children: ReactNode }): Re
   const current = useRef<string>('');
 
   useEffect(() => {
-    if (!pathname.startsWith('/tv')) return;
+    if (!pathname.startsWith('/')) return;
     current.current = here;
     const pages = stack.current;
     if (pages[pages.length - 1] !== here) pages.push(here);
