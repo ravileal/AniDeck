@@ -8908,14 +8908,14 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 13
+      "statements": 14
     },
     "apps/web/src/tv/tvRelaunch.ts": {
-      "lines": 166,
+      "lines": 180,
       "functionLines": 56,
       "complexity": 6,
       "cognitive": 4,
-      "depth": 1,
+      "depth": 2,
       "params": 2,
       "statements": 16
     },
@@ -9852,8 +9852,8 @@
     "keyVersion": 2,
     "percentage": 0.209,
     "clones": 16,
-    "lines": 92605,
-    "tokens": 516427,
+    "lines": 92619,
+    "tokens": 516449,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

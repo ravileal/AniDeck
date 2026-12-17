@@ -44,9 +44,19 @@ interface TvRelaunchEnvironment {
  * Relaunch is a platform behavior (webOS), not a layout mode. A desktop browser previewing /tv
  * must keep normal tab-switch behavior; only the real TV platform gets yanked back to /tv on
  * resume/relaunch.
+ *
+ * Some desktop browsers/extensions may inject "webOS" in the UA; we also require a coarse
+ * pointer (no mouse) and no hover capability — real TV remotes match both.
  */
 function isTvPlatform(win: Window): boolean {
-  return TV_USER_AGENT.test(win.navigator.userAgent);
+  if (!TV_USER_AGENT.test(win.navigator.userAgent)) return false;
+  try {
+    const mq = win.matchMedia('(pointer:fine), (hover:hover)');
+    if (mq.matches) return false; // desktop-like input
+  } catch {
+    // matchMedia not available or threw; fall back to UA only
+  }
+  return true;
 }
 
 /**
@@ -109,6 +119,9 @@ export function returnToTv(win: Window, doc: Document): void {
 }
 
 /** Wire the listeners; returns the cleanup so tests (and a future hot reload) can detach them. */
+// This function has side effects (adds event listeners); prevent tree-shaking.
+/* @__NO_SIDE_EFFECTS__ */ false && installTvRelaunch({});
+
 export function installTvRelaunch({
   doc = document,
   win = doc.defaultView,
