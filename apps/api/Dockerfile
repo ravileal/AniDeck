@@ -63,7 +63,17 @@ RUN pnpm --filter @ravileal/anideck-api deploy --prod --legacy /deploy
 
 FROM node:26-slim AS runtime
 
-ARG APP_VERSION=0.0.0
+# No silent 0.0.0 default: the release pipeline passes APP_VERSION as a build arg and mirrors it in
+# the OCI labels. When omitted (local dev build), the api resolves the version from
+# apps/api/package.json instead; an invalid APP_VERSION fails the boot instead of reporting stale data.
+ARG APP_VERSION
+ARG APP_REVISION=
+ARG APP_SOURCE=
+
+LABEL org.opencontainers.image.title="anideck-api" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${APP_REVISION}" \
+      org.opencontainers.image.source="${APP_SOURCE}"
 
 ENV NODE_ENV=production \
     API_PORT=8481 \

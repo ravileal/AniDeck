@@ -70,9 +70,9 @@ export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
 /** Subtitle signal produced by the release-title parser. */
 export type SubtitleVerdict = 'ptbr' | 'multi' | 'eng' | 'raw' | 'unknown';
 
-/** `GET /health` — always 200; dependencies are reported instead of thrown. */
+/** `GET /health` — 200 healthy / 503 unhealthy; dependency failures are reported, never thrown. */
 export interface HealthResponseDTO {
-  status: 'ok';
+  status: 'ok' | 'unhealthy';
   db: 'ok' | 'down';
   hub: 'ok' | 'down';
   version: string;

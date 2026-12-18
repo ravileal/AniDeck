@@ -303,9 +303,9 @@ that publishes to it. There is no host cron and no side channel — the hub owns
 
 The api treats the hub as best-effort and keeps the local truth in SQLite.
 
-- **Boot / `/health`:** the api still starts and `/health` is always 200, with `"hub":"down"`.
-  The dashboard separates "api is alive" from "hub is reachable"; the container healthcheck
-  asserts only the former.
+- **Boot / `/health`:** the api still starts and `/health` reports the dependency honestly: with
+  `"hub":"down"` it answers HTTP 503 and `"status":"unhealthy"`. The api keeps serving local reads
+  and writes; the healthcheck and deploy gate see the dependency failure instead of a false 200.
 - **Grab:** `EventPublisher` retries once on a transport error, then returns
   `{eventId:null,status:0}` instead of throwing. The queue row stays `queued` with
   `lastError='hub_unavailable'`; the endpoint answers 202. Once the hub is back, cancel the
@@ -326,7 +326,7 @@ The api treats the hub as best-effort and keeps the local truth in SQLite.
 
 | Failure | Observable | Behaviour | Recovery |
 |---|---|---|---|
-| Hub down at boot | `/health` has `"hub":"down"`; api healthy | api keeps serving reads/writes; publishes return `eventId:null` | start hub; retry the queue row |
+| Hub down at boot | `/health` answers 503 with `"status":"unhealthy"` and `"hub":"down"` | api keeps serving reads/writes; publishes return `eventId:null` | start hub; retry the queue row |
 | Hub down during import publish | `media.imported` missing; import still succeeded | logged, not retried | re-publish manually or wait for the next import; DB is correct |
 | Hub webhook non-2xx | hub `deliveries` shows attempts/backoff | hub retries (`max_attempts=5`, `backoff_ms=2000`) | fix api, let it retry; delivery is idempotent |
 | Wrong HMAC secret | webhook answers 401 | hub retries then gives up | set the same secret in `HUB_SUBSCRIBER_SECRET` and `events.json` |
@@ -339,7 +339,7 @@ The api treats the hub as best-effort and keeps the local truth in SQLite.
 | AniList down / 429 | metadata/add returns an error (Nest 500) | client retries one 429, then typed error | retry later; cached answers still serve |
 | Indexer feed drift | probe fails / `IndexerUnavailableError` | adapters reject instead of silently returning fewer rows | fix adapter/fixture; probes catch drift weekly |
 | Disk full / permission denied | import `failed` | exception is non-retryable and gets blocklisted | free space/fix ownership, then clear that infohash from the blocklist |
-| SQLite unavailable | `/health` has `"db":"down"`; routes fail | api stays up, reads/writes error | fix the volume/permissions; restart |
+| SQLite unavailable | `/health` answers 503 with `"status":"unhealthy"` and `"db":"down"`; routes fail | api stays up, reads/writes error | fix the volume/permissions; restart |
 
 ## Trust and secrets
 

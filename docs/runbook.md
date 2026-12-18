@@ -272,16 +272,19 @@ Measured:
 }
 ```
 
-`/health` is always 200: `db` (`select 1`, 1 s budget) and `hub` (`GET ${HUB_URL}/health`,
-1.5 s budget) are probed concurrently and reported as `ok`/`down`. The container healthcheck
-asks the same route, so a wedged hub does not mark the api unhealthy.
+`/health` answers 200 with `status: "ok"` only when both dependencies answer: `db` (`select 1`,
+1 s budget) and `hub` (`GET ${HUB_URL}/health`, 1.5 s budget) are probed concurrently and reported
+as `ok`/`down`. Any `down` answers HTTP 503 with `status: "unhealthy"`, so the container
+healthcheck and the deploy gate refuse a wedged hub or database instead of trusting a 200.
+`version` is the canonical semver from `APP_VERSION` (build arg, `v` prefix stripped) or
+`apps/api/package.json`, the same value `/config` returns.
 
 `/` is 200 `text/html` (the SPA shell), `/library/42` is 200 (SPA fallback, no dot in the last
 segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRIBER_SECRET` and
 `DB_PATH` are never in `/config`.
 
 When `WEB_DIST` points at a directory that has no build, only the SPA degrades: `/` answers
-404 `{"error":"web_build_missing"}` while `/health` stays 200. The static middle layer is
+404 `{"error":"web_build_missing"}` while `/health` keeps answering (200 when `db`/`hub` are ok). The static middle layer is
 covered by `apps/api/test/static.spec.ts`; this runbook's stack always has a bundle.
 
 ### 3.5 One event in the hub

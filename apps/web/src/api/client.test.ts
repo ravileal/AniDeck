@@ -80,6 +80,23 @@ describe('api client', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('reports an unhealthy /health (503) as ApiError without retrying', async () => {
+    const fetchMock = stubFetch(
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          status: 503,
+          body: { status: 'unhealthy', db: 'ok', hub: 'down', version: '1.12.4' },
+        }),
+      ),
+    );
+
+    const error = await api.health().catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 503 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('gives up after one retry and reports the transport failure as ApiError', async () => {
     const fetchMock = stubFetch(vi.fn().mockRejectedValue(new TypeError('fetch failed')));
 

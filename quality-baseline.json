@@ -304,19 +304,19 @@
     },
     "apps/api/src/config/version.spec.ts": {
       "complexity": 2,
-      "cognitive": 2,
+      "cognitive": 1,
       "depth": 1,
       "params": 0,
       "statements": 5
     },
     "apps/api/src/config/version.ts": {
-      "lines": 45,
+      "lines": 102,
       "functionLines": 17,
-      "complexity": 7,
-      "cognitive": 6,
+      "complexity": 8,
+      "cognitive": 7,
       "depth": 3,
       "params": 1,
-      "statements": 7
+      "statements": 9
     },
     "apps/api/src/db/client.libsql.spec.ts": {
       "complexity": 1,
@@ -1150,13 +1150,13 @@
       "cognitive": 1,
       "depth": 1,
       "params": 2,
-      "statements": 9
+      "statements": 17
     },
     "apps/api/src/health.controller.ts": {
-      "lines": 92,
-      "functionLines": 18,
-      "complexity": 4,
-      "cognitive": 2,
+      "lines": 104,
+      "functionLines": 21,
+      "complexity": 5,
+      "cognitive": 4,
       "depth": 2,
       "params": 3,
       "statements": 6
@@ -3953,7 +3953,7 @@
       "cognitive": 2,
       "depth": 1,
       "params": 2,
-      "statements": 11
+      "statements": 12
     },
     "apps/web/src/api/client.ts": {
       "lines": 17,
@@ -7892,8 +7892,8 @@
     "keyVersion": 2,
     "percentage": 0.257,
     "clones": 16,
-    "lines": 75490,
-    "tokens": 427931,
+    "lines": 75559,
+    "tokens": 428308,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

@@ -12,7 +12,7 @@ import type { LibraryScanResult } from '../../src/importer/library-scan.service.
 import { ANILIST_CLIENT } from '../../src/series/series.providers.js';
 import type { AniListPort } from '../../src/series/series.providers.js';
 import type { EpisodeDto, SeriesDto } from '../../src/series/series.dto.js';
-import { createTestApp } from '../helpers.js';
+import { createTestApp, startStubHub } from '../helpers.js';
 import type { TestApp } from '../helpers.js';
 
 /**
@@ -137,8 +137,9 @@ describe('boot scan — the boot does not wait', () => {
       },
     };
 
+    const hub = await startStubHub();
     const { app } = await createTestApp({
-      env: { LIBRARY_PATH: root, LIBRARY_SCAN_ON_BOOT: '1' },
+      env: { LIBRARY_PATH: root, LIBRARY_SCAN_ON_BOOT: '1', HUB_URL: hub.url },
       overrides: [{ provide: LibraryScanService, useValue: slowScan }],
     });
 
@@ -147,7 +148,7 @@ describe('boot scan — the boot does not wait', () => {
       const health = await request(app.getHttpServer()).get('/health').expect(200);
       const elapsedMs = Date.now() - startedAt;
 
-      expect(health.body).toMatchObject({ status: 'ok', db: 'ok' });
+      expect(health.body).toMatchObject({ status: 'ok', db: 'ok', hub: 'ok' });
       expect(elapsedMs).toBeLessThan(2_000);
       // The proof: the scan had started and had NOT finished when /health answered, so the route
       // was served by a process that was still walking the library.
@@ -157,6 +158,7 @@ describe('boot scan — the boot does not wait', () => {
       release();
       await app.get(LibraryBootScanService).start();
       await app.close();
+      await hub.close();
     }
   });
 });

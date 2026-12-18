@@ -1,6 +1,6 @@
 import { IMPLEMENTED_IDS, RESEARCH_ONLY } from '@ravileal/anideck-indexers';
 import { DEFAULT_DB_PATH } from '../db/config.js';
-import { readApiVersion } from './version.js';
+import { resolveApiVersion } from './version.js';
 import { assertHttpUrl, isHttpUrl, readCorsOrigins, readInteger, readText } from './env.js';
 import type { ConfigEnv } from './env.js';
 import { readSwitch } from './config.switch.js';
@@ -289,15 +289,15 @@ const readIndexers = (env: ConfigEnv, problems: string[]): readonly string[] => 
 
 export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const problems: string[] = [];
-
-  // Each section reads and validates its variables in table order; the sections themselves are
-  // called in that same order, so `ConfigError.problems` lists every malformed variable exactly as
-  // it always has. Reading a malformed origin is a boot error, from the same env read as the rest.
+  // Sections read/validate in table order, so ConfigError.problems lists every malformed variable
+  // exactly as before; a malformed origin is a boot error from this same env read.
   const core = readCoreSection(env, problems);
   const watchdog = readWatchdogSection(env, problems);
   const services = readServiceSection(env, problems);
   const corsOrigins = readCorsOrigins(env, problems);
   const indexers = readIndexers(env, problems);
+  const version = resolveApiVersion(env);
+  if (version.problem !== undefined) problems.push(version.problem);
 
   if (problems.length > 0) throw new ConfigError(problems);
 
@@ -322,6 +322,6 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     translatorUrl: services.translatorUrl,
     corsOrigins,
     indexers,
-    version: readApiVersion(),
+    version: version.version,
   });
 };

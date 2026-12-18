@@ -441,8 +441,8 @@ services:
     networks:
       - anideck_sandbox
     healthcheck:
-      # node:26-slim has no curl; fetch is built in. /health is 200 even with a down hub, so this
-      # asserts "the api answers", not "everything is healthy" — that is what /health reports.
+      # node:26-slim has no curl; fetch is built in. /health answers 200 only when db and hub are
+      # both ok (503 with status unhealthy otherwise), so this healthcheck mirrors real readiness.
       test:
         [
           'CMD',

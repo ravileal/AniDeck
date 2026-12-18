@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConsoleLogger } from '@nestjs/common';
@@ -86,3 +88,44 @@ export const makeWebDist = (): string => {
 /** Path to a directory that is guaranteed not to contain a build. */
 export const missingWebDist = (): string =>
   join(tmpdir(), `anideck-web-missing-${process.pid}-${Date.now()}`);
+
+export type StubHubMode = 'healthy' | 'unhealthy' | 'hang';
+
+export interface StubHub {
+  readonly url: string;
+  setMode(mode: StubHubMode): void;
+  close(): Promise<void>;
+}
+
+/**
+ * Real HTTP stub of the event-hub `/health` endpoint. Tests that expect `GET /health` to answer 200
+ * need the hub side really answering: the api now reports `503 unhealthy` when either dependency is
+ * down. `setMode` flips the dependency state for before/during/after transition specs.
+ */
+export const startStubHub = async (): Promise<StubHub> => {
+  let mode: StubHubMode = 'healthy';
+  const server = createServer((request, response) => {
+    if (mode === 'hang') return;
+    if (request.url !== '/health') {
+      response.writeHead(404, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: 'not_found' }));
+      return;
+    }
+    const status = mode === 'healthy' ? 200 : 503;
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ status: mode === 'healthy' ? 'ok' : 'down' }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    setMode(next: StubHubMode): void {
+      mode = next;
+      if (next !== 'hang') server.closeAllConnections();
+    },
+    close(): Promise<void> {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+};

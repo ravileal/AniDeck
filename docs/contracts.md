@@ -44,6 +44,7 @@ is not always the knob an operator sets.
 | `PLAYER_INTERNAL_URL` | `http://player:8080` | in-stack player address the api calls (never the ingress) |
 | `PLAYER_TOKEN` | *(empty)* | sent as `X-Player-Token`; empty = the player runs without a token (standalone). Both deployments pass the api the **same** `.env` key the player container gets (`setup.sh` generates it with `PLAYER=1`), so enabling playback cannot turn the 503 into a 401 |
 | `TRANSLATOR_URL` | `http://translator:8080` | in-stack translator address the metadata refresh calls (`POST /cues`) to produce `descriptionPt` (T41) |
+| `APP_VERSION` | *(unset → `apps/api/package.json`)* | release/build version baked into the image as a build arg (mirrored in the OCI `org.opencontainers.image.version` label). Accepts `X.Y.Z` or `vX.Y.Z` (normalized without the leading `v`); reported by `GET /health` and `GET /config`. Blank falls back to the package version; a non-semver value fails the boot naming `APP_VERSION` instead of silently reporting a stale version |
 
 ### Deployment aliases
 
@@ -482,7 +483,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 
 | Method | Path | Body / query | Success | Notes |
 |---|---|---|---|---|
-| GET | `/health` | – | 200 `{status:'ok',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; hub/db failures are reported, not fatal |
+| GET | `/health` | – | 200 `{status:'ok',db:'ok',hub:'ok',version}` / 503 `{status:'unhealthy',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; any `db`/`hub` `down` answers HTTP 503 with `status:'unhealthy'` (never 200 with a broken dependency); `version` is the canonical semver exposed by `/config` |
 | GET | `/config` | – | 200 `{libraryPath,downloadsPath,hubUrl,importMode,version,indexers}` | no secrets |
 | GET | `/__tvdiag?<fields>` | query | 204, empty body | TV-only diagnostic sink: logs one `[tvdiag] key=value&…` stdout line per beacon (webOS lifecycle + shell staging), values flattened/stripped of newlines; never returns HTML |
 | GET | `/api/v1/metadata/search?q=&limit=` | – | 200 `AnimeMetadata[]` **plus `matchScore`** | T42: `q` is tokenised, the phrase AniList's `search:` can answer is the first three tokens (`yagate kimi ni naru bloom into you` → `yagate kimi ni`), and the answer is merged with a local fallback (every token across `title_romaji`/`title_english`/`title_native`/`synonyms` of the tracked rows) and ranked: exact title > prefix (in either direction) > every token > some tokens. `matchScore` is `tier + titleScore` (3.x/2.x/1.x/0.x) and is only present on this route. `limit` defaults to 10 and is clamped to 1..20; a non-numeric value falls back to 10. The client caches per derived prefix (30 min), so a longer query that starts with an already-answered one costs no AniList call. `400` is never raised for `q`; a blank query answers `[]` without calling AniList |

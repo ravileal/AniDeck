@@ -24,6 +24,7 @@ describe('GET /config', () => {
         DOWNLOADS_PATH: '/downloads',
         IMPORT_MODE: 'auto',
         HUB_SUBSCRIBER_SECRET: 'super-secret-value',
+        APP_VERSION: 'v1.12.4',
       },
     });
     openApps.push(app);
@@ -35,7 +36,7 @@ describe('GET /config', () => {
       downloadsPath: '/downloads',
       hubUrl: 'http://hub:8095',
       importMode: 'auto',
-      version: expect.stringMatching(/^\d+\.\d+\.\d+/) as unknown as string,
+      version: '1.12.4',
       indexers: ['nyaa', 'tokyotosho'],
     });
   });

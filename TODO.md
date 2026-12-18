@@ -1,64 +1,28 @@
-# TODO: TV como front padrão; desktop removido
+# TODO: pipeline contract (F1.4) — version/health contract
+
+Spec: `spec/40-pipeline-contract.md`.
 
 ## Passos
 
-- [ ] 1. Reescrever `apps/web/src/routes.tsx` com nova tabela de rotas
-- [ ] 2. Atualizar `apps/web/src/App.tsx` - tvMode=true constante, remover AppSidebar
-- [ ] 3. Apagar arquivos desktop listados no spec
-- [ ] 4. Atualizar `webos/index.html` route: '/'
-- [ ] 5. Rodar testes (`nx test web`) e verificar resultados
+- [x] 1. `/health` reflete dependências reais: `status` `ok|unhealthy`, HTTP `503` quando `db` ou `hub` está `down`, mantendo shape `{status,db,hub,version}`; atualizar controller, DTO web e testes consumidores
+- [x] 2. Versão canônica: `APP_VERSION` (build arg/OCI label) ou `package.json`, normalizada (sem `v` inicial), inválida falha boot; sem default fixo `0.0.0` no `Dockerfile`; expor a mesma versão em `/health` e `/config`
+- [x] 3. Testes antes/durante/depois e negativos: health com `db down`, `hub down`, ambos `down`, recuperação do hub e do db; versão via env/package e /health+/config
+- [x] 4. Workflow de release alinhado à política: build comum local, sem push `latest`+`sha` direto; publish/smoke/promoção separados na pipeline do hub; atualizar docs/contratos/runbook/README e comentários de compose
+- [x] 5. Rodar suíte relevante (API, web client, gate/contract tests) e commitar caminhos explícitos na branch `feat/pipeline-contract` (sem push/merge/deploy)
 
-## Arquivos a apagar (do spec)
+## Critérios de aceite
 
-### Pages desktop
-- [ ] `apps/web/src/pages/LibraryPage.tsx`
-- [ ] `apps/web/src/pages/SeriesPage.tsx`
-- [ ] `apps/web/src/pages/ScoringPage.tsx`
-- [ ] `apps/web/src/pages/ScoringGlobalPage.tsx`
-- [ ] `apps/web/src/pages/AnimePreviewPage.tsx`
-- [ ] `apps/web/src/pages/SeasonPage.tsx`
-- [ ] `apps/web/src/pages/QueuePage.tsx`
+- [x] `GET /health` saudável: 200 `{status:'ok',db:'ok',hub:'ok',version}`.
+- [x] `GET /health` com `hub` ou `db` down: 503 `{status:'unhealthy',...,version}`; nunca 200 com dependência down.
+- [x] `/health` e `/config` reportam a mesma versão semver, derivada de `APP_VERSION` (aceita `vX.Y.Z`) ou `package.json`; `APP_VERSION` inválida falha boot nomeando a variável.
+- [x] `apps/api/Dockerfile` sem `ARG APP_VERSION=0.0.0`, com labels OCI version/revision/source e ENV vindo do build arg.
+- [x] `.github/workflows/image.yml` não faz login/push nem tags `latest`/`sha`; build local + gate sob `workflow_dispatch` com versão explícita, documentado que publish/smoke/promote pertencem à pipeline do hub (Actions desligada, não é deploy).
+- [x] Testes de estado medem antes/durante/depois com asserção positiva e negativa.
+- [x] Suíte relevante verde com números medidos; commits em caminhos explícitos.
 
-### Components desktop
-- [ ] `apps/web/src/components/AppSidebar.tsx`
-- [ ] `apps/web/src/pages/components/ContinueWatching.tsx`
-- [ ] `apps/web/src/pages/components/SeriesCard.tsx`
-- [ ] `apps/web/src/pages/components/AnimeSearchPanel.tsx`
-- [ ] `apps/web/src/pages/components/AppSidebar.tsx` (duplicate path)
-- [ ] `apps/web/src/pages/components/SeriesModeModal.tsx`
-- [ ] `apps/web/src/pages/components/TorrentHistoryModal.tsx`
-- [ ] `apps/web/src/pages/components/EpisodeOptionsModal.tsx`
-- [ ] `apps/web/src/pages/components/EpisodeFailureModal.tsx`
-- [ ] `apps/web/src/pages/components/PlayerModal.tsx`
-- [ ] `apps/web/src/pages/components/QueueRow.tsx`
-- [ ] `apps/web/src/pages/components/QueueRowHistory.tsx`
-- [ ] `apps/web/src/pages/components/QueueRowDismiss.tsx`
-- [ ] `apps/web/src/pages/components/EpisodeRow.tsx`
-- [ ] `apps/web/src/pages/components/EpisodeDownloadModal.tsx`
-- [ ] `apps/web/src/pages/components/PlaybackButton.tsx`
-- [ ] `apps/web/src/pages/components/PlayControl.tsx`
-- [ ] `apps/web/src/pages/components/CollapsibleSection.tsx`
-- [ ] `apps/web/src/pages/components/RowIconActions.tsx`
-- [ ] `apps/web/src/pages/components/icons.tsx`
-- [ ] `apps/web/src/pages/components/playGlyph.tsx`
+## Medições
 
-### Pages subdirectories
-- [ ] `apps/web/src/pages/scoring/` (entire directory)
-- [ ] `apps/web/src/pages/queue-screen/` (entire directory, exceto o que TV reusa)
-- [ ] `apps/web/src/pages/components/anime-preview/` (se existir)
-- [ ] `apps/web/src/pages/components/library/` (se existir)
-- [ ] `apps/web/src/pages/components/series-screen/` (se existir)
-- [ ] `apps/web/src/pages/series-screen/` (exceto o que TV reusa)
-- [ ] `apps/web/src/pages/scoring-global/` (se existir)
-
-### API
-- [ ] `apps/web/src/api/scoring.ts` + barrel `apps/web/src/api/scoring/`
-
-### Testes desktop (apagar ou adaptar)
-- [ ] Todos os `.test.tsx` das páginas/components apagados
-
-## Verificação final
-- [ ] `git diff --stat` mostrando deleções + rotas novas
-- [ ] `nx test web` passa
-- [ ] `grep -r "detectTvMode" apps/web/src/tv/tvMode.ts` → função mantida
-- [ ] `cat webos/index.html | grep route` → `route: '/'`
+- API (vitest completo): 172 arquivos, 2077 testes passaram, 1 pulado.
+- Web client (`client.test.ts`): 12 testes passaram; web completo no gate: 97 arquivos, 1459 testes passaram.
+- Gate (`node scripts/gate.sh`): `GATE: PASS` (lint, format:check, vendor:check, typecheck, quality, conformance, contracts 73 testes + 3 novos, test; player/visual pulados por ambiente).
+- Quality baseline atualizado com `--update --force` apenas para o crescimento justificado de `version.ts`, `health.controller.ts`, `health.controller.spec.ts` e `client.test.ts` (e redução em `version.spec.ts`).
