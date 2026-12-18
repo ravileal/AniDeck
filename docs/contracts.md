@@ -1039,7 +1039,8 @@ whenever a route it uses changes shape, and raise `PLAYER_CONTRACT_MIN` here in 
 | `PLAYER_BUILD_CONTEXT` | `../../../torrent-play-poc` | only with `PLAYER_FROM_SOURCE=1`: root of the player checkout |
 | `PLAYER_CONTRACT_MIN` | `1` | `scripts/check-player-contract.sh`: oldest `contract` this repo accepts |
 
-**Upgrading is one variable.** In the sandbox (`infra/sandbox`), with the player already running:
+**Upgrading is one variable.** In the sandbox (`infra/sandbox`), with the player already running
+(dev/test only; production upgrades deploy through the hub pipeline per `/home/ravi/AGENTS.md`):
 
 ```bash
 PLAYER_VERSION=0.2.0 docker compose --env-file .env up -d player
@@ -1048,8 +1049,8 @@ bash scripts/check-player-contract.sh     # player contract ok: v0.2.0 (contract
 
 `scripts/sandbox-up.sh` does the same thing when given the variable (`PLAYER_VERSION=0.2.0 bash
 scripts/sandbox-up.sh`) and records `PLAYER_IMAGE`/`PLAYER_VERSION`/`PLAYER_FROM_SOURCE` in the
-sandbox `.env`, so a later bare `docker compose up -d` keeps the pinned version. Rolling back is the
-same command with the old tag: images are tagged, nothing is rebuilt.
+sandbox `.env`, so a later bare `docker compose up -d` (sandbox dev/test only) keeps the pinned
+version. Rolling back is the same command with the old tag: images are tagged, nothing is rebuilt.
 
 **Going back to compiling from source** is opt-in and never implicit:
 

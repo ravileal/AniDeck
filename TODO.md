@@ -91,3 +91,28 @@ Spec: `spec/40-pipeline-contract.md`.
 - Web client (`client.test.ts`): 12 testes passaram; web completo no gate: 97 arquivos, 1459 testes passaram.
 - Gate (`node scripts/gate.sh`): `GATE: PASS` (lint, format:check, vendor:check, typecheck, quality, conformance, contracts 73 testes + 3 novos, test; player/visual pulados por ambiente).
 - Quality baseline atualizado com `--update --force` apenas para o crescimento justificado de `version.ts`, `health.controller.ts`, `health.controller.spec.ts` e `client.test.ts` (e redução em `version.spec.ts`).
+
+# TODO: docs/regras locais de deploy pela pipeline (spec 44, F3.1/F3.2)
+
+Spec: `spec/44-anideck-docs-pipeline.md`.
+
+## Passos
+
+- [x] 1. `AGENTS.md`: ponteiro curto para o ban central em `/home/ravi/AGENTS.md` e pipeline do hub; marcar comandos compose/build como dev/test only
+- [x] 2. `README.md`: política de CI/release aponta deploy/publish à pipeline do hub; build local como dev-only; exceções explícitas
+- [x] 3. `docs/runbook.md`: sandbox dev/test only; §9 rebuild marcado dev-only; §11 cutover reescrito como notas da pipeline (sem comandos manuais de deploy normais)
+- [x] 4. `infra/sandbox/README.md` e docs correlatos: marcar compose/upgrade de player como sandbox/dev-only e apontar pipeline
+- [x] 5. Validar por grep/testes relevantes (sem Actions como publish/deploy atual), atualizar este TODO e committar caminhos explícitos na branch
+
+## Critérios de aceite
+
+- [x] Nenhum doc vivo incentiva `docker compose up`/build manual como deploy normal
+- [x] Referência local curta ao ban central e à pipeline, sem duplicar o texto global
+- [x] Nenhum doc diz que Actions faz publish/deploy como caminho atual
+- [x] Validações possíveis executadas e commit explícito na branch `feat/pipeline-docs-rules`
+
+## Medições
+
+- `node --test scripts/pipeline-contract.test.mjs`: 3 testes passaram, 0 falharam.
+- Grep de comandos manuais (`docker compose up|build`, `docker build`) em docs vivos: todas as ocorrências restantes são sandbox/dev/test only, output de log do script ou texto do próprio ban; `git diff --check` limpo.
+- Grep de Actions em docs vivos: `README.md` declara `disabled_manually` e "never an active publish/deploy path"; workflows são referência local/desligada.

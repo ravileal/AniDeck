@@ -152,10 +152,11 @@ The sequence — connect, write, push, debounce — is drawn in `docs/queue-stre
    running service. The app never execs into Transmission; the done hook is a read-only,
    one-line producer. All decision logic is in the api or in the executor image. A new
    behaviour means a new subscriber/command, not a patch to a running container.
-3. **Everything through compose and scripts.** The sandbox is one compose project with its own
-   network, ports, DBs and bind mounts. No host daemon, package, cron or sudo. Prod is untouched
-   by default: the media-stack side is opt-in (`ANIME=1`) and renders the old compose
-   byte-identically when off.
+3. **Sandbox/dev goes through compose and scripts; deploy goes through the hub pipeline.** The
+   sandbox is one compose project with its own network, ports, DBs and bind mounts. No host
+   daemon, package, cron or sudo. Prod is untouched by default: the media-stack side is opt-in
+   (`ANIME=1`) and renders the old compose byte-identically when off. Production deploy/publish
+   uses the hub pipeline (central rule in `/home/ravi/AGENTS.md`), not manual compose/build.
 4. **Persistence before publication.** Series adds, queue rows and imports are committed
    before the hub sees an event. A hub outage never rolls back a user-visible write; it leaves
    an audit trace (`last_error`, delivery status) and stays retryable.

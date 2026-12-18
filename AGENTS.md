@@ -4,6 +4,14 @@ Orientation for agents working on this repository. Run everything from the repos
 The sandbox stack is isolated (`anideck-sandbox` project, loopback ports 8481/8491/8495); prod
 ports and `/opt/stacks/plex` are never touched. Every script is idempotent.
 
+## Deploy boundary
+
+Deploy and publish for this ecosystem go through the hub pipeline; the central rule lives in
+`/home/ravi/AGENTS.md` (`## Deploy e publicação (ban global)`). `docker compose up`/manual
+`docker build` in this repo are dev/test only, never the deploy path. Exceptions are explicit
+operator authorization and the hub self-deploy (`hub-deploy.sh`, with gate, snapshot and
+rollback), recorded as such.
+
 ## Read in this order before changing anything
 
 1. `README.md` — what the app is, the three invariants, the HTTP surface and the event contracts.
@@ -49,7 +57,7 @@ re-record and include the diff in the commit body; `/tv/play` is skipped on purp
 chrome comes from a live HLS stream in another origin) and must not be reported as covered.
 
 ```bash
-# --- install + static checks ---------------------------------------------------------
+# --- install + static checks (dev/test only; deploy/publish is the hub pipeline) -----
 pnpm install --frozen-lockfile
 pnpm -s format:check                 # prettier; markdown is ignored by .prettierignore
 node scripts/gate.sh                 # lint + typecheck + test -> GATE: PASS|FAIL <step>
@@ -57,10 +65,10 @@ pnpm -s gate                         # same gate
 pnpm -s test                         # every project through nx
 pnpm -s exec nx test api             # one project (api | web | domain | indexers | event-hub)
 pnpm -s exec nx run-many -t build --exclude=api   # libs + web (api builds in the image)
-docker compose -f infra/sandbox/docker-compose.yml build api
+docker compose -f infra/sandbox/docker-compose.yml build api   # dev/test image only
 pnpm -s exec nx graph                # project graph
 
-# --- sandbox: boot, verify, stop -----------------------------------------------------
+# --- sandbox: boot, verify, stop (dev/test only; never prod deploy) ------------------
 bash scripts/sandbox-executor.sh build   # hub-executor:local from ~/projects/media-stack
 bash scripts/sandbox-executor.sh ls      # must list transmission-add
 bash scripts/sandbox-up.sh               # .env + dirs + compose up + wait for hub
@@ -89,18 +97,18 @@ sqlite3 -header -column infra/sandbox/data/api/anideck.db \
   "select id, state, attempts, last_error from queue_items order by created_at desc limit 10;"
 docker exec anideck-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
 
-# --- reset / rebuild -----------------------------------------------------------------
+# --- reset / rebuild (sandbox dev/test only) -----------------------------------------
 docker run --rm -v "$PWD/infra/sandbox/data:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
 rm -rf /mnt/hdd/anime-tracker-sandbox/downloads /mnt/hdd/anime-tracker-sandbox/animes
-docker compose -f infra/sandbox/docker-compose.yml build api
-docker compose -f infra/sandbox/docker-compose.yml up -d api
+docker compose -f infra/sandbox/docker-compose.yml build api   # dev/test image only
+docker compose -f infra/sandbox/docker-compose.yml up -d api   # dev/test stack only
 ```
 
 Rules of the road:
 
 - One branch per task; never commit to `main` and never edit another worktree.
 - `node scripts/gate.sh` must print `GATE: PASS` before a task is considered done.
-- Do not add a host service, daemon, cron or sudo step. Everything is compose + scripts.
+- Do not add a host service, daemon, cron or sudo step. Runtime/sandbox is compose + scripts; deploy is the hub pipeline.
 - Do not point sandbox paths or ports at prod; do not reuse the sandbox secret in prod.
 - Docs are the contract for operators: if behaviour changes, update `README.md`,
   `docs/architecture.md`, `docs/runbook.md` and this file in the same branch.

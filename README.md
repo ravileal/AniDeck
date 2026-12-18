@@ -17,6 +17,12 @@ state and the E2E seeds a release row directly. The full divergence list is belo
 - Operations, reset, E2E and troubleshooting: [`docs/runbook.md`](docs/runbook.md)
 - Plan and what landed: [`docs/plans/2026-10-27-anime-tracker-v1.md`](docs/plans/2026-10-27-anime-tracker-v1.md)
 
+Deploy and publish for this ecosystem go through the hub pipeline, under the central rule in
+`/home/ravi/AGENTS.md` (`## Deploy e publicação (ban global)`). Commands below are sandbox/dev
+commands for development and proof, not the deploy path; the only documented exceptions are
+explicit operator authorization and the hub self-deploy (`hub-deploy.sh` with gate, snapshot and
+rollback).
+
 ## What it is
 
 A pnpm + Nx monorepo with one HTTP process and one worker path:
@@ -40,9 +46,9 @@ A pnpm + Nx monorepo with one HTTP process and one worker path:
    done hook, and it is a one-line notification (curl → hub), not business logic. Import,
    retry, blocklisting and naming all live in the api or in the executor image built from
    media-stack.
-3. **Everything runs through compose and `setup.sh`-style scripts.** No host daemon, no
-   package install, no sudo, no prod port. State lives under `infra/sandbox/data` and
-   `/mnt/hdd/anime-tracker-sandbox`.
+3. **The sandbox/dev stack runs through compose and `setup.sh`-style scripts.** No host daemon,
+   no package install, no sudo, no prod port. State lives under `infra/sandbox/data` and
+   `/mnt/hdd/anime-tracker-sandbox`. Production deploy is the hub pipeline, never compose by hand.
 
 ## Architecture
 
@@ -64,11 +70,12 @@ flowchart LR
 The full diagram, data flow and failure modes are in
 [`docs/architecture.md`](docs/architecture.md).
 
-## Boot in five commands
+## Boot in five commands (sandbox dev/test)
 
 Prerequisites: Node ≥ 22, pnpm ≥ 10, Docker + Compose v2, and the media-stack checkout at
 `~/projects/media-stack` for the executor image (boot works without it; only the
-`transmission-add` delivery needs the image).
+`transmission-add` delivery needs the image). This boots the isolated sandbox only; it is not a
+deploy.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -107,23 +114,27 @@ import → `media.imported` → web, and removes its fixture at the end. `--keep
 fixture for inspection; `--reset` wipes the sandbox first. See
 [`docs/runbook.md`](docs/runbook.md) §6.
 
-## CI and the image release policy
+## Deploy, CI and the image release policy
 
-GitHub Actions is `disabled_manually` in this repo and is never a publish/deploy path. The common
-build is **local only** (`docker build -f apps/api/Dockerfile --build-arg APP_VERSION=<semver> .`,
-image `anideck-api:local`, no registry push). Publishing is a separate release-only stage owned by
-the hub pipeline: `channel=stable` may publish immutable `vX.Y.Z` tags and, only after a clean
-smoke (`/health` JSON `status=ok`, `db=ok`, `hub=ok`, `version` equal to the release, plus
-`/config` and a functional route), promote `latest`; `channel=prerelease` publishes only the exact
-immutable tag and never moves `latest`. No `latest` + commit-sha push directly from a build.
+Deploy and publish are owned by the hub pipeline, under the central rule in `/home/ravi/AGENTS.md`;
+exceptions are explicit operator authorization and the hub self-deploy via `hub-deploy.sh`
+(gate, snapshot, rollback). GitHub Actions is `disabled_manually` in this repo and is never an
+active publish/deploy path. The common build is **local only** — `docker build -f
+apps/api/Dockerfile --build-arg APP_VERSION=<semver> .` (image `anideck-api:local`, no registry
+push) is a dev/test build, not a deploy. Publishing is a separate release-only stage owned by the
+hub pipeline: `channel=stable` may publish immutable `vX.Y.Z` tags and, only after a clean smoke
+(`/health` JSON `status=ok`, `db=ok`, `hub=ok`, `version` equal to the release, plus `/config` and
+a functional route), promote `latest`; `channel=prerelease` publishes only the exact immutable tag
+and never moves `latest`. No `latest` + commit-sha push directly from a build.
 
 `.github/workflows/image.yml` remains a manual **local build reference** (`workflow_dispatch` with
 an explicit semver input): it runs the gate and builds the image locally with `APP_VERSION` and OCI
-labels, without login, push or tags. `release.yml` is a disabled reference too; it never builds or
-pushes an image. The Dockerfile is self-contained (installs the workspace, compiles the packages,
-the api and the web bundle, prunes production dependencies), so a clean clone needs no `dist/`
-built beforehand; without `APP_VERSION` the api falls back to `apps/api/package.json` instead of
-silently assuming `0.0.0`.
+labels, without login, push or tags; it is a disabled reference, not a deploy path. `release.yml`
+is a disabled reference too; it never builds or pushes an image, and release/publish/smoke/promotion
+belong to the hub pipeline. The Dockerfile is self-contained (installs the workspace, compiles the
+packages, the api and the web bundle, prunes production dependencies), so a clean clone needs no
+`dist/` built beforehand; without `APP_VERSION` the api falls back to `apps/api/package.json`
+instead of silently assuming `0.0.0`.
 
 ## Runtime configuration
 
