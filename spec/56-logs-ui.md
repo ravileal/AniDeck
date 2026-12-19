@@ -124,7 +124,8 @@ como fonte, sem Docker API, sem acesso direto do browser ao hub). Contrato do hu
 ### Implementação
 
 - Config/API: `hubLogsToken` em `AppConfig`/`CONFIG_DEFAULTS`/`loadConfig` (default vazio; `HUB_LOGS_TOKEN`
-  nunca sai em `/config`), `SAFE_ABSENCE` nos dois deployments (token vem do `.env` não versionado).
+  nunca sai em `/config`), sandbox compose encaminha `HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}` e
+  `.env.example` documenta `HUB_LOGS_TOKEN=` vazio (produção usa `SAFE_ABSENCE` até o stack setar).
   Módulo `apps/api/src/logs/`: `logs.types.ts`, `logs.errors.ts` (erros sanitizados), `logs.query.ts`
   (filtros allow-list + `service=anideck` forçado), `logs.client.ts` (um cliente HTTP, timeout 8 s,
   status 1500 ms), `logs.controller.ts` (`/api/v1/logs`, `/logs/export`, `/logs/stream`, `/logs/status`),
@@ -160,8 +161,27 @@ como fonte, sem Docker API, sem acesso direto do browser ao hub). Contrato do hu
 
 ### Medições (reais)
 
-- `apps/api` novos: `test/logs.spec.ts` (10 testes: escopo forçado/allow-list, token ausente, 401/403/400/500/transporte, export headers/body, status up→down→up + hang ~1.5 s, SSE chunks/headers/cleanup) + `src/logs/logs.client.spec.ts` (2 testes timeout); config/deployment/status-codes: 39 + 6 testes verdes.
-- `apps/web` novos: 27 testes verdes em `TvLogsPage.test.tsx`, `TvLogsRoute.test.tsx`, `logsModel.test.ts`, `logsStream.test.ts` (suite web completa: 101 arquivos / 1486 testes verdes no gate parcial).
-- Chromium (`tests/visual/logs.spec.ts`): 1280×800, 1440×900, 1920×1080 e 3840×2160 sem overflow horizontal (`overflowX=0`), 5/5 landmarks visíveis, fonte mono 14 px (>=12), `navCurrent=0`, lista rolável; auto-scroll rola ao chegar log e para de rolar ao desmarcar; 8 testes verdes + 4 skips de print/3840 (2/2 asserts por viewport); baseline `/tv` verde nos 4 viewports (4/4); prints `docs/evidence/logs-{live,empty,error}-1920x1080.png`, `logs-live-1280x800.png` e `logs-live-1440x900.png`.
-- Gate (`node scripts/gate.sh`): `GATE: PASS`, 8/10 steps green (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test); skips: player-contract (player down) e visual (`VISUAL` não setado). `node scripts/contract-drift.mjs --strict`: 60 api routes, 0 new drift; `check-tokens`: `TOKENS_OK`; `git diff --check`: EXIT=0.
+- `apps/api` focados (6 arquivos): 57 testes verdes — `test/logs.spec.ts` (10: escopo forçado/allow-list, token ausente, 401/403/400/500/transporte, export headers/body, status up→down→up + hang ~1.5 s, SSE chunks/headers/cleanup) + `src/logs/logs.client.spec.ts` (2 timeout) + config/deployment/status-codes (45).
+- `apps/web` novos: 33 testes verdes em `TvLogsPage.test.tsx`, `TvLogsRoute.test.tsx`, `logsModel.test.ts`, `logsStream.test.ts` (suite web completa no gate: 101 arquivos / 1492 testes verdes).
+- Chromium (`tests/visual/logs.spec.ts`): 1280×800, 1440×900, 1920×1080 e 3840×2160 sem overflow horizontal (`overflowX=0`), 5/5 landmarks visíveis, fonte mono 14 px (>=12), `navCurrent=0`, lista rolável; auto-scroll rola ao chegar log e para de rolar ao desmarcar; `tests/visual/logs.spec.ts`: 9 passed + 3 skipped (prints só no 1920), baseline `/tv`: 4 passed (4/4); prints `docs/evidence/logs-{live,empty,error}-1920x1080.png`, `logs-live-1280x800.png` e `logs-live-1440x900.png`.
+- Gate (`node scripts/gate.sh`): `GATE: PASS`, 8/10 steps green (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test); skips: player-contract (player down) e visual (`VISUAL` não setado). `node scripts/contract-drift.mjs --strict`: 60 api routes, 0 new drift; `check-tokens`: `TOKENS_OK`; `git diff --check`: EXIT=0. `quality-baseline.json` atualizado com `--update --force` para registrar o crescimento legítimo dos 5 arquivos com comentários originais restaurados e os novos arquivos da feature (justificado no commit).
 - Observação: a suíte `pnpm visual` completa ainda executa specs legados das rotas desktop removidas (`library.spec.ts`, `anilist.spec.ts`, `queue.spec.ts`, …) que falham/timeout por seletores de desktop ausentes no front TV-only; não foi tocada por esta frente. A prova relevante (`/logs` + baseline `/tv`) passou nos 4 viewports.
+
+
+## Correções do reviewer (base `b78ae62c`)
+
+- Wiring: `infra/sandbox/docker-compose.yml` (api) recebe `HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}` e
+  `infra/sandbox/.env.example` documenta `HUB_LOGS_TOKEN=` vazio; `deployment-env.spec.ts` prova o
+  repasse e o valor vazio; docs contract/runbook atualizadas.
+- Contador/stream: `logsFeedReducer` só anexa id novo e só então incrementa `total`; `openLogsStream`
+  fecha o source falho e reconecta com `after=<maior id recebido>` (ou cursor do `ready` quando não há
+  `after` inicial), ignorando eventos do source antigo. Testes provam duplicata sem mudar lista/total e
+  reconexão `after=1007` sem inflar (listas 7→8, total 1.843→1.844 no caso novo).
+- Menores: erro da UI em pt-BR via `logsErrorMessage` (sem mensagem inglesa da API), teste de falha de
+  exportação (sem blob/anchor), copy/export enviam `order=asc` igual à lista, CSS com starfield real
+  (`::before` com 6 camadas `radial-gradient` e tokens `--tv-logs-star*`) e prints regenerados.
+- Escopo: comentários originais restaurados em `app.module.ts`, `config.ts`, `routes.tsx`,
+  `TvTopNav.tsx`, `types.ts`; só o necessário da feature permanece.
+- Medições finais: API focada 6 arquivos / 57 testes; web focado 4 arquivos / 33 testes; Playwright
+  `/logs` 9 passed + 3 skipped e `/tv` 4 passed; gate `GATE: PASS` (8/10 green; skips player down e
+  `VISUAL`); web completo no gate 101 arquivos / 1492 testes; `git diff --check` EXIT=0.

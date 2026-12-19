@@ -6,6 +6,7 @@ import {
   formatLogTotal,
   formatUptime,
   logLevelLabel,
+  logsErrorMessage,
   normalizeLogRecord,
   normalizeLogsPage,
   normalizeLogsStatus,
@@ -54,6 +55,24 @@ describe('logsModel formatters', () => {
     expect(formatLogTotal(1842)).toBe('1.842');
     expect(formatLogTotal(0)).toBe('0');
     expect(formatLogTotal(Number.NaN)).toBe('0');
+  });
+});
+
+describe('logsErrorMessage', () => {
+  it('maps api codes to pt-BR and never echoes an English upstream sentence', () => {
+    expect(
+      logsErrorMessage({
+        code: 'logs_unavailable',
+        message: 'Logs are not configured on this api',
+      }),
+    ).toBe('Logs indisponíveis: o token de acesso aos logs não está configurado na API.');
+    expect(logsErrorMessage({ code: 'logs_upstream_auth' })).toContain('não foi autorizada');
+    expect(logsErrorMessage({ code: 'logs_upstream_error' })).toContain('hub');
+    expect(logsErrorMessage({ code: 'invalid_level' })).toBe('Filtro de nível inválido.');
+    expect(logsErrorMessage({ code: 'other', message: 'raw upstream' })).toBe(
+      'Não foi possível carregar os logs.',
+    );
+    expect(logsErrorMessage(null)).toBe('Não foi possível carregar os logs.');
   });
 });
 

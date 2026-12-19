@@ -77,6 +77,26 @@ export const normalizeLogsStatus = (value: unknown): LogsStatusDTO => {
   };
 };
 
+const LOG_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  logs_unavailable: 'Logs indisponíveis: o token de acesso aos logs não está configurado na API.',
+  logs_upstream_auth: 'Logs indisponíveis: a API não foi autorizada pelo hub.',
+  logs_upstream_error: 'Logs indisponíveis: o hub respondeu com um erro.',
+  invalid_request: 'Filtros inválidos para a consulta de logs.',
+  invalid_level: 'Filtro de nível inválido.',
+  invalid_time: 'Intervalo de tempo inválido.',
+};
+
+/** Safe pt-BR copy for the error state; never exposes an English upstream message on screen. */
+export const logsErrorMessage = (error: unknown): string => {
+  if (typeof error === 'object' && error !== null) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && LOG_ERROR_MESSAGES[code] !== undefined) {
+      return LOG_ERROR_MESSAGES[code]!;
+    }
+  }
+  return 'Não foi possível carregar os logs.';
+};
+
 /** `[HH:MM:SS]` in local 24h time; an unparsable/missing timestamp paints `--:--:--`. */
 export const formatLogTime = (ts: string): string => {
   if (ts.trim() === '') return '--:--:--';

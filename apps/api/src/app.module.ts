@@ -70,9 +70,11 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     AiringModule,
     ScoringModule,
     WatchdogClockModule,
-    // T96: the download client as an exported module, so delete injects the same instance.
+    // T96: the download client as an exported module, so the series delete injects the same
+    // instance the queue does instead of resolving `null` through an optional token.
     TransmissionModule,
-    // T36: playback. Always mounted — `PLAYER_ENABLED=0` answers 503 instead of 404.
+    // T36: playback. Always mounted — with `PLAYER_ENABLED=0` both routes answer 503 instead of 404,
+    // so the web can tell "the feature is off on this stack" from "this episode does not exist".
     PlayerModule,
     // T37 F5: episode progress, the banner backfill's read side and the thumbnail URLs.
     ProgressModule,

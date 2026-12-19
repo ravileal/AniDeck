@@ -22,7 +22,7 @@ is not always the knob an operator sets.
 | `TRANSMISSION_USER` | *(empty = no auth)* | Basic-auth user for that RPC; ignored unless `TRANSMISSION_PASS` is also set. Production sets both from the stack `.env` (the same pair the hub hands its executor); the sandbox sets neither, and its RPC has no credentials |
 | `TRANSMISSION_PASS` | *(empty = no auth)* | the password of that pair |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
-| `HUB_LOGS_TOKEN` | *(empty = logs disabled, 503 `logs_unavailable`)* | scoped service token sent as `x-log-token` to the hub logs API (`service=anideck`); never exposed by `/config`, logs, URLs or errors. Neither deployment sets it in git; a stack sets it in its untracked `.env` |
+| `HUB_LOGS_TOKEN` | *(empty = logs disabled, 503 `logs_unavailable`)* | scoped service token sent as `x-log-token` to the hub logs API (`service=anideck`); never exposed by `/config`, logs, URLs or errors. The sandbox compose forwards `${HUB_LOGS_TOKEN:-}` and `.env.example` documents the empty key; production reads it from the stack env; no token value is committed |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data dir root (sandbox: `/downloads`) |
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |

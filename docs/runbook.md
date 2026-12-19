@@ -289,10 +289,11 @@ healthcheck and the deploy gate refuse a wedged hub or database instead of trust
 segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRIBER_SECRET`,
 `HUB_LOGS_TOKEN` and `DB_PATH` are never in `/config`.
 
-The TV `/logs` screen is a read-only contextual view of the hub logs for `service=anideck`. Set
-the scoped hub log token in the stack's untracked `.env` as `HUB_LOGS_TOKEN` (never commit it);
-without it the proxy answers `503 {"error":"logs_unavailable"}` and the screen shows the error with
-`Tentar novamente`. The api forwards only documented filters (`level,module,q,limit,cursor,order,
+The TV `/logs` screen is a read-only contextual view of the hub logs for `service=anideck`. The
+sandbox compose forwards `HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}` to the api and
+`infra/sandbox/.env.example` documents the empty key; set the scoped hub log token in the stack's
+untracked `.env` (never commit a value). Without it the proxy answers
+`503 {"error":"logs_unavailable"}` and the screen shows a pt-BR error with `Tentar novamente`. The api forwards only documented filters (`level,module,q,limit,cursor,order,
 since,until,trace_id,container` plus `after`/`Last-Event-ID` on the stream), always forces
 `service=anideck`, and never echoes the token, upstream URL or raw hub body. The browser never
 talks to the hub directly:

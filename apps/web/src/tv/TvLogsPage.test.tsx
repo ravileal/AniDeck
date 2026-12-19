@@ -340,6 +340,7 @@ describe('item 4/5/6 — interaction, repetition guard and internal UI state', (
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(EXPORT_TEXT);
     const exportUrl = new URL(callsTo(calls, '/api/v1/logs/export')[0]!.url, 'http://localhost');
     expect(exportUrl.searchParams.get('level')).toBe('error');
+    expect(exportUrl.searchParams.get('order')).toBe('asc');
   });
 
   it('announces a copy failure and does not touch the clipboard', async () => {
@@ -354,6 +355,77 @@ describe('item 4/5/6 — interaction, repetition guard and internal UI state', (
     fireEvent.click(screen.getByRole('button', { name: 'Copiar Logs' }));
     expect(await screen.findByText('Não foi possível copiar os logs.')).toBeTruthy();
     expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+  });
+
+  it('announces an export failure without creating a blob or clicking an anchor', async () => {
+    stubFetch((url) => {
+      if (url.pathname === '/api/v1/logs/export') {
+        return jsonResponse({ error: 'logs_upstream_error' }, 502);
+      }
+      return defaultHandler()(url);
+    });
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:nope');
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    renderLogs();
+    await waitForLoaded();
+    const button = screen.getByRole('button', { name: 'Exportar arquivo .log' });
+    fireEvent.click(button);
+    expect(await screen.findByText('Não foi possível exportar os logs.')).toBeTruthy();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('ignores repeated stream ids without inflating total', async () => {
+    stubFetch(defaultHandler());
+    renderLogs();
+    await waitForLoaded();
+    act(() => lastSource().emit('ready', { cursor: 1006 }));
+
+    // Duplicate of a row already in the fixture page: no new line, no total bump.
+    act(() => lastSource().emit('log', { ...FIXTURE.logs[5], message: 'repetido' }));
+    expect(document.querySelectorAll('.tv-logs-line')).toHaveLength(6);
+    expect(screen.getByText(/Total: 1\.842 eventos/)).toBeTruthy();
+    expect(screen.queryByText(/repetido/)).toBeNull();
+
+    // New row appends and counts once; a replay of the same id is discarded.
+    act(() => lastSource().emit('log', { ...FIXTURE.logs[5], id: 1007, message: 'ao vivo' }));
+    expect(await screen.findByText(/ao vivo/)).toBeTruthy();
+    expect(document.querySelectorAll('.tv-logs-line')).toHaveLength(7);
+    expect(screen.getByText(/Total: 1\.843 eventos/)).toBeTruthy();
+    act(() => lastSource().emit('log', { ...FIXTURE.logs[5], id: 1007, message: 'ao vivo' }));
+    expect(document.querySelectorAll('.tv-logs-line')).toHaveLength(7);
+    expect(screen.getAllByText(/ao vivo/)).toHaveLength(1);
+    expect(screen.getByText(/Total: 1\.843 eventos/)).toBeTruthy();
+  });
+
+  it('reconnects using the updated cursor without duplicating or inflating total', async () => {
+    const { calls } = stubFetch(defaultHandler());
+    renderLogs();
+    await waitForLoaded();
+    act(() => lastSource().emit('ready', { cursor: 1006 }));
+    act(() => lastSource().emit('log', { ...FIXTURE.logs[5], id: 1007, message: 'ao vivo' }));
+    expect(await screen.findByText(/ao vivo/)).toBeTruthy();
+    const first = lastSource();
+    act(() => first.emit('error'));
+    expect(await screen.findByText('Reconectando…')).toBeTruthy();
+    await waitFor(() => expect(sourceCount()).toBe(2), { timeout: 3000 });
+    const second = lastSource();
+    expect(first.closed).toBe(true);
+    expect(second.url).toContain('after=1007');
+    act(() => second.emit('ready', { cursor: 1007 }));
+    act(() => second.emit('log', { ...FIXTURE.logs[5], id: 1007, message: 'ao vivo' }));
+    expect(document.querySelectorAll('.tv-logs-line')).toHaveLength(7);
+    expect(screen.getByText(/Total: 1\.843 eventos/)).toBeTruthy();
+    act(() => second.emit('log', { ...FIXTURE.logs[5], id: 1008, message: 'depois da reconexão' }));
+    expect(await screen.findByText(/depois da reconexão/)).toBeTruthy();
+    expect(document.querySelectorAll('.tv-logs-line')).toHaveLength(8);
+    expect(screen.getByText(/Total: 1\.844 eventos/)).toBeTruthy();
+    expect(
+      new URL(callsTo(calls, '/api/v1/logs')[0]!.url, 'http://localhost').searchParams.get('order'),
+    ).toBe('asc');
   });
 
   it('exports a blob named anideck-logs.log through the export endpoint and guards repetition', async () => {
@@ -405,7 +477,12 @@ describe('item 7/8/9 — transitions, async lifecycle and degraded data', () => 
     const { calls } = stubFetch((url) => {
       if (url.pathname === '/api/v1/logs') {
         logAttempts += 1;
-        if (logAttempts === 1) return jsonResponse({ error: 'logs_unavailable' }, 503);
+        if (logAttempts === 1) {
+          return jsonResponse(
+            { error: 'logs_unavailable', message: 'Logs are not configured on this api' },
+            503,
+          );
+        }
         return retryPending.promise;
       }
       return defaultHandler()(url);
@@ -415,10 +492,13 @@ describe('item 7/8/9 — transitions, async lifecycle and degraded data', () => 
     await screen.findByText('Carregando logs…');
     expect(screen.queryByText(/api iniciada na porta 8481/)).toBeNull();
 
-    // DURING/ERROR: the 503 renders the alert + retry; loading copy disappears.
+    // DURING/ERROR: the 503 renders a pt-BR alert + retry; loading copy and English text disappear.
     expect(
-      await screen.findByText(/Não foi possível carregar os logs: logs_unavailable/),
+      await screen.findByText(
+        'Logs indisponíveis: o token de acesso aos logs não está configurado na API.',
+      ),
     ).toBeTruthy();
+    expect(screen.queryByText(/Logs are not configured/)).toBeNull();
     expect(screen.queryByText('Carregando logs…')).toBeNull();
     const retry = screen.getByRole('button', { name: 'Tentar novamente' });
     fireEvent.click(retry);
@@ -428,7 +508,7 @@ describe('item 7/8/9 — transitions, async lifecycle and degraded data', () => 
     // AFTER: retry resolves with the fixture; error disappears and the list paints.
     await act(async () => retryPending.resolve(jsonResponse(FIXTURE)));
     await screen.findByText(/api iniciada na porta 8481/);
-    expect(screen.queryByText(/Não foi possível carregar os logs/)).toBeNull();
+    expect(screen.queryByText(/Logs indisponíveis/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
     expect(logCalls(calls)).toHaveLength(2);
   });
@@ -543,6 +623,8 @@ describe('item 10/11/13/16 — accessibility, observable styles, boundary, deter
     expect(css).toContain('font-family:');
     expect(css).toContain('tv-logs-line--success');
     expect(css).toContain('var(--tv-logs-');
+    expect(css).toContain('.tv-logs::before');
+    expect((css.match(/radial-gradient\(/g) ?? []).length).toBeGreaterThanOrEqual(6);
     expect(css).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   });
 

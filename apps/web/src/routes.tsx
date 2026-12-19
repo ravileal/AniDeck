@@ -12,8 +12,10 @@ import { TvSeriesPage } from './tv/TvSeriesPage';
 import { TvShelfPage } from './tv/TvShelfPage';
 
 /**
- * Route table of the shell — TV is the only front; routes live at root paths:
- * `/` shelf, `/season`, `/series/:id`, `/anilist/:anilistId`, `/logs`, `/play`.
+ * Route table of the shell — TV is now the only front.
+ * Desktop routes are removed; TV routes live at root paths:
+ * `/` shelf, `/season`, `/series/:id`, `/anilist/:anilistId`, `/play`.
+ * The legacy `/tv*` paths redirect to their new equivalents.
  */
 
 /** Catch-all — stays inside the TV shell. */
@@ -55,6 +57,7 @@ export function AppRoutes(): ReactElement {
   return (
     <TvPageHistoryProvider>
       <Routes>
+        {/* Root route: TV shell with shelf as default child */}
         <Route
           path="/"
           element={
@@ -63,7 +66,9 @@ export function AppRoutes(): ReactElement {
             </TvShellPage>
           }
         />
+        {/* /tv alias redirects to / (302) */}
         <Route path="/tv" element={<Navigate to="/" replace />} />
+        {/* Legacy /tv/* links redirect to the root routes */}
         <Route path="/tv/season" element={<Navigate to="/season" replace />} />
         <Route path="/tv/series/:id" element={<Navigate to="/series/:id" replace />} />
         <Route
@@ -71,6 +76,7 @@ export function AppRoutes(): ReactElement {
           element={<Navigate to="/anilist/:anilistId" replace />}
         />
         <Route path="/tv/play" element={<Navigate to="/play" replace />} />
+        {/* Temporada tab */}
         <Route
           path="/season"
           element={
@@ -79,10 +85,14 @@ export function AppRoutes(): ReactElement {
             </TvShellPage>
           }
         />
+        {/* TV series detail screen */}
         <Route path="/series/:id" element={TV_SERIES} />
+        {/* TV AniList preview screen */}
         <Route path="/anilist/:anilistId" element={TV_PREVIEW} />
         <Route path="/logs" element={TV_LOGS} />
+        {/* Player page */}
         <Route path="/play" element={<TvPlayPage />} />
+        {/* 404 - inside TV shell */}
         <Route
           path="*"
           element={

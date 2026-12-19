@@ -3,7 +3,13 @@ import type { ReactElement, RefObject } from 'react';
 import type { LogRecordDTO } from '../api/types';
 import { useTvReady } from './TvShellPage';
 import { LogsErrorBoundary } from './logs/LogsErrorBoundary';
-import { formatLogLine, formatLogTotal, formatUptime, logLevelLabel } from './logs/logsModel';
+import {
+  formatLogLine,
+  formatLogTotal,
+  formatUptime,
+  logLevelLabel,
+  logsErrorMessage,
+} from './logs/logsModel';
 import { useLogsActions } from './logs/useLogsActions';
 import { useLogsFeed } from './logs/useLogsFeed';
 import type { LogsConnection } from './logs/useLogsFeed';
@@ -174,7 +180,7 @@ function LogsBody({
     <div className="tv-logs-panel">
       {error !== null ? (
         <div className="tv-logs-error" role="alert">
-          <p className="tv-logs-error-text">Não foi possível carregar os logs: {error.message}</p>
+          <p className="tv-logs-error-text">{logsErrorMessage(error)}</p>
           <button type="button" className="tv-logs-action" onClick={onRetry}>
             Tentar novamente
           </button>
@@ -208,7 +214,7 @@ function LogsBody({
 
 function LogsScreen(): ReactElement {
   const feed = useLogsFeed();
-  const actions = useLogsActions(feed.filters);
+  const actions = useLogsActions(feed.exportFilters);
   const markReady = useTvReady();
   useEffect(() => {
     markReady();

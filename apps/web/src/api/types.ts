@@ -6,10 +6,11 @@
  * these files change in the same commit — the api is the source of truth, this is its consumer
  * view.
  *
- * Timestamps stay `string` (ISO-8601 UTC with milliseconds): the UI formats them at the edge.
+ * Timestamps stay `string` (ISO-8601 UTC with milliseconds) on purpose: the UI formats them at the
+ * edge and never needs a `Date` in state.
  *
- * Barrel over `./types/*`, one file per resource (`core`, `metadata`, `series`, `episode`,
- * `release`, `queue`, `playback`, `logs`), so a screen never guesses where a DTO lives.
+ * The module is a barrel over `./types/*`, one file per resource — `core`, `metadata`, `series`,
+ * `episode`, `release`, `queue` and `playback` — so a screen never has to know where a DTO moved.
  */
 export * from './types/core';
 export * from './types/metadata';

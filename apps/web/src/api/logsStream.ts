@@ -42,9 +42,25 @@ const safeCursor = (data: string | undefined): number | null => {
   }
 };
 
+export const LOGS_STREAM_RECONNECT_MS = 1000;
+
+const parseCursor = (value: number | string | null | undefined): number | null => {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return Math.floor(value);
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+};
+
 /**
  * Opens the SSE stream; returns the idempotent close. Without EventSource (SSR/jsdom) it reports a
  * transport failure instead of throwing during render.
+ *
+ * Reconnect is owned here, not by EventSource's built-in retry: the built-in retry reuses the URL
+ * with the initial `after`, replaying old rows. This wrapper closes the failed source and opens a
+ * new one with `after` updated to the highest received id (or the `ready` cursor when no initial
+ * cursor existed), so a reconnect resumes from the last row without replay/inflating the total.
  */
 export const openLogsStream = (
   filters: LogsFiltersDTO,
@@ -56,38 +72,73 @@ export const openLogsStream = (
     return () => undefined;
   }
 
-  const source = new EventSource(logsStreamUrl(filters, after));
+  let cursor = parseCursor(after);
   let closed = false;
+  let source: EventSource | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
 
-  source.addEventListener('ready', (event: Event) => {
-    if (closed) return;
-    handlers.onReady?.(safeCursor((event as MessageEvent<unknown>).data as string | undefined));
-  });
+  const closeSource = (): void => {
+    if (source === null) return;
+    source.close();
+    source = null;
+  };
 
-  source.addEventListener('log', (event: Event) => {
-    if (closed) return;
-    const data = (event as MessageEvent<unknown>).data;
-    if (typeof data !== 'string') return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(data) as unknown;
-    } catch {
-      return;
-    }
-    const record = normalizeLogRecord(parsed);
-    if (record !== null) handlers.onLog?.(record);
-  });
+  const scheduleReconnect = (): void => {
+    if (closed || timer !== null) return;
+    closeSource();
+    timer = setTimeout(() => {
+      timer = null;
+      if (!closed) connect();
+    }, LOGS_STREAM_RECONNECT_MS);
+  };
 
-  source.addEventListener('error', (event: Event) => {
+  const connect = (): void => {
     if (closed) return;
-    const data = (event as MessageEvent<unknown>).data;
-    if (typeof data === 'string') handlers.onServerError?.();
-    else handlers.onTransportError?.();
-  });
+    const current = new EventSource(logsStreamUrl(filters, cursor));
+    source = current;
+    const isCurrent = (): boolean => !closed && source === current;
+
+    current.addEventListener('ready', (event: Event) => {
+      if (!isCurrent()) return;
+      const readyCursor = safeCursor((event as MessageEvent<unknown>).data as string | undefined);
+      if (cursor === null && readyCursor !== null) cursor = readyCursor;
+      handlers.onReady?.(readyCursor);
+    });
+
+    current.addEventListener('log', (event: Event) => {
+      if (!isCurrent()) return;
+      const data = (event as MessageEvent<unknown>).data;
+      if (typeof data !== 'string') return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(data) as unknown;
+      } catch {
+        return;
+      }
+      const record = normalizeLogRecord(parsed);
+      if (record === null) return;
+      if (record.id > 0 && (cursor === null || record.id > cursor)) cursor = record.id;
+      handlers.onLog?.(record);
+    });
+
+    current.addEventListener('error', (event: Event) => {
+      if (!isCurrent()) return;
+      const data = (event as MessageEvent<unknown>).data;
+      if (typeof data === 'string') handlers.onServerError?.();
+      else handlers.onTransportError?.();
+      scheduleReconnect();
+    });
+  };
+
+  connect();
 
   return () => {
     if (closed) return;
     closed = true;
-    source.close();
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    closeSource();
   };
 };

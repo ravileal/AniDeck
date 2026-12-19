@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { fetchLogs, fetchLogsStatus } from '../../api/logs';
 import { openLogsStream } from '../../api/logsStream';
 import type { LogRecordDTO, LogsFiltersDTO, LogsStatusDTO } from '../../api/types';
@@ -16,8 +16,10 @@ export interface LogsFeed {
   setModule: (value: string) => void;
   search: string;
   setSearch: (value: string) => void;
-  /** Applied filters (debounced search); shared by list, copy, export and stream. */
+  /** Applied filters (debounced search) for list/stream. */
   filters: LogsFiltersDTO;
+  /** Same filters + `order=asc`, shared by copy/export so they match the rendered list. */
+  exportFilters: LogsFiltersDTO;
   logs: LogRecordDTO[];
   total: number;
   modules: string[];
@@ -36,6 +38,44 @@ const lastIdOf = (logs: readonly LogRecordDTO[]): number | null => {
   return last;
 };
 
+interface FeedState {
+  logs: LogRecordDTO[];
+  total: number;
+  cleared: boolean;
+}
+
+type FeedAction =
+  | { type: 'reset' }
+  | { type: 'page'; logs: LogRecordDTO[]; total: number }
+  | { type: 'append'; record: LogRecordDTO }
+  | { type: 'clear' };
+
+const INITIAL_FEED: FeedState = { logs: [], total: 0, cleared: false };
+
+/** One owner for logs + total: a duplicate id is discarded and never inflates the total. */
+export const logsFeedReducer = (state: FeedState, action: FeedAction): FeedState => {
+  switch (action.type) {
+    case 'reset':
+      return INITIAL_FEED;
+    case 'page':
+      return { logs: action.logs, total: action.total, cleared: false };
+    case 'clear':
+      return state.logs.length === 0 && state.cleared
+        ? state
+        : { ...state, logs: [], cleared: true };
+    case 'append': {
+      const duplicate =
+        action.record.id !== 0 && state.logs.some((entry) => entry.id === action.record.id);
+      if (duplicate) return state;
+      return {
+        logs: [...state.logs, action.record],
+        total: state.total + 1,
+        cleared: false,
+      };
+    }
+  }
+};
+
 /**
  * Owns the `/logs` data lifecycle: debounced filters, initial list + status read, the SSE tail and
  * the local-only clear. Every filter change aborts the previous read/stream (stale answers ignored)
@@ -47,14 +87,12 @@ export function useLogsFeed(): LogsFeed {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [retryToken, setRetryToken] = useState(0);
-  const [logs, setLogs] = useState<LogRecordDTO[]>([]);
-  const [total, setTotal] = useState(0);
+  const [feed, dispatch] = useReducer(logsFeedReducer, INITIAL_FEED);
   const [modules, setModules] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [status, setStatus] = useState<LogsStatusDTO | null>(null);
   const [connection, setConnection] = useState<LogsConnection>('connecting');
-  const [cleared, setCleared] = useState(false);
   const statusRef = useRef<LogsStatusDTO | null>(null);
 
   useEffect(() => {
@@ -70,6 +108,7 @@ export function useLogsFeed(): LogsFeed {
     }),
     [level, module, query],
   );
+  const exportFilters = useMemo<LogsFiltersDTO>(() => ({ ...filters, order: 'asc' }), [filters]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -77,9 +116,7 @@ export function useLogsFeed(): LogsFeed {
     let closeStream: (() => void) | null = null;
     setLoading(true);
     setError(null);
-    setLogs([]);
-    setTotal(0);
-    setCleared(false);
+    dispatch({ type: 'reset' });
     setConnection('connecting');
 
     void fetchLogsStatus({ signal: controller.signal }).then(
@@ -99,12 +136,11 @@ export function useLogsFeed(): LogsFeed {
       },
     );
 
-    void fetchLogs({ ...filters, order: 'asc' }, { signal: controller.signal }).then(
+    void fetchLogs(exportFilters, { signal: controller.signal }).then(
       (raw) => {
         if (!active) return;
         const page = normalizeLogsPage(raw);
-        setLogs(page.logs);
-        setTotal(page.total);
+        dispatch({ type: 'page', logs: page.logs, total: page.total });
         setModules(page.modules);
         setLoading(false);
         closeStream = openLogsStream(filters, lastIdOf(page.logs), {
@@ -113,12 +149,7 @@ export function useLogsFeed(): LogsFeed {
           },
           onLog: (record) => {
             if (!active) return;
-            setLogs((current) => {
-              const duplicate = record.id !== 0 && current.some((entry) => entry.id === record.id);
-              return duplicate ? current : [...current, record];
-            });
-            setTotal((current) => current + 1);
-            setCleared(false);
+            dispatch({ type: 'append', record });
           },
           onServerError: () => {
             if (!active) return;
@@ -143,12 +174,11 @@ export function useLogsFeed(): LogsFeed {
       controller.abort();
       closeStream?.();
     };
-  }, [filters, retryToken]);
+  }, [exportFilters, filters, retryToken]);
 
   const retry = useCallback((): void => setRetryToken((current) => current + 1), []);
   const clearConsole = useCallback((): void => {
-    setLogs([]);
-    setCleared(true);
+    dispatch({ type: 'clear' });
   }, []);
 
   return {
@@ -159,14 +189,15 @@ export function useLogsFeed(): LogsFeed {
     search,
     setSearch,
     filters,
-    logs,
-    total,
+    exportFilters,
+    logs: feed.logs,
+    total: feed.total,
     modules,
     loading,
     error,
     status,
     connection,
-    cleared,
+    cleared: feed.cleared,
     retry,
     clearConsole,
   };

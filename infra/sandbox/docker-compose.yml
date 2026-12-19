@@ -413,6 +413,8 @@ services:
       TORRENT_WATCHDOG_PROBE_TIMEOUT_MS: ${TORRENT_WATCHDOG_PROBE_TIMEOUT_MS:-20000}
       # empty = HMAC verification disabled (contracts); set it in infra/sandbox/.env to exercise it
       HUB_SUBSCRIBER_SECRET: ${HUB_SUBSCRIBER_SECRET:-}
+      # empty = logs screen disabled (503 logs_unavailable); set the scoped hub token in .env
+      HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}
       # Liveplay (T36): the playback routes only answer with PLAYER_ENABLED=1. Deliberately NO
       # depends_on on `player`: the api boots first and the route answers 502 while the player is
       # still starting, which is the documented contract and keeps the ingress independent.

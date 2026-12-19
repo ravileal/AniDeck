@@ -145,7 +145,22 @@ Spec: `spec/56-logs-ui.md`; contrato de produto `~/projects/nervature/docs/LOGS.
 - [x] commit local explícito na branch `feat/tv-logs-ui` (sem push/merge/deploy).
 
 ## Medições
-- API nova: `apps/api/test/logs.spec.ts` 10 testes + `apps/api/src/logs/logs.client.spec.ts` 2 testes verdes; config/deployment/status-codes 39 + 6 verdes.
-- Web nova: 27 testes verdes em `TvLogsPage.test.tsx`, `TvLogsRoute.test.tsx`, `logsModel.test.ts`, `logsStream.test.ts`; suíte web completa 101 arquivos / 1486 testes verdes.
-- Chromium: `tests/visual/logs.spec.ts` cobre 1280×800, 1440×900, 1920×1080, 3840×2160 com overflowX 0, 5/5 landmarks, mono 14 px, navCurrent 0, auto-scroll real; 2/2 assertions por viewport verdes (12 testes, 1 skip de print em 3840); `/tv` baseline também verde nos 4 viewports (4/4); prints `docs/evidence/logs-{live,empty,error}-1920x1080.png`, `logs-live-1280x800.png` e `logs-live-1440x900.png`.
+- API focada: 6 arquivos / 57 testes verdes (`test/logs.spec.ts` 10, `src/logs/logs.client.spec.ts` 2, config/deployment/status-codes 45); inclui `HUB_LOGS_TOKEN` encaminhado no compose sandbox e `.env.example` vazio.
+- Web focada: 4 arquivos / 33 testes verdes (`TvLogsPage.test.tsx`, `TvLogsRoute.test.tsx`, `logsModel.test.ts`, `logsStream.test.ts`); suíte web completa no gate: 101 arquivos / 1492 testes verdes.
+- Chromium: `tests/visual/logs.spec.ts` → 9 passed + 3 skipped (3 prints do estado 1920; 3840 sem print); `/tv` baseline → 4 passed nos 4 viewports; `overflowX=0`, 5/5 landmarks, mono 14 px, navCurrent 0, auto-scroll real; prints regenerados em `docs/evidence/logs-{live,empty,error}-1920x1080.png`, `logs-live-1280x800.png` e `logs-live-1440x900.png`.
 - Nota fora do escopo: a suíte visual completa (`pnpm visual`) ainda contém specs legados das rotas desktop removidas (ex.: `.library-page` em `library.spec.ts`) que falham/timeout por seletores que não existem mais no front TV-only; não é regressão desta frente. `VISUAL=1` não foi exigido no gate final.
+
+# Correções do reviewer — base `b78ae62c` (branch `feat/tv-logs-ui`)
+
+- [x] REV-1 — Wiring operacional: `HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}` no api do compose sandbox, `HUB_LOGS_TOKEN=` no `.env.example` (sem segredo), ajustar `deployment-env.spec.ts`/docs e provar por teste
+- [x] REV-2 — Contador/stream: total só incrementa ao anexar registro novo; reconexão usa cursor atualizado (`after=<último id>`), sem replay fixo/inflação; testes de id duplicado e reconexão
+- [x] REV-3 — Menores: erro da UI em pt-BR (sem mensagem inglesa), teste de falha de exportação, `order=asc` em copy/export alinhado à lista, estrelas reais no CSS
+- [x] REV-4 — Restaurar comentários alheios em `app.module.ts`, `config.ts`, `routes.tsx`, `TvTopNav.tsx`, `types.ts`; revisar docs alteradas (só o necessário)
+- [x] REV-5 — Números reais em TODO/spec (logs Playwright 9 passed + 3 skipped), rodar testes focados + gate + logs/tv visual + regenerar prints, `git diff --check`, commit local explícito
+
+## Critérios de aceite (reviewer)
+- [x] Compose sandbox recebe `HUB_LOGS_TOKEN` com fallback vazio e `.env.example` documenta a chave vazia; nenhum segredo versionado.
+- [x] Duplicata SSE não muda lista nem total; reconexão de stream reutiliza cursor atualizado sem duplicar/inflar.
+- [x] Erro da UI em pt-BR; falha de exportação testada; copy/export com `order=asc`; CSS com campo de estrelas.
+- [x] Comentários originais restaurados; docs apenas com mudanças necessárias.
+- [x] Testes focados, gate, Playwright `/logs` e `/tv` verdes; prints regenerados; `git diff --check` EXIT=0; commit local.

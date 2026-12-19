@@ -488,7 +488,6 @@ const RECONCILE_WINDOW_SAFE: SafeDefault = {
 const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> = {
   sandbox: {
     CORS_ORIGINS: CORS_SAFE,
-    HUB_LOGS_TOKEN: HUB_LOGS_SAFE,
     LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
   },
@@ -814,6 +813,12 @@ describe('the reader', () => {
     expect(SANDBOX.api.get('API_PORT')?.raw).toBe('8481');
     expect(SANDBOX.api.get('PLAYER_ENABLED')?.raw).toBe('1');
     expect(SANDBOX.downloader.get('HUB_INGEST_URL')?.fallback).toContain('/ingest?origem=');
+    expect(SANDBOX.api.get('HUB_LOGS_TOKEN')).toEqual({
+      raw: '${HUB_LOGS_TOKEN:-}',
+      source: 'HUB_LOGS_TOKEN',
+      fallback: '',
+    });
+    expect(SANDBOX.template?.set.get('HUB_LOGS_TOKEN')).toBe('');
   });
 
   it('reads the `:?` guard as a reference with no fallback', () => {

@@ -446,6 +446,16 @@
       "name": "--tv-brand-blue",
       "value": "#4ea1ff",
       "role": "The product blue used by the player and accent tinting"
+    },
+    {
+      "name": "--tv-logs-star",
+      "value": "#d8e8ff",
+      "role": "System logs starfield bright dot"
+    },
+    {
+      "name": "--tv-logs-star-dim",
+      "value": "#6f8fb8",
+      "role": "System logs starfield dim dot"
     }
   ]
 }
