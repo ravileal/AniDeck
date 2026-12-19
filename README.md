@@ -149,7 +149,7 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `DB_PATH` | `./data/anideck.db` | knex/better-sqlite3 file (directory created if missing) |
 | `HUB_URL` | `http://127.0.0.1:8095` | hub client and `/health` probe (sandbox: `http://hub:8095`) |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
-| `HUB_LOGS_TOKEN` | *(empty = logs disabled)* | scoped `x-log-token` for the hub logs proxy (`service=anideck`); empty answers 503 `logs_unavailable`; never in `/config` or errors |
+| `HUB_LOGS_TOKEN` | *(empty = logs disabled)* | scoped `x-log-token` for the hub logs proxy and outbound API log forwarding (`service=anideck`); empty answers 503 `logs_unavailable` and disables forwarding; never in `/config` or errors |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
 | `LIBRARY_SCAN_ON_BOOT` | `1` | `0` disables the boot scan that adopts the series and episodes already in `LIBRARY_PATH` |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data root (sandbox: `/downloads`) |
@@ -158,6 +158,11 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `ANIME_INDEXERS` | `nyaa,tokyotosho` | comma-separated enabled indexer ids (registry names); unknown/research-only fails boot naming the valid ones, empty keeps all implemented |
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` |
 | `APP_VERSION` | *(unset → `apps/api/package.json`)* | build/release version in `/health` and `/config` (`vX.Y.Z` normalized to `X.Y.Z`; invalid fails boot) |
+
+The api's Nest `Logger` keeps writing stdout/stderr and also forwards structured application logs
+to the hub in bounded, best-effort batches (`POST ${HUB_URL}/logs`, `x-log-token` from
+`HUB_LOGS_TOKEN`; details in `docs/contracts.md` §API log forwarding). Hub outages never block
+requests or fail startup.
 
 The sandbox's own knobs (`HUB_PORT`, `SANDBOX_DOWNLOADS`, `HUB_EXECUTOR_IMAGE`, …) are in
 `infra/sandbox/.env.example`; `scripts/sandbox-up.sh` copies it to the git-ignored

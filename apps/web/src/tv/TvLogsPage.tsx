@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useTvReady } from './TvShellPage';
 import { LogsErrorBoundary } from './logs/LogsErrorBoundary';
+import { CopyFallbackDialog } from './logs/CopyFallbackDialog';
 import { LogsBody, LogsFilters, LogsHeader } from './logs/LogsPanels';
 import { DocIcon, GearIcon } from './logs/LogsIcons';
 import { formatLogTotal } from './logs/logsModel';
@@ -44,6 +45,7 @@ function LogsScreen(): ReactElement {
   }, [markReady]);
   const [autoScroll, setAutoScroll] = useState(true);
   const listRef = useRef<HTMLDivElement>(null);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const element = listRef.current;
@@ -60,6 +62,7 @@ function LogsScreen(): ReactElement {
           uptime={feed.status?.uptime_s ?? null}
           copyBusy={actions.copyBusy}
           exportBusy={actions.exportBusy}
+          copyButtonRef={copyButtonRef}
           onCopy={() => void actions.copyLogs()}
           onExport={() => void actions.exportLogs()}
           onClear={feed.clearConsole}
@@ -100,6 +103,15 @@ function LogsScreen(): ReactElement {
           {actions.feedback}
         </p>
       </div>
+      {actions.copyFallbackText !== null ? (
+        <CopyFallbackDialog
+          text={actions.copyFallbackText}
+          onClose={() => {
+            actions.closeCopyFallback();
+            copyButtonRef.current?.focus();
+          }}
+        />
+      ) : null}
     </section>
   );
 }

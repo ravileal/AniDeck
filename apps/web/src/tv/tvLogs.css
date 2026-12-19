@@ -609,3 +609,111 @@
     padding: 18px 12px;
   }
 }
+
+/* --- manual copy fallback dialog (spec 59) --------------------------------- */
+
+.tv-logs-copy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background-color: color-mix(in srgb, var(--bg) 68%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  overscroll-behavior: contain;
+}
+
+.tv-logs-copy-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(720px, 100%);
+  max-height: min(84vh, 680px);
+  padding: 20px;
+  overflow: hidden;
+  border: 1px solid var(--tv-light-16);
+  border-radius: 20px;
+  background-color: color-mix(in srgb, var(--surface) 88%, transparent);
+  background-image: linear-gradient(
+    155deg,
+    var(--tv-light-10),
+    var(--tv-clear) 45%,
+    var(--tv-light-4)
+  );
+  box-shadow:
+    0 24px 60px var(--tv-black-45),
+    inset 0 1px 0 var(--tv-light-14);
+  color: var(--text);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.tv-logs-copy-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.tv-logs-copy-desc {
+  margin: 0;
+  color: var(--tv-copy-82);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.tv-logs-copy-textarea {
+  width: 100%;
+  min-height: 160px;
+  max-height: min(48vh, 360px);
+  padding: 12px;
+  overflow: auto;
+  resize: vertical;
+  border: 1px solid var(--tv-light-16);
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--bg) 68%, transparent);
+  color: var(--text);
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.tv-logs-copy-textarea:focus-visible,
+.tv-logs-copy-actions .tv-logs-action:focus-visible {
+  outline: 2px solid var(--tv-brand-cyan);
+  outline-offset: 2px;
+}
+
+.tv-logs-copy-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tv-logs-copy-actions .tv-logs-action {
+  touch-action: manipulation;
+}
+
+@media (max-width: 640px) {
+  .tv-logs-copy-overlay {
+    padding: 12px;
+  }
+
+  .tv-logs-copy-dialog {
+    max-height: 88vh;
+    padding: 16px;
+  }
+
+  .tv-logs-copy-textarea {
+    max-height: 52vh;
+  }
+}

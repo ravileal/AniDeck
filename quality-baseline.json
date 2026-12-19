@@ -1503,6 +1503,38 @@
       "params": 2,
       "statements": 6
     },
+    "apps/api/src/logs/hub-log-emitter.spec.ts": {
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 2,
+      "statements": 18
+    },
+    "apps/api/src/logs/hub-log-emitter.ts": {
+      "lines": 190,
+      "functionLines": 20,
+      "complexity": 6,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 2,
+      "statements": 11
+    },
+    "apps/api/src/logs/hub-logs.logger.spec.ts": {
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 1,
+      "params": 2,
+      "statements": 25
+    },
+    "apps/api/src/logs/hub-logs.logger.ts": {
+      "lines": 145,
+      "functionLines": 23,
+      "complexity": 9,
+      "cognitive": 9,
+      "depth": 3,
+      "params": 3,
+      "statements": 8
+    },
     "apps/api/src/logs/logs.client.spec.ts": {
       "complexity": 2,
       "cognitive": 1,
@@ -1565,13 +1597,13 @@
       "statements": 0
     },
     "apps/api/src/main.ts": {
-      "lines": 54,
-      "functionLines": 24,
-      "complexity": 2,
+      "lines": 68,
+      "functionLines": 36,
+      "complexity": 3,
       "cognitive": 1,
       "depth": 0,
       "params": 1,
-      "statements": 9
+      "statements": 13
     },
     "apps/api/src/metadata/cache.ts": {
       "lines": 129,
@@ -4879,13 +4911,13 @@
       "statements": 30
     },
     "apps/web/src/tv/TvLogsPage.tsx": {
-      "lines": 114,
-      "functionLines": 68,
-      "complexity": 4,
-      "cognitive": 1,
+      "lines": 126,
+      "functionLines": 79,
+      "complexity": 5,
+      "cognitive": 2,
       "depth": 1,
       "params": 1,
-      "statements": 8
+      "statements": 9
     },
     "apps/web/src/tv/TvLogsRoute.test.tsx": {
       "complexity": 3,
@@ -5082,8 +5114,8 @@
       "statements": 59
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 472,
-      "functionLines": 365,
+      "lines": 471,
+      "functionLines": 364,
       "complexity": 5,
       "cognitive": 4,
       "depth": 1,
@@ -6052,6 +6084,15 @@
       "params": 3,
       "statements": 14
     },
+    "apps/web/src/tv/logs/CopyFallbackDialog.tsx": {
+      "lines": 93,
+      "functionLines": 85,
+      "complexity": 10,
+      "cognitive": 8,
+      "depth": 1,
+      "params": 1,
+      "statements": 17
+    },
     "apps/web/src/tv/logs/LogsErrorBoundary.tsx": {
       "lines": 40,
       "functionLines": 12,
@@ -6071,13 +6112,29 @@
       "statements": 1
     },
     "apps/web/src/tv/logs/LogsPanels.tsx": {
-      "lines": 233,
+      "lines": 236,
       "functionLines": 73,
       "complexity": 7,
       "cognitive": 6,
       "depth": 1,
       "params": 2,
       "statements": 4
+    },
+    "apps/web/src/tv/logs/clipboard.test.ts": {
+      "complexity": 5,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 15
+    },
+    "apps/web/src/tv/logs/clipboard.ts": {
+      "lines": 56,
+      "functionLines": 33,
+      "complexity": 8,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 1,
+      "statements": 23
     },
     "apps/web/src/tv/logs/logsModel.test.ts": {
       "complexity": 2,
@@ -6096,11 +6153,11 @@
       "statements": 7
     },
     "apps/web/src/tv/logs/useLogsActions.ts": {
-      "lines": 74,
-      "functionLines": 52,
-      "complexity": 4,
-      "cognitive": 3,
-      "depth": 1,
+      "lines": 100,
+      "functionLines": 73,
+      "complexity": 5,
+      "cognitive": 5,
+      "depth": 2,
       "params": 1,
       "statements": 18
     },
@@ -8092,10 +8149,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.247,
+    "percentage": 0.245,
     "clones": 16,
-    "lines": 78634,
-    "tokens": 446283,
+    "lines": 79280,
+    "tokens": 450303,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

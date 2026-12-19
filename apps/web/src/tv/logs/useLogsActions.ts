@@ -1,9 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 import { fetchLogsExport } from '../../api/logs';
+import { copyTextToClipboard } from './clipboard';
 import type { LogsFiltersDTO } from '../../api/types';
 
 export const COPY_SUCCESS_MESSAGE = 'Logs copiados!';
 export const COPY_ERROR_MESSAGE = 'Não foi possível copiar os logs.';
+export const COPY_FALLBACK_MESSAGE =
+  'Não foi possível copiar automaticamente. Selecione o texto e copie.';
 export const EXPORT_ERROR_MESSAGE = 'Não foi possível exportar os logs.';
 export const EXPORT_FILENAME = 'anideck-logs.log';
 
@@ -11,7 +14,9 @@ export interface LogsActions {
   copyBusy: boolean;
   exportBusy: boolean;
   feedback: string;
+  copyFallbackText: string | null;
   copyLogs: () => Promise<void>;
+  closeCopyFallback: () => void;
   exportLogs: () => Promise<void>;
 }
 
@@ -24,6 +29,7 @@ export function useLogsActions(filters: LogsFiltersDTO): LogsActions {
   const [copyBusy, setCopyBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [copyFallbackText, setCopyFallbackText] = useState<string | null>(null);
   const copyLock = useRef(false);
   const exportLock = useRef(false);
 
@@ -32,10 +38,17 @@ export function useLogsActions(filters: LogsFiltersDTO): LogsActions {
     copyLock.current = true;
     setCopyBusy(true);
     setFeedback('');
+    setCopyFallbackText(null);
     try {
       const text = await fetchLogsExport(filters);
-      await navigator.clipboard.writeText(typeof text === 'string' ? text : '');
-      setFeedback(COPY_SUCCESS_MESSAGE);
+      const value = typeof text === 'string' ? text : '';
+      const copied = await copyTextToClipboard(value);
+      if (copied) {
+        setFeedback(COPY_SUCCESS_MESSAGE);
+      } else {
+        setCopyFallbackText(value);
+        setFeedback(COPY_FALLBACK_MESSAGE);
+      }
     } catch {
       setFeedback(COPY_ERROR_MESSAGE);
     } finally {
@@ -70,5 +83,18 @@ export function useLogsActions(filters: LogsFiltersDTO): LogsActions {
     }
   }, [filters]);
 
-  return { copyBusy, exportBusy, feedback, copyLogs, exportLogs };
+  const closeCopyFallback = useCallback((): void => {
+    setCopyFallbackText(null);
+    setFeedback((current) => (current === COPY_FALLBACK_MESSAGE ? '' : current));
+  }, []);
+
+  return {
+    copyBusy,
+    exportBusy,
+    feedback,
+    copyFallbackText,
+    copyLogs,
+    closeCopyFallback,
+    exportLogs,
+  };
 }

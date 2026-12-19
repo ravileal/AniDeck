@@ -22,7 +22,7 @@ is not always the knob an operator sets.
 | `TRANSMISSION_USER` | *(empty = no auth)* | Basic-auth user for that RPC; ignored unless `TRANSMISSION_PASS` is also set. Production sets both from the stack `.env` (the same pair the hub hands its executor); the sandbox sets neither, and its RPC has no credentials |
 | `TRANSMISSION_PASS` | *(empty = no auth)* | the password of that pair |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
-| `HUB_LOGS_TOKEN` | *(empty = logs disabled, 503 `logs_unavailable`)* | scoped service token sent as `x-log-token` to the hub logs API (`service=anideck`); never exposed by `/config`, logs, URLs or errors. The sandbox compose forwards `${HUB_LOGS_TOKEN:-}` and `.env.example` documents the empty key; production reads it from the stack env; no token value is committed |
+| `HUB_LOGS_TOKEN` | *(empty = logs disabled, 503 `logs_unavailable`)* | scoped service token sent as `x-log-token` to the hub logs API (`service=anideck`) by both the read proxy and outbound API log forwarding; empty disables forwarding/proxy; never exposed by `/config`, logs, URLs or errors. The sandbox compose forwards `${HUB_LOGS_TOKEN:-}` and `.env.example` documents the empty key; production reads it from the stack env; no token value is committed |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data dir root (sandbox: `/downloads`) |
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
@@ -46,6 +46,29 @@ is not always the knob an operator sets.
 | `PLAYER_TOKEN` | *(empty)* | sent as `X-Player-Token`; empty = the player runs without a token (standalone). Both deployments pass the api the **same** `.env` key the player container gets (`setup.sh` generates it with `PLAYER=1`), so enabling playback cannot turn the 503 into a 401 |
 | `TRANSLATOR_URL` | `http://translator:8080` | in-stack translator address the metadata refresh calls (`POST /cues`) to produce `descriptionPt` (T41) |
 | `APP_VERSION` | *(unset → `apps/api/package.json`)* | release/build version baked into the image as a build arg (mirrored in the OCI `org.opencontainers.image.version` label). Accepts `X.Y.Z` or `vX.Y.Z` (normalized without the leading `v`); reported by `GET /health` and `GET /config`. Blank falls back to the package version; a non-semver value fails the boot naming `APP_VERSION` instead of silently reporting a stale version |
+
+### API log forwarding (outbound)
+
+The api's Nest logger keeps writing its normal stdout/stderr through `ConsoleLogger` and also
+forwards application logs to the hub through `HubLogsLogger` + `HubLogEmitter` (spec 58):
+
+- each forwarded record is `{ts, service:"anideck", module, level, message, attrs?}` where
+  `level` is canonical `debug|info|warn|error` (`log`→`info`, `verbose`→`debug`, `fatal`→`error`)
+  and `module` is derived purely from the Nest context (`GrabService`/`Queue*`/`Download*`/
+  `Torrent*`→`downloader`; `Import*`/`Library*`→`importer`; `Release*`/`Airing*`/`Scoring*`/`Series*`→
+  `tracker`; `Player*`/`Playback*`/`Subtitle*`/`Watch*`→`player`; `Hub*`→`hub`; `Bootstrap`/`Health*`/
+  routes/unknown→`system`). Framework bootstrap mapping noise (`RoutesResolver`, `RouterExplorer`,
+  `InstanceLoader`, …) is stdout-only and never forwarded.
+- records are posted asynchronously in batches (`batchSize` 50) to `POST ${HUB_URL}/logs` with
+  `content-type: application/json` and `x-log-token: HUB_LOGS_TOKEN`, short timeout (2 s). The
+  in-memory queue is bounded at 500 records (oldest dropped, `droppedCount`), messages longer than
+  16 KiB are truncated safely, and the configured token is scrubbed from message/attrs; it is never
+  in the URL, body or emitted errors. Empty `HUB_LOGS_TOKEN` disables forwarding with no fetch.
+- forwarding is best-effort: transport errors, non-2xx responses and timeouts are swallowed (no
+  retries, no recursive log, no exception to callers); `flush()` drains pending records on demand
+  and on shutdown. `main.ts` wires `bufferLogs: true` + `app.useLogger(new HubLogsLogger(emitter))` +
+  `app.flushLogs()`, preserving Nest stdout and flushing the emitter on `beforeExit`. The hub stays
+  the single source of truth; there is no local durable log buffer.
 
 ### Deployment aliases
 

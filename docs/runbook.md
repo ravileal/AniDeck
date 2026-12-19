@@ -305,7 +305,9 @@ curl -fsS 'http://127.0.0.1:8481/api/v1/logs/export?q=episodio' -o anideck-logs.
 ```
 
 “Limpar console” only clears the local table; it never deletes hub logs, and reload/filter brings
-the hub history back.
+the hub history back. “Copiar Logs” uses `navigator.clipboard` on secure contexts and falls back to
+the legacy `execCommand('copy')` textarea on HTTP/LAN; when both are blocked it opens an accessible
+manual-copy dialog with the exported text selected and a `Fechar` button (Escape also closes it).
 
 When `WEB_DIST` points at a directory that has no build, only the SPA degrades: `/` answers
 404 `{"error":"web_build_missing"}` while `/health` keeps answering (200 when `db`/`hub` are ok). The static middle layer is
