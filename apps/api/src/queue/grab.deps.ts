@@ -9,6 +9,7 @@
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
 import type { DatabaseContext } from '../db/index.js';
+import type { OutboxService } from './outbox.service.js';
 import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 
 export interface GrabDeps {
@@ -16,4 +17,6 @@ export interface GrabDeps {
   readonly publisher: EventPublisherPort;
   readonly clock: TorrentWatchdogClock;
   readonly config: AppConfig;
+  /** Spec 59: atomic queue+outbox enqueue and the immediate fast-path delivery. */
+  readonly outbox: OutboxService;
 }

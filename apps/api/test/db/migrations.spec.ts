@@ -20,6 +20,7 @@ const PLAN_TABLES = [
   'queue_item_transitions',
   'queue_items',
   'player_pending_sessions',
+  'queue_outbox',
   'release_descriptions',
   'releases',
   'series',
@@ -88,6 +89,7 @@ describe('migrations', () => {
       '20261204000001_queue_item_jump',
       '20261214000001_player_pending_sessions',
       '20261219000001_episode_file_playback',
+      '20261219000002_queue_outbox',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -222,7 +224,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(32);
+    expect(result.migrations).toHaveLength(33);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -239,7 +241,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(32);
+    expect(result.migrations).toHaveLength(33);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -283,6 +285,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261204000001_queue_item_jump',
         '20261214000001_player_pending_sessions',
         '20261219000001_episode_file_playback',
+        '20261219000002_queue_outbox',
       ]);
       const before = migrations.filter((migration) => !held.has(migration.name));
       expect(before.at(-1)?.name).toBe('20261113000005_series_description');
@@ -327,6 +330,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261204000001_queue_item_jump',
         '20261214000001_player_pending_sessions',
         '20261219000001_episode_file_playback',
+        '20261219000002_queue_outbox',
       ]);
       expect(await blocklistRows(temp)).toEqual([
         { info_hash: 'b'.repeat(40), reason: 'no_video_files' },
@@ -400,7 +404,10 @@ describe('20261219000001_episode_file_playback', () => {
 
       const applied = await runMigrations(temp.context.knex);
 
-      expect(applied.migrations).toEqual(['20261219000001_episode_file_playback']);
+      expect(applied.migrations).toEqual([
+        '20261219000001_episode_file_playback',
+        '20261219000002_queue_outbox',
+      ]);
       const row = await temp.context.knex('episode_files').first<Record<string, unknown>>();
       expect(row).toMatchObject({
         path: '/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01.mkv',
@@ -413,6 +420,82 @@ describe('20261219000001_episode_file_playback', () => {
       });
       const episode = await temp.context.knex('episodes').first<Record<string, unknown>>();
       expect(episode?.has_file).toBe(1);
+    } finally {
+      await temp.cleanup();
+    }
+  });
+});
+
+/** Spec 59 — the durable outbox table is additive: queue rows survive and `down()` drops only it. */
+describe('20261219000002_queue_outbox', () => {
+  it('adds the table and indexes without touching an existing queued row', async () => {
+    const temp = await createTempDatabase({ migrate: false });
+    try {
+      const before = migrations.filter(
+        (migration) => migration.name < '20261219000002_queue_outbox',
+      );
+      await temp.context.knex.migrate.latest({
+        migrationSource: createMigrationSource(before),
+        tableName: MIGRATION_TABLE,
+      });
+      const [seriesId] = await temp.context.knex('series').insert({
+        anilist_id: 101573,
+        title_romaji: 'Yagate Kimi ni Naru',
+        format: 'TV',
+        root_folder: '/library/Yagate Kimi ni Naru',
+        created_at: '2026-12-01T00:00:00.000Z',
+      });
+      await temp.context.knex('queue_items').insert({
+        id: 'legacy-queued-1',
+        series_id: seriesId,
+        season: 1,
+        episodes: '[1]',
+        state: 'queued',
+        last_error: 'hub_unavailable',
+        created_at: '2026-12-01T00:00:00.000Z',
+        updated_at: '2026-12-01T00:00:00.000Z',
+      });
+
+      const applied = await runMigrations(temp.context.knex);
+
+      expect(applied.migrations).toEqual(['20261219000002_queue_outbox']);
+      expect(await tableNames(temp.context)).toContain('queue_outbox');
+      expect(await columnNames(temp, 'queue_outbox')).toEqual([
+        'id',
+        'queue_item_id',
+        'topic',
+        'idempotency_key',
+        'payload',
+        'state',
+        'origin',
+        'attempts',
+        'last_status',
+        'last_error',
+        'next_attempt_at',
+        'hub_event_id',
+        'created_at',
+        'updated_at',
+        'delivered_at',
+      ]);
+      expect(await indexNames(temp.context)).toEqual(
+        expect.arrayContaining([
+          'queue_outbox_state_next_attempt_at_index',
+          'queue_outbox_queue_item_id_index',
+        ]),
+      );
+      expect(
+        await temp.context.knex('queue_items').where('id', 'legacy-queued-1').first(),
+      ).toMatchObject({ state: 'queued', last_error: 'hub_unavailable' });
+
+      const outboxMigration = migrations.find(
+        (migration) => migration.name === '20261219000002_queue_outbox',
+      );
+      if (outboxMigration === undefined) throw new Error('outbox migration not registered');
+      await outboxMigration.down(temp.context.knex);
+      expect(await tableNames(temp.context)).not.toContain('queue_outbox');
+      expect(
+        await temp.context.knex('queue_items').where('id', 'legacy-queued-1').first(),
+      ).toMatchObject({ state: 'queued', last_error: 'hub_unavailable' });
     } finally {
       await temp.cleanup();
     }

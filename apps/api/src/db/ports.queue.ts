@@ -1,8 +1,13 @@
 import type {
+  AcknowledgeOutboxInput,
   DownloadSwap,
+  EnqueueOutboxMeta,
+  FailedOutboxInput,
   ImportedFileEpisode,
   NewDownloadSwap,
   NewQueueItem,
+  OutboxItem,
+  PendingOutboxFailure,
   PrepareState,
   QueueFileInfo,
   QueueHealthUpdate,
@@ -14,6 +19,7 @@ import type {
   QueueSwapSummary,
   QueueTransition,
   QueueTransitionOptions,
+  RearmOutboxInput,
 } from './types.js';
 
 /**
@@ -196,6 +202,33 @@ export interface QueueRepository {
    * never before. A second call replaces the first: one app, one listener.
    */
   onMutation(listener: () => void): void;
+}
+
+/**
+ * Durable outbox dedicated to `download.queued` (spec 59). `enqueueWithQueueItem` writes the
+ * queue row, its creation transition and the frozen outbox row in one SQLite transaction;
+ * `acknowledge` marks the delivery and its queue effect in one transaction too, so a crash can
+ * only leave both pending and replay the same idempotency key.
+ */
+export interface OutboxRepository {
+  enqueueWithQueueItem(
+    input: NewQueueItem,
+    payloadFor: (item: QueueItem) => object,
+    meta: EnqueueOutboxMeta,
+  ): Promise<{ item: QueueItem; outbox: OutboxItem }>;
+  findOutboxById(id: string): Promise<OutboxItem | null>;
+  findByQueueItemId(queueItemId: string): Promise<OutboxItem | null>;
+  /** Pending rows ordered by `next_attempt_at` ascending. */
+  listPending(): Promise<OutboxItem[]>;
+  /** Creates or re-arms the row for `queueItemId` as pending, resetting attempts/backoff. */
+  rearm(input: RearmOutboxInput): Promise<OutboxItem>;
+  recordPendingFailure(input: PendingOutboxFailure): Promise<OutboxItem | null>;
+  failExhausted(input: FailedOutboxInput): Promise<OutboxItem | null>;
+  failPermanent(input: FailedOutboxInput): Promise<OutboxItem | null>;
+  acknowledge(
+    input: AcknowledgeOutboxInput,
+  ): Promise<{ item: QueueItem; outbox: OutboxItem } | null>;
+  markCancelled(id: string, at: string): Promise<OutboxItem | null>;
 }
 
 /**

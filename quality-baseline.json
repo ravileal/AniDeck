@@ -88,7 +88,7 @@
       "statements": 1
     },
     "apps/api/src/app.module.ts": {
-      "lines": 128,
+      "lines": 130,
       "functionLines": 7,
       "complexity": 1,
       "cognitive": 0,
@@ -269,7 +269,7 @@
       "statements": 4
     },
     "apps/api/src/config/config.ts": {
-      "lines": 331,
+      "lines": 365,
       "functionLines": 43,
       "complexity": 7,
       "cognitive": 6,
@@ -371,8 +371,8 @@
       "statements": 3
     },
     "apps/api/src/db/index.ts": {
-      "lines": 163,
-      "functionLines": 23,
+      "lines": 168,
+      "functionLines": 27,
       "complexity": 5,
       "cognitive": 2,
       "depth": 1,
@@ -603,6 +603,13 @@
       "params": 1,
       "statements": 5
     },
+    "apps/api/src/db/migrations/20261219000002_queue_outbox.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 17
+    },
     "apps/api/src/db/migrations/index.ts": {
       "complexity": 2,
       "cognitive": 1,
@@ -611,8 +618,8 @@
       "statements": 3
     },
     "apps/api/src/db/nest.providers.ts": {
-      "lines": 100,
-      "functionLines": 48,
+      "lines": 108,
+      "functionLines": 53,
       "complexity": 2,
       "cognitive": 0,
       "depth": 0,
@@ -629,12 +636,12 @@
       "statements": 0
     },
     "apps/api/src/db/ports.queue.ts": {
-      "lines": 220,
+      "lines": 253,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
       "depth": 0,
-      "params": 0,
+      "params": 1,
       "statements": 0
     },
     "apps/api/src/db/ports.release.ts": {
@@ -656,7 +663,7 @@
       "statements": 0
     },
     "apps/api/src/db/ports.ts": {
-      "lines": 49,
+      "lines": 52,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -708,13 +715,13 @@
       "statements": 19
     },
     "apps/api/src/db/repositories/queue.repository.ts": {
-      "lines": 274,
-      "functionLines": 13,
+      "lines": 331,
+      "functionLines": 14,
       "complexity": 3,
       "cognitive": 1,
       "depth": 1,
       "params": 3,
-      "statements": 8
+      "statements": 9
     },
     "apps/api/src/db/repositories/queue/queue-blocklist.store.ts": {
       "lines": 41,
@@ -744,12 +751,21 @@
       "statements": 5
     },
     "apps/api/src/db/repositories/queue/queue-items.write.ts": {
-      "lines": 288,
+      "lines": 301,
       "functionLines": 30,
       "complexity": 6,
       "cognitive": 4,
       "depth": 1,
-      "params": 3,
+      "params": 4,
+      "statements": 11
+    },
+    "apps/api/src/db/repositories/queue/queue-outbox.store.ts": {
+      "lines": 269,
+      "functionLines": 46,
+      "complexity": 7,
+      "cognitive": 4,
+      "depth": 2,
+      "params": 4,
       "statements": 11
     },
     "apps/api/src/db/repositories/queue/queue-purge.store.ts": {
@@ -762,7 +778,7 @@
       "statements": 3
     },
     "apps/api/src/db/repositories/queue/queue-schema.ts": {
-      "lines": 77,
+      "lines": 78,
       "functionLines": 7,
       "complexity": 1,
       "cognitive": 0,
@@ -866,7 +882,7 @@
       "statements": 5
     },
     "apps/api/src/db/rows.ts": {
-      "lines": 14,
+      "lines": 15,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -918,6 +934,15 @@
       "depth": 1,
       "params": 1,
       "statements": 5
+    },
+    "apps/api/src/db/rows/outbox.row.ts": {
+      "lines": 45,
+      "functionLines": 22,
+      "complexity": 5,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 1,
+      "statements": 4
     },
     "apps/api/src/db/rows/queue-insert.row.ts": {
       "lines": 45,
@@ -1040,7 +1065,7 @@
       "statements": 0
     },
     "apps/api/src/db/types/queue.types.ts": {
-      "lines": 162,
+      "lines": 228,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -1067,7 +1092,7 @@
       "statements": 0
     },
     "apps/api/src/db/types/states.ts": {
-      "lines": 110,
+      "lines": 125,
       "functionLines": 11,
       "complexity": 6,
       "cognitive": 5,
@@ -2292,7 +2317,7 @@
       "statements": 3
     },
     "apps/api/src/queue/grab.deps.ts": {
-      "lines": 19,
+      "lines": 22,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -2328,12 +2353,12 @@
       "statements": 2
     },
     "apps/api/src/queue/grab.providers.ts": {
-      "lines": 28,
-      "functionLines": 6,
+      "lines": 30,
+      "functionLines": 7,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
-      "params": 4,
+      "params": 5,
       "statements": 0
     },
     "apps/api/src/queue/grab.service.spec.ts": {
@@ -2344,12 +2369,12 @@
       "statements": 13
     },
     "apps/api/src/queue/grab.service.ts": {
-      "lines": 274,
-      "functionLines": 36,
+      "lines": 241,
+      "functionLines": 46,
       "complexity": 8,
       "cognitive": 4,
       "depth": 2,
-      "params": 4,
+      "params": 6,
       "statements": 17
     },
     "apps/api/src/queue/importer.port.ts": {
@@ -2360,6 +2385,49 @@
       "depth": 0,
       "params": 2,
       "statements": 1
+    },
+    "apps/api/src/queue/outbox.delivery.ts": {
+      "lines": 258,
+      "functionLines": 41,
+      "complexity": 7,
+      "cognitive": 5,
+      "depth": 1,
+      "params": 5,
+      "statements": 12
+    },
+    "apps/api/src/queue/outbox.module.ts": {
+      "lines": 35,
+      "functionLines": 7,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 5,
+      "statements": 0
+    },
+    "apps/api/src/queue/outbox.policy.ts": {
+      "lines": 36,
+      "functionLines": 7,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 3,
+      "statements": 4
+    },
+    "apps/api/src/queue/outbox.service.spec.ts": {
+      "complexity": 10,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 3,
+      "statements": 33
+    },
+    "apps/api/src/queue/outbox.service.ts": {
+      "lines": 210,
+      "functionLines": 19,
+      "complexity": 6,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 2,
+      "statements": 13
     },
     "apps/api/src/queue/pack-wanted-journey.spec.ts": {
       "complexity": 9,
@@ -2515,8 +2583,8 @@
       "statements": 15
     },
     "apps/api/src/queue/queue.lifecycle.ts": {
-      "lines": 453,
-      "functionLines": 25,
+      "lines": 436,
+      "functionLines": 37,
       "complexity": 9,
       "cognitive": 7,
       "depth": 2,
@@ -2533,7 +2601,7 @@
       "statements": 3
     },
     "apps/api/src/queue/queue.ports.ts": {
-      "lines": 50,
+      "lines": 62,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -2542,12 +2610,12 @@
       "statements": 0
     },
     "apps/api/src/queue/queue.providers.ts": {
-      "lines": 95,
-      "functionLines": 10,
+      "lines": 104,
+      "functionLines": 11,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
-      "params": 5,
+      "params": 6,
       "statements": 0
     },
     "apps/api/src/queue/queue.reads.ts": {

@@ -27,6 +27,26 @@ export interface QueueItemLookup {
 }
 
 /**
+ * Writes the queue row plus its creation transition inside an existing transaction; shared with
+ * the durable outbox's atomic enqueue so both tables commit or roll back together.
+ */
+export const insertQueueItemWithCreationTransition = async (
+  trx: Knex.Transaction,
+  row: QueueItemRow,
+  state: QueueState,
+  timestamp: string,
+): Promise<void> => {
+  await trx(ITEMS).insert(row);
+  await trx(TRANSITIONS).insert({
+    queue_item_id: row.id,
+    from_state: null,
+    to_state: state,
+    event_id: null,
+    at: timestamp,
+  });
+};
+
+/**
  * The write side of `queue_items`: every state is validated against the plan's enum before a row is
  * touched, and every change appends its transition row — so `GET /queue/:id` is the full history.
  */
@@ -47,14 +67,7 @@ export class QueueItemWrites extends QueueStore {
     const row = buildQueueItemRow(input, state, timestamp);
 
     await this.db.transaction(async (trx) => {
-      await trx(ITEMS).insert(row);
-      await trx(TRANSITIONS).insert({
-        queue_item_id: row.id,
-        from_state: null,
-        to_state: state,
-        event_id: null,
-        at: timestamp,
-      });
+      await insertQueueItemWithCreationTransition(trx, row, state, timestamp);
     });
 
     const created = await this.readBack(row.id);

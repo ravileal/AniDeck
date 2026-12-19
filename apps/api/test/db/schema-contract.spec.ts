@@ -82,6 +82,7 @@ const TABLE_ROW_PAIRS = [
   { table: 'release_descriptions', row: 'DescriptionRow' },
   { table: 'download_swaps', row: 'DownloadSwapRecordRow' },
   { table: 'queue_items', row: 'QueueItemRow' },
+  { table: 'queue_outbox', row: 'QueueOutboxRow' },
   { table: 'queue_item_transitions', row: 'QueueTransitionRow' },
   { table: 'blocklist', row: 'BlocklistRow' },
   { table: 'settings', row: 'SettingsRow' },

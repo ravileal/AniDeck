@@ -445,6 +445,9 @@ const config = {
   transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
   corsOrigins: [],
   indexers: ['nyaa', 'tokyotosho'],
+  outboxRetryBaseMs: 5_000,
+  outboxRetryMaxMs: 3_600_000,
+  outboxMaxAttempts: 20,
 } as const satisfies AppConfig;
 
 const metadata = (anilistId: number): AnimeMetadata => ({

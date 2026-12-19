@@ -10,12 +10,10 @@
  */
 import { BadGatewayException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { CANCELLED_BY_USER, normaliseInfoHash } from '@ravileal/anideck-domain';
-import type { PublishResult } from '@ravileal/anideck-event-hub';
-import type { QueueItem, Release } from '../db/types.js';
+import type { QueueItem } from '../db/types.js';
 import { isActiveQueueState, isDismissableQueueState, isTerminalQueueState } from '../db/types.js';
 import type { PlayerPort } from '../player/player.port.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
-import { HUB_UNAVAILABLE } from './grab.service.js';
 import { PLAYER_SIDE_DOWNLOAD } from './queue.contracts.js';
 import type { DetailReader, QueueLifecycleDeps } from './queue.ports.js';
 import { buildQueuedPayload } from './queue.payload.js';
@@ -62,13 +60,25 @@ export class QueueLifecycleService {
     });
     if (queued === null) throw new NotFoundException({ error: 'not_found' });
 
-    const published = await this.publishQueued(queued, release, series.titleRomaji);
-    await this.deps.queue.transition(id, 'queued', {
-      eventId: published.eventId,
-      lastError: published.eventId === null ? HUB_UNAVAILABLE : null,
+    const activeEpisodes = await activeEpisodesForHash(
+      this.deps.queue,
+      queued.infoHash,
+      queued.season,
+    );
+    const payload = buildQueuedPayload(
+      this.deps.config,
+      queued,
+      release,
+      series.titleRomaji,
+      activeEpisodes,
+    );
+    const delivered = await this.deps.outbox.rearmAndAttempt({
+      item: queued,
+      payload,
+      origin: 'retry',
     });
     // A retried row is a download in flight again, and the watchdog's clock may be paused (T28.5).
-    if (published.eventId !== null) void this.deps.clock.wake();
+    if (delivered?.lastError === null) void this.deps.clock.wake();
 
     return this.detail(id);
   }
@@ -422,32 +432,5 @@ export class QueueLifecycleService {
     const wanted = normaliseInfoHash(infoHash);
     const carried = torrents.some((torrent) => normaliseInfoHash(torrent.hash) === wanted);
     if (carried) throw new ConflictException({ error: PLAYER_SIDE_DOWNLOAD });
-  }
-
-  /**
-   * Best-effort republish: the queue row is already durable, so a hub outage becomes `eventId:null`
-   * (and `lastError` on the audit row) instead of a 5xx that would leave the retry half-applied.
-   */
-  private async publishQueued(
-    item: QueueItem,
-    release: Release | null,
-    seriesTitle: string,
-  ): Promise<PublishResult> {
-    try {
-      const activeEpisodes = await activeEpisodesForHash(
-        this.deps.queue,
-        item.infoHash,
-        item.season,
-      );
-      return await this.deps.publisher.publish(
-        'download.queued',
-        buildQueuedPayload(this.deps.config, item, release, seriesTitle, activeEpisodes),
-        { idempotencyKey: item.id },
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`could not republish download.queued for ${item.id}: ${message}`);
-      return { eventId: null, status: 0 };
-    }
   }
 }

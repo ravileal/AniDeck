@@ -19,7 +19,9 @@ import type {
 } from '../db/types.js';
 import { SeriesService } from '../series/series.service.js';
 import { GrabService } from './grab.service.js';
+import { OutboxService } from './outbox.service.js';
 import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
+import { createMemoryOutboxRepository, fixedOutboxClock } from '../../test/queue/outbox-memory.js';
 
 /**
  * S71 journey of a live pack: grab E03, grab E04 onto the same live row, delete the E03
@@ -153,6 +155,7 @@ describe('pack wanted journey (S71)', () => {
           }
           return null;
         },
+        findById: async (id: string): Promise<QueueItem | null> => rows.get(id) ?? null,
         findActiveByEpisode: async () => null,
         setEpisodes: async (id: string, episodes: number[]) => {
           const row = rows.get(id);
@@ -241,6 +244,13 @@ describe('pack wanted journey (S71)', () => {
         publisher: publisher as never,
         clock,
         config,
+        outbox: new OutboxService({
+          outbox: createMemoryOutboxRepository(queue as unknown as QueueRepository),
+          queue: queue as unknown as QueueRepository,
+          publisher: publisher as never,
+          config,
+          clock: fixedOutboxClock(),
+        }),
       });
       const seriesService = new SeriesService({
         seriesRepo: { findById: async () => series } as never,

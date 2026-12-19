@@ -62,6 +62,10 @@ export const CONFIG_DEFAULTS = Object.freeze({
   corsOrigins: Object.freeze([]) as readonly string[],
   /** `ANIME_INDEXERS`; empty/absent = every implemented indexer (the old hardcoded behaviour). */
   indexers: Object.freeze([...IMPLEMENTED_IDS]) as readonly string[],
+  /** Spec 59: durable `download.queued` retry/backoff knobs (ms unless noted). */
+  outboxRetryBaseMs: 5_000,
+  outboxRetryMaxMs: 3_600_000,
+  outboxMaxAttempts: 20,
 });
 
 export interface AppConfig {
@@ -119,6 +123,12 @@ export interface AppConfig {
   readonly corsOrigins: readonly string[];
   /** `ANIME_INDEXERS` normalized registry ids; validated at boot, unknown/research-only fails. */
   readonly indexers: readonly string[];
+  /** Spec 59: first retry delay after a failed `download.queued` delivery. */
+  readonly outboxRetryBaseMs: number;
+  /** Spec 59: cap of the exponential retry delay. */
+  readonly outboxRetryMaxMs: number;
+  /** Spec 59: failed attempts before the outbox and queue row become `failed`. */
+  readonly outboxMaxAttempts: number;
   /** Derived from `apps/api/package.json`; never an environment variable. */
   readonly version: string;
 }
@@ -290,6 +300,28 @@ const readIndexers = (env: ConfigEnv, problems: string[]): readonly string[] => 
   return problems.length === problemsBefore ? Object.freeze(parsed) : CONFIG_DEFAULTS.indexers;
 };
 
+/** Spec 59: validated outbox retry/backoff knobs; invalid values fail the boot by variable name. */
+const readOutboxSection = (env: ConfigEnv, problems: string[]) => ({
+  outboxRetryBaseMs: readInteger(env, problems, {
+    key: 'OUTBOX_RETRY_BASE_MS',
+    fallback: CONFIG_DEFAULTS.outboxRetryBaseMs,
+    min: 1,
+    max: 86_400_000,
+  }),
+  outboxRetryMaxMs: readInteger(env, problems, {
+    key: 'OUTBOX_RETRY_MAX_MS',
+    fallback: CONFIG_DEFAULTS.outboxRetryMaxMs,
+    min: 1,
+    max: 86_400_000,
+  }),
+  outboxMaxAttempts: readInteger(env, problems, {
+    key: 'OUTBOX_MAX_ATTEMPTS',
+    fallback: CONFIG_DEFAULTS.outboxMaxAttempts,
+    min: 1,
+    max: 1_000,
+  }),
+});
+
 export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const problems: string[] = [];
   // Sections read/validate in table order, so ConfigError.problems lists every malformed variable
@@ -299,6 +331,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const services = readServiceSection(env, problems);
   const corsOrigins = readCorsOrigins(env, problems);
   const indexers = readIndexers(env, problems);
+  const outbox = readOutboxSection(env, problems);
   const version = resolveApiVersion(env);
   if (version.problem !== undefined) problems.push(version.problem);
 
@@ -326,6 +359,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     translatorUrl: services.translatorUrl,
     corsOrigins,
     indexers,
+    ...outbox,
     version: version.version,
   });
 };

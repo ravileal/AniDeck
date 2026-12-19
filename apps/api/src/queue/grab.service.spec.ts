@@ -10,6 +10,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
+import { createMemoryOutboxRepository, fixedOutboxClock } from '../../test/queue/outbox-memory.js';
 import type { DatabaseContext } from '../db/index.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import { ACTIVE_QUEUE_STATES } from '../db/types.js';
@@ -29,6 +30,7 @@ import type {
   Series,
 } from '../db/types.js';
 import { GrabService } from './grab.service.js';
+import { OutboxService } from './outbox.service.js';
 import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 
 /** The watchdog's hub clock is not what these tests are about (T28.5); it is a no-op here. */
@@ -393,11 +395,20 @@ const createHarness = (
   const config = options.config ?? loadConfig({ LIBRARY_PATH: '/animes', ANIME_INPLACE: '1' });
   const blocklist = databaseFor(options.blocked ?? null);
   queue.siblings = options.siblings ?? [];
+  const database = { ...blocklist, releases, series, queue } as unknown as DatabaseContext;
+  const outbox = new OutboxService({
+    outbox: createMemoryOutboxRepository(queue),
+    queue,
+    publisher,
+    config,
+    clock: fixedOutboxClock(),
+  });
   const service = new GrabService({
-    database: { ...blocklist, releases, series, queue } as unknown as DatabaseContext,
+    database,
     publisher,
     clock: noClock,
     config,
+    outbox,
   });
   return { service, queue, publisher, release, config };
 };

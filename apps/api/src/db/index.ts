@@ -94,29 +94,33 @@ export const rollbackMigrations = async (db: Knex): Promise<MigrationResult> => 
   return { batch, migrations };
 };
 
-export const createDatabaseContext = (db: Knex): DatabaseContext => ({
-  knex: db,
-  series: new KnexSeriesRepository(db),
-  episodes: new KnexEpisodeRepository(db),
-  progress: new KnexEpisodeProgressRepository(db),
-  releases: new KnexReleaseRepository(db),
-  queue: new KnexQueueRepository(db),
-  settings: new KnexSettingsRepository(db),
-  descriptions: new KnexDescriptionRepository(db),
-  readStoredScoreProfile: async (seriesId: number): Promise<SeriesScoreProfile | null> =>
-    readStoredScoreProfile(db, seriesId),
-  async ping(): Promise<boolean> {
-    try {
-      await db.raw('select 1 as ok');
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  async close(): Promise<void> {
-    await db.destroy();
-  },
-});
+export const createDatabaseContext = (db: Knex): DatabaseContext => {
+  const queue = new KnexQueueRepository(db);
+  return {
+    knex: db,
+    series: new KnexSeriesRepository(db),
+    episodes: new KnexEpisodeRepository(db),
+    progress: new KnexEpisodeProgressRepository(db),
+    releases: new KnexReleaseRepository(db),
+    queue,
+    outbox: queue,
+    settings: new KnexSettingsRepository(db),
+    descriptions: new KnexDescriptionRepository(db),
+    readStoredScoreProfile: async (seriesId: number): Promise<SeriesScoreProfile | null> =>
+      readStoredScoreProfile(db, seriesId),
+    async ping(): Promise<boolean> {
+      try {
+        await db.raw('select 1 as ok');
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async close(): Promise<void> {
+      await db.destroy();
+    },
+  };
+};
 
 /**
  * Opens the database described by `DB_PATH` (or the explicit path), creating the directory and
@@ -154,6 +158,7 @@ export type {
   CachedDescription,
   DescriptionCacheRepository,
   EpisodeRepository,
+  OutboxRepository,
   QueueRepository,
   ReleaseRepository,
   Repositories,

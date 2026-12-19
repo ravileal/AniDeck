@@ -101,6 +101,21 @@ export const queuePhaseOf = (
   return 'queued';
 };
 
+/** Spec 59: durable outbox states and origins (one event per queue row). */
+export const OUTBOX_STATES = ['pending', 'delivered', 'failed', 'cancelled'] as const;
+
+export type OutboxState = (typeof OUTBOX_STATES)[number];
+
+export const isOutboxState = (value: unknown): value is OutboxState =>
+  typeof value === 'string' && (OUTBOX_STATES as readonly string[]).includes(value);
+
+export const OUTBOX_ORIGINS = ['grab', 'retry'] as const;
+
+export type OutboxOrigin = (typeof OUTBOX_ORIGINS)[number];
+
+export const isOutboxOrigin = (value: unknown): value is OutboxOrigin =>
+  typeof value === 'string' && (OUTBOX_ORIGINS as readonly string[]).includes(value);
+
 /** Scoring verdicts from contracts `ReleaseDTO.verdict`. */
 export const RELEASE_VERDICTS = ['accepted', 'rejected', 'unsure'] as const;
 

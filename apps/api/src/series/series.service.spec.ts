@@ -29,6 +29,8 @@ import type {
 } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import { GrabService } from '../queue/grab.service.js';
+import { OutboxService } from '../queue/outbox.service.js';
+import { createMemoryOutboxRepository, fixedOutboxClock } from '../../test/queue/outbox-memory.js';
 import type { TorrentWatchdogClock } from '../queue/torrent-watchdog.clock.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type {
@@ -782,7 +784,7 @@ const targetExistsGrab = (
   let next = 0;
   const makeItem = (input: NewQueueItem): QueueItem => {
     const item = {
-      id: `grab-${(next += 1)}`,
+      id: input.id ?? `grab-${(next += 1)}`,
       seriesId: input.seriesId,
       releaseId: input.releaseId ?? null,
       season: input.season ?? 1,
@@ -812,6 +814,7 @@ const targetExistsGrab = (
     queue: {
       findActiveByRelease: async () => null,
       findActiveByEpisode: async () => null,
+      findById: async (id: string): Promise<QueueItem | null> => items.get(id) ?? null,
       create: async (input: NewQueueItem) => {
         created.push(input);
         return makeItem(input);
@@ -846,7 +849,23 @@ const targetExistsGrab = (
   } as unknown as EventPublisherPort;
   const clock = { wake: async () => undefined } as unknown as TorrentWatchdogClock;
   const config = loadConfig({ LIBRARY_PATH: '/library', ANIME_INPLACE: '0' });
-  return { grab: new GrabService({ database, publisher, clock, config }), created };
+  const queueRepo = (database as unknown as { queue: QueueRepository }).queue;
+  return {
+    grab: new GrabService({
+      database,
+      publisher,
+      clock,
+      config,
+      outbox: new OutboxService({
+        outbox: createMemoryOutboxRepository(queueRepo),
+        queue: queueRepo,
+        publisher,
+        config,
+        clock: fixedOutboxClock(),
+      }),
+    }),
+    created,
+  };
 };
 
 /** Nest's error body, whatever exception type carried it. */

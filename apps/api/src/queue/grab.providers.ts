@@ -12,17 +12,19 @@ import type { AppConfig } from '../config/config.js';
 import { DATABASE_CONTEXT } from '../db/nest.providers.js';
 import type { DatabaseContext } from '../db/index.js';
 import { GrabService } from './grab.service.js';
+import { OutboxService } from './outbox.service.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 
 export const grabProviders: Provider[] = [
   {
     provide: GrabService,
-    inject: [DATABASE_CONTEXT, EVENT_PUBLISHER, TorrentWatchdogClock, APP_CONFIG],
+    inject: [DATABASE_CONTEXT, EVENT_PUBLISHER, TorrentWatchdogClock, APP_CONFIG, OutboxService],
     useFactory: (
       database: DatabaseContext,
       publisher: EventPublisherPort,
       clock: TorrentWatchdogClock,
       config: AppConfig,
-    ): GrabService => new GrabService({ database, publisher, clock, config }),
+      outbox: OutboxService,
+    ): GrabService => new GrabService({ database, publisher, clock, config, outbox }),
   },
 ];

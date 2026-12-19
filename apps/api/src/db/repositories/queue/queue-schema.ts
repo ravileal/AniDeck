@@ -15,6 +15,7 @@ export const FILES = 'episode_files';
 export const TRANSLATIONS = 'queue_item_translations';
 export const SWAPS = 'download_swaps';
 export const BLOCKLIST = 'blocklist';
+export const OUTBOX = 'queue_outbox';
 
 /** One row of the files join below: the library file plus the episode it belongs to (T26.1). */
 export interface ImportedFileRow {
