@@ -164,3 +164,4 @@ Spec: `spec/56-logs-ui.md`; contrato de produto `~/projects/nervature/docs/LOGS.
 - [x] Erro da UI em pt-BR; falha de exportação testada; copy/export com `order=asc`; CSS com campo de estrelas.
 - [x] Comentários originais restaurados; docs apenas com mudanças necessárias.
 - [x] Testes focados, gate, Playwright `/logs` e `/tv` verdes; prints regenerados; `git diff --check` EXIT=0; commit local.
+- [x] Ajuste final pós-reviewer: top doc do reconnect compactado em `logsStream.ts` (145 → 143 linhas, baseline 144); `pnpm -s quality` PASS; `logsStream` 5 testes; `node scripts/gate.sh` → `GATE: PASS` (web 101/1492).

@@ -185,3 +185,4 @@ como fonte, sem Docker API, sem acesso direto do browser ao hub). Contrato do hu
 - Medições finais: API focada 6 arquivos / 57 testes; web focado 4 arquivos / 33 testes; Playwright
   `/logs` 9 passed + 3 skipped e `/tv` 4 passed; gate `GATE: PASS` (8/10 green; skips player down e
   `VISUAL`); web completo no gate 101 arquivos / 1492 testes; `git diff --check` EXIT=0.
+- Ajuste final pós-reviewer: comentário de reconnect em `apps/web/src/api/logsStream.ts` compactado para 143 linhas (baseline 144); `pnpm -s quality` PASS; `logsStream` 5 testes verdes; `node scripts/gate.sh` → `GATE: PASS` (web 101 arquivos / 1492 testes).

@@ -4,12 +4,10 @@ import type { LogRecordDTO } from './types';
 import { normalizeLogRecord } from '../tv/logs/logsModel';
 
 /**
- * Thin EventSource wrapper for `GET /api/v1/logs/stream` (spec 56).
- *
- * Frames are optional data: malformed payloads are dropped, never thrown. A server-sent `error`
- * frame or a transport failure closes the current source and reports reconnecting; this wrapper
- * owns the reconnect timer and reopens with the updated cursor as `after` (unlike EventSource's
- * built-in retry, which would reuse the initial URL).
+ * Thin EventSource wrapper for `GET /api/v1/logs/stream` (spec 56): malformed payloads are
+ * dropped, never thrown. A server-sent `error` frame or transport failure closes the source and
+ * reports reconnecting; this wrapper owns the reconnect timer and reopens with the updated cursor
+ * as `after` (EventSource's own retry would reuse the initial URL).
  */
 
 export interface LogsStreamHandlers {
