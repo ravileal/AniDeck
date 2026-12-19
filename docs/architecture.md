@@ -212,19 +212,23 @@ Rules encoded around the table:
   `cancelled` and `swapped`. A cancelled row never retries; the release can be grabbed again because
   `cancelled` is not an active state.
 - `retry` is legal only from `failed`; it bumps `attempts`, clears `last_error`, moves the row
-  to `queued` **before** re-arming (or creating) its `download.queued` outbox `pending` with the
-  same idempotency key (`origin='retry'`, attempts/backoff reset) and attempting a publish. The hub
-  deduplicates, so a retry does not create a second event row. A second DB-only `queued →
-  queued` transition records the new event id; a hub outage keeps the row `queued` with
-  `lastError='hub_unavailable'` and the outbox pending for the automatic retry.
+  to `queued` and re-arms (or creates) its `download.queued` outbox `pending` in **one SQLite
+  transaction** with the same idempotency key (`origin='retry'`, attempts/backoff reset), then
+  attempts a publish. The hub deduplicates, so a retry does not create a second event row. A
+  second DB-only `queued → queued` transition records the new event id; a hub outage keeps the
+  row `queued` with `lastError='hub_unavailable'` and the outbox pending for the automatic retry.
 - A hub outage during grab leaves the row `queued` with `lastError='hub_unavailable'` and its
   outbox `pending` with a persisted backoff; the request still answers 202 so the user does not
   create a duplicate grab. While the outbox is pending, a second grab/watch of the same release
   reuses the row and `extend` refreshes the pending payload (`episodes`/`active_episodes`) instead
   of creating a second key; cancel marks the pending outbox `cancelled` in the same transaction,
   dismiss/delete cascades it, and `queue.reconcile` never marks such a row `torrent_missing`. On
-  boot, legacy `queued`+`hub_unavailable` rows without an outbox are rebuilt as `pending` or fail
-  with `hub_unavailable` when unrecoverable (never silently dropped).
+  boot, any `queued` row without an active (`pending|delivered|cancelled`) outbox — a legacy
+  `queued`+`hub_unavailable` row or one left by a crash between writes — is rebuilt as `pending`
+  (a `failed` outbox is re-armed in place) or fails with `hub_unavailable` when unrecoverable
+  (never silently dropped). A row cancelled while its ack was in flight wins: the worker re-reads
+  before `episode.grabbed` and the audit transition is conditional on the row still being
+  `published`.
 - Deleting a library file purges the settled queue row that imported it (a multi-episode pack row
   is trimmed to its remaining episodes) with its transition history, clears the episode's
   `removedEpisodes` stamps and drops the blocklist refusals of that torrent's hash plus the series'
@@ -343,15 +347,20 @@ The api treats the hub as best-effort and keeps the local truth in SQLite.
   rows and on its single unref'd timer, single-flight per item. Success moves the grab row to
   `published` and publishes `episode.grabbed` (retry only audits `queued → queued`). At
   `OUTBOX_MAX_ATTEMPTS` the outbox and row become `failed` with `lastError='hub_unavailable'`;
-  `POST /queue/:id/retry` re-arms the same key. Cancel marks a pending outbox `cancelled` in the
-  transition transaction; dismiss of a `failed`/`cancelled` row cascades the outbox row.
+  `POST /queue/:id/retry` re-arms the same key and commits the `failed → queued` transition with
+  that re-arm in one transaction. Cancel marks a pending outbox `cancelled` in the transition
+  transaction; dismiss of a `failed`/`cancelled` row cascades the outbox row. A cancel that lands
+  after the ack re-reads before `episode.grabbed` and the audit transition is conditional on the
+  row still being `published`, so `cancelled` is never overwritten.
 - **Import:** the files and DB rows are written first. Publishing `media.imported` is
   best-effort: a failure is logged and lost (the outbox is dedicated to `download.queued`; the
   other topics remain best-effort). The import itself still answers 200 and the queue row stays
   `imported`.
-- **Legacy rows:** on boot, pre-outbox `queued` rows with `last_error='hub_unavailable'` and no
-  `queue_outbox` row get a `pending` outbox with payload rebuilt from the row (or become
-  `failed` with the same visible reason when unrecoverable), so nothing stays silently stuck.
+- **Legacy rows:** on boot, any `queued` row without an active (`pending|delivered|cancelled`)
+  outbox — a legacy `queued`+`hub_unavailable` row or one left by a crash between writes — gets a
+  `pending` outbox with payload rebuilt from the row (a `failed` outbox is re-armed in place) or
+  becomes `failed` with the same visible reason when unrecoverable, so nothing stays silently
+  stuck.
 - **Recovery:** start the hub; due pending outboxes are drained automatically on boot or on the
   next backoff expiry (or retry a `failed` row explicitly). The `transmission-add` executor and
   the importer are both idempotent, so a repeated delivery is safe.

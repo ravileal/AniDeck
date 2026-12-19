@@ -150,6 +150,15 @@ export class KnexQueueRepository implements QueueRepository, OutboxRepository {
     return this.writes.transition(id, to, options);
   }
 
+  transitionFrom(
+    id: string,
+    expected: QueueState,
+    to: QueueState,
+    options: QueueTransitionOptions = {},
+  ): Promise<QueueItem | null> {
+    return this.writes.transitionFrom(id, expected, to, options);
+  }
+
   setEpisodes(
     id: string,
     episodes: number[],
@@ -311,12 +320,16 @@ export class KnexQueueRepository implements QueueRepository, OutboxRepository {
     return this.outboxStore.refreshPendingPayload(queueItemId, payload, at);
   }
 
-  listLegacyQueuedWithoutOutbox(): Promise<QueueItem[]> {
-    return this.outboxStore.listLegacyQueuedWithoutOutbox();
+  listQueuedWithoutActiveOutbox(): Promise<QueueItem[]> {
+    return this.outboxStore.listQueuedWithoutActiveOutbox();
   }
 
   rearm(input: RearmOutboxInput): Promise<OutboxItem> {
     return this.outboxStore.rearm(input);
+  }
+
+  rearmRetry(input: RearmOutboxInput): Promise<{ item: QueueItem; outbox: OutboxItem } | null> {
+    return this.outboxStore.rearmRetry(input);
   }
 
   recordPendingFailure(input: PendingOutboxFailure): Promise<OutboxItem | null> {

@@ -5,9 +5,10 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { AppTopic, PublishOptions, PublishResult } from '@ravileal/anideck-event-hub';
 import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { createValidationPipe } from '../../src/common/validation.js';
 import { loadConfig } from '../../src/config/config.js';
@@ -530,5 +531,401 @@ describe('spec 59 — case 7: legacy queued+hub_unavailable rows on boot', () =>
       to: 'failed',
       eventId: null,
     });
+  });
+});
+
+class HookedPublisher extends GrabPublisher {
+  onPublished: ((topic: AppTopic, payload: unknown) => Promise<void>) | null = null;
+
+  override async publish<T>(
+    topic: AppTopic,
+    payload: T,
+    options: PublishOptions,
+  ): Promise<PublishResult> {
+    const result = await super.publish(topic, payload, options);
+    await this.onPublished?.(topic, payload);
+    return result;
+  }
+}
+
+/** Seeds a `failed` row with an already exhausted `failed` outbox, as left by OUTBOX_MAX_ATTEMPTS. */
+const seedFailedOutbox = async (
+  db: DatabaseContext,
+  id: string,
+  outboxId: string,
+): Promise<void> => {
+  const { release } = await seedRelease(db);
+  const { item } = await db.outbox.enqueueWithQueueItem(
+    {
+      id,
+      seriesId: release.seriesId,
+      releaseId: release.id,
+      season: 1,
+      episodes: [1],
+      magnet: `magnet:?xt=urn:btih:${INFO_HASH}`,
+      infoHash: INFO_HASH,
+    },
+    (queued) => ({ download_id: queued.id, episodes: queued.episodes }),
+    { outboxId, origin: 'grab', at: '2026-12-19T03:00:00.000Z' },
+  );
+  await db.queue.transition(item.id, 'failed', { lastError: 'hub_unavailable' });
+  await db.knex('queue_outbox').where('id', outboxId).update({
+    state: 'failed',
+    attempts: 1,
+    last_status: 0,
+    last_error: 'max_attempts_exhausted',
+    updated_at: '2026-12-19T03:00:00.000Z',
+  });
+};
+
+describe('spec 59 — review round 1 (I-1/I-2/M-3)', () => {
+  it('I-1: cancel after the outbox ack abandons episode.grabbed and keeps the row cancelled', async () => {
+    const { app, db, publisher } = await bootApp({
+      env: { OUTBOX_RETRY_BASE_MS: '600000', OUTBOX_RETRY_MAX_MS: '600000' },
+    });
+    const { release } = await seedRelease(db);
+    const originalAck = db.outbox.acknowledge.bind(db.outbox);
+    const ackSpy = vi.spyOn(db.outbox, 'acknowledge').mockImplementation(async (input) => {
+      const acknowledged = await originalAck(input);
+      await db.queue.transition(input.queueItemId, 'cancelled', {
+        lastError: 'cancelled_by_user',
+      });
+      return acknowledged;
+    });
+
+    const grabbed = await postGrab(app, { releaseId: release.id }).expect(202);
+    const id = (grabbed.body as { id: string }).id;
+    ackSpy.mockRestore();
+
+    expect(publisher.calls.map((call) => call.topic)).toEqual(['download.queued']);
+    const [outbox] = await outboxRows(db);
+    expect(outbox).toMatchObject({
+      state: 'delivered',
+      hub_event_id: 100,
+      delivered_at: expect.any(String),
+    });
+    await expect(db.queue.findById(id)).resolves.toMatchObject({
+      state: 'cancelled',
+      lastError: 'cancelled_by_user',
+    });
+    const transitions = await db.queue.listTransitions(id);
+    expect(
+      transitions.map((transition) => [transition.from, transition.to, transition.eventId]),
+    ).toEqual([
+      [null, 'queued', null],
+      ['queued', 'published', 100],
+      ['published', 'cancelled', null],
+    ]);
+  });
+
+  it('I-1: cancel during episode.grabbed is never resurrected by the audit transition', async () => {
+    const publisher = new HookedPublisher();
+    const { app, db } = await bootApp({
+      publisher,
+      env: { OUTBOX_RETRY_BASE_MS: '600000', OUTBOX_RETRY_MAX_MS: '600000' },
+    });
+    const { release } = await seedRelease(db);
+    publisher.onPublished = async (topic, payload) => {
+      if (topic !== 'episode.grabbed') return;
+      const { download_id: id } = payload as { download_id: string };
+      await db.queue.transition(id, 'cancelled', { lastError: 'cancelled_by_user' });
+    };
+
+    const grabbed = await postGrab(app, { releaseId: release.id }).expect(202);
+    const id = (grabbed.body as { id: string }).id;
+
+    expect(publisher.calls.map((call) => call.topic)).toEqual([
+      'download.queued',
+      'episode.grabbed',
+    ]);
+    await expect(db.queue.findById(id)).resolves.toMatchObject({
+      state: 'cancelled',
+      lastError: 'cancelled_by_user',
+    });
+    const transitions = await db.queue.listTransitions(id);
+    expect(
+      transitions.map((transition) => [transition.from, transition.to, transition.eventId]),
+    ).toEqual([
+      [null, 'queued', null],
+      ['queued', 'published', 100],
+      ['published', 'cancelled', null],
+    ]);
+    const [outbox] = await outboxRows(db);
+    expect(outbox).toMatchObject({ state: 'delivered', hub_event_id: 100 });
+  });
+
+  it('I-2: retry rolls failed→queued and the failed-outbox rearm back together on a write failure', async () => {
+    const { app, db, publisher } = await bootApp({
+      publisher: new GrabPublisher().setDownAll(),
+      env: { OUTBOX_RETRY_BASE_MS: '600000', OUTBOX_RETRY_MAX_MS: '600000' },
+    });
+    const id = 'retry-atomic-1';
+    await seedFailedOutbox(db, id, 'outbox-atomic-1');
+    const beforeItem = await db.queue.findById(id);
+    const [beforeOutbox] = await outboxRows(db);
+    const beforeTransitions = await db.queue.listTransitions(id);
+    await db.knex.raw(
+      "CREATE TRIGGER outbox_retry_fail BEFORE UPDATE ON queue_outbox WHEN NEW.origin = 'retry' BEGIN SELECT RAISE(ABORT, 'injected outbox failure'); END",
+    );
+
+    await request(app.getHttpServer()).post(`/api/v1/queue/${id}/retry`).expect(500);
+
+    await expect(db.queue.findById(id)).resolves.toMatchObject({
+      state: 'failed',
+      attempts: beforeItem?.attempts,
+      lastError: beforeItem?.lastError,
+    });
+    await expect(db.queue.listTransitions(id)).resolves.toEqual(beforeTransitions);
+    expect((await outboxRows(db))[0]).toMatchObject({
+      id: beforeOutbox?.id,
+      state: 'failed',
+      origin: 'grab',
+      attempts: beforeOutbox?.attempts,
+      last_error: beforeOutbox?.last_error,
+    });
+    expect(publisher.calls).toHaveLength(0);
+
+    await db.knex.raw('DROP TRIGGER outbox_retry_fail');
+    const retried = await request(app.getHttpServer())
+      .post(`/api/v1/queue/${id}/retry`)
+      .expect(202);
+    expect(retried.body).toMatchObject({
+      id,
+      state: 'queued',
+      attempts: 1,
+      lastError: 'hub_unavailable',
+    });
+    expect((await outboxRows(db))[0]).toMatchObject({
+      id: beforeOutbox?.id,
+      state: 'pending',
+      origin: 'retry',
+      attempts: 1,
+      last_error: 'hub_unavailable',
+    });
+  });
+
+  it('I-2: retry rolls failed→queued back when creating a missing outbox fails', async () => {
+    const { app, db } = await bootApp({
+      publisher: new GrabPublisher().setDownAll(),
+      env: { OUTBOX_RETRY_BASE_MS: '600000', OUTBOX_RETRY_MAX_MS: '600000' },
+    });
+    const { release } = await seedRelease(db);
+    const id = 'retry-atomic-missing';
+    const item = await db.queue.create({
+      id,
+      seriesId: release.seriesId,
+      releaseId: release.id,
+      season: 1,
+      episodes: [1],
+      magnet: `magnet:?xt=urn:btih:${INFO_HASH}`,
+      infoHash: INFO_HASH,
+    });
+    await db.queue.transition(item.id, 'failed', { lastError: 'target_exists' });
+    const beforeTransitions = await db.queue.listTransitions(id);
+    await db.knex.raw(
+      "CREATE TRIGGER outbox_retry_insert_fail BEFORE INSERT ON queue_outbox WHEN NEW.origin = 'retry' BEGIN SELECT RAISE(ABORT, 'injected outbox insert failure'); END",
+    );
+
+    await request(app.getHttpServer()).post(`/api/v1/queue/${id}/retry`).expect(500);
+
+    await expect(db.queue.findById(id)).resolves.toMatchObject({
+      state: 'failed',
+      attempts: item.attempts,
+      lastError: 'target_exists',
+    });
+    await expect(db.queue.listTransitions(id)).resolves.toEqual(beforeTransitions);
+    await expect(outboxRows(db)).resolves.toEqual([]);
+
+    await db.knex.raw('DROP TRIGGER outbox_retry_insert_fail');
+    await request(app.getHttpServer()).post(`/api/v1/queue/${id}/retry`).expect(202);
+    await expect(db.queue.findById(id)).resolves.toMatchObject({
+      state: 'queued',
+      attempts: 1,
+      lastError: 'hub_unavailable',
+    });
+    const [created] = await outboxRows(db);
+    expect(created).toMatchObject({
+      queue_item_id: id,
+      idempotency_key: id,
+      state: 'pending',
+      origin: 'retry',
+      attempts: 1,
+      last_error: 'hub_unavailable',
+    });
+  });
+
+  it('I-2: boot reconciles any queued row without pending/delivered/cancelled outbox', async () => {
+    const temp = await createTempDatabase();
+    tempDirs.push(temp.dir);
+    const { series, release } = await seedRelease(temp.context);
+    await temp.context.outbox.enqueueWithQueueItem(
+      {
+        id: 'reconcile-failed-outbox',
+        seriesId: series.id,
+        releaseId: release.id,
+        season: 1,
+        episodes: [1],
+        magnet: `magnet:?xt=urn:btih:${INFO_HASH}`,
+        infoHash: INFO_HASH,
+      },
+      (queued) => ({ download_id: queued.id, episodes: queued.episodes }),
+      { outboxId: 'outbox-reconcile-failed', origin: 'grab', at: '2026-12-19T03:00:00.000Z' },
+    );
+    await temp.context.knex('queue_outbox').where('id', 'outbox-reconcile-failed').update({
+      state: 'failed',
+      attempts: 3,
+      last_status: 0,
+      last_error: 'max_attempts_exhausted',
+    });
+    await temp.context.queue.create({
+      id: 'reconcile-no-outbox',
+      seriesId: series.id,
+      releaseId: release.id,
+      season: 1,
+      episodes: [1],
+      magnet: `magnet:?xt=urn:btih:${INFO_HASH}`,
+      infoHash: INFO_HASH,
+    });
+    await temp.context.queue.create({
+      id: 'reconcile-broken',
+      seriesId: series.id,
+      releaseId: null,
+      season: 1,
+      episodes: [1],
+      magnet: null,
+      torrentUrl: null,
+      infoHash: null,
+    });
+    await temp.context.close();
+
+    const publisher = new GrabPublisher().setDownAll();
+    const { db } = await bootApp({
+      dbPath: temp.path,
+      publisher,
+      env: { OUTBOX_RETRY_BASE_MS: '600000', OUTBOX_RETRY_MAX_MS: '600000' },
+    });
+
+    const rows = await outboxRows(db);
+    expect(rows).toHaveLength(2);
+    const reused = rows.find((row) => row.queue_item_id === 'reconcile-failed-outbox');
+    expect(reused).toMatchObject({
+      id: 'outbox-reconcile-failed',
+      state: 'pending',
+      origin: 'grab',
+      attempts: 1,
+      last_error: 'hub_unavailable',
+      hub_event_id: null,
+    });
+    const created = rows.find((row) => row.queue_item_id === 'reconcile-no-outbox');
+    expect(created).toMatchObject({
+      idempotency_key: 'reconcile-no-outbox',
+      state: 'pending',
+      origin: 'grab',
+      attempts: 1,
+      last_error: 'hub_unavailable',
+    });
+    await expect(db.queue.findById('reconcile-failed-outbox')).resolves.toMatchObject({
+      state: 'queued',
+      lastError: 'hub_unavailable',
+    });
+    await expect(db.queue.findById('reconcile-no-outbox')).resolves.toMatchObject({
+      state: 'queued',
+      lastError: 'hub_unavailable',
+    });
+    await expect(db.queue.findById('reconcile-broken')).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'hub_unavailable',
+    });
+    await expect(db.outbox.findByQueueItemId('reconcile-broken')).resolves.toBeNull();
+    const brokenTransitions = await db.queue.listTransitions('reconcile-broken');
+    expect(brokenTransitions.at(-1)).toMatchObject({
+      from: 'queued',
+      to: 'failed',
+      eventId: null,
+    });
+    expect(publisher.calls.filter((call) => call.topic === 'download.queued')).toHaveLength(2);
+    expect(publisher.calls.some((call) => call.topic === 'episode.grabbed')).toBe(false);
+  });
+
+  it('M-3: retry with the hub still down stays pending/origin=retry and delivers automatically later', async () => {
+    const publisher = new GrabPublisher().setDownAll();
+    const { app, db } = await bootApp({
+      publisher,
+      env: {
+        OUTBOX_RETRY_BASE_MS: '25',
+        OUTBOX_RETRY_MAX_MS: '1000',
+        OUTBOX_MAX_ATTEMPTS: '5',
+      },
+    });
+    const id = 'retry-auto-1';
+    await seedFailedOutbox(db, id, 'outbox-retry-auto');
+
+    const retried = await request(app.getHttpServer())
+      .post(`/api/v1/queue/${id}/retry`)
+      .expect(202);
+    expect(retried.body).toMatchObject({
+      id,
+      state: 'queued',
+      attempts: 1,
+      lastError: 'hub_unavailable',
+    });
+    const [pending] = await outboxRows(db);
+    expect(pending).toMatchObject({
+      id: 'outbox-retry-auto',
+      queue_item_id: id,
+      idempotency_key: id,
+      state: 'pending',
+      origin: 'retry',
+      attempts: 1,
+      last_status: 0,
+      last_error: 'hub_unavailable',
+      hub_event_id: null,
+      delivered_at: null,
+    });
+    expect(Date.parse(pending?.next_attempt_at ?? '')).toBeGreaterThan(
+      Date.parse(pending?.updated_at ?? ''),
+    );
+    expect(publisher.calls.filter((call) => call.topic === 'download.queued')).toHaveLength(1);
+
+    publisher.setUp();
+    await waitFor(async () => {
+      const [row] = await outboxRows(db);
+      const item = await db.queue.findById(id);
+      return row?.state === 'delivered' && item?.lastError === null;
+    });
+
+    const [delivered] = await outboxRows(db);
+    expect(delivered).toMatchObject({
+      id: 'outbox-retry-auto',
+      queue_item_id: id,
+      idempotency_key: id,
+      state: 'delivered',
+      origin: 'retry',
+      attempts: 1,
+      hub_event_id: 100,
+      last_error: null,
+    });
+    expect(delivered?.delivered_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    await expect(db.queue.findById(id)).resolves.toMatchObject({
+      state: 'queued',
+      attempts: 1,
+      lastError: null,
+    });
+    const queuedCalls = publisher.calls.filter((call) => call.topic === 'download.queued');
+    expect(queuedCalls).toHaveLength(2);
+    expect(queuedCalls.every((call) => call.options.idempotencyKey === id)).toBe(true);
+    expect(publisher.calls.some((call) => call.topic === 'episode.grabbed')).toBe(false);
+    const transitions = await db.queue.listTransitions(id);
+    expect(
+      transitions.map((transition) => [transition.from, transition.to, transition.eventId]),
+    ).toEqual([
+      [null, 'queued', null],
+      ['queued', 'failed', null],
+      ['failed', 'queued', null],
+      ['queued', 'queued', null],
+      ['queued', 'queued', 100],
+    ]);
+    await expect(db.queue.count()).resolves.toBe(1);
+    await expect(outboxRows(db)).resolves.toHaveLength(1);
   });
 });

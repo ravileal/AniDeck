@@ -100,67 +100,107 @@ export class QueueOutboxStore extends QueueStore {
     return mapOutboxItem(row);
   }
 
-  async listLegacyQueuedWithoutOutbox(): Promise<QueueItem[]> {
+  /**
+   * Spec 59 legacy/crash reconciliation: every `queued` row without an outbox in an active state
+   * (`pending`, `delivered`, `cancelled`) — including rows whose outbox was `failed` or lost
+   * between writes — is handed to the boot reconcile to be re-armed or failed visibly.
+   */
+  async listQueuedWithoutActiveOutbox(): Promise<QueueItem[]> {
     const queued = await this.db<QueueItemRow>(ITEMS)
       .where('state', 'queued')
-      .where('last_error', 'hub_unavailable')
       .orderBy('created_at', 'asc');
     if (queued.length === 0) return [];
-    const linked = await this.db<QueueOutboxRow>(OUTBOX)
+    const active = await this.db<QueueOutboxRow>(OUTBOX)
       .whereIn(
         'queue_item_id',
         queued.map((row) => row.id),
       )
+      .whereIn('state', ['pending', 'delivered', 'cancelled'])
       .select('queue_item_id');
-    const covered = new Set(linked.map((row) => row.queue_item_id));
+    const covered = new Set(active.map((row) => row.queue_item_id));
     return queued.filter((row) => !covered.has(row.id)).map(mapQueueItem);
   }
 
   async rearm(input: RearmOutboxInput): Promise<OutboxItem> {
-    const updated = await this.db.transaction(async (trx) => {
-      const existing = await trx<QueueOutboxRow>(OUTBOX)
-        .where('queue_item_id', input.queueItemId)
-        .first();
-      if (existing !== undefined) {
-        await trx<QueueOutboxRow>(OUTBOX)
-          .where('id', existing.id)
-          .update({
-            payload: JSON.stringify(input.payload),
-            state: 'pending',
-            origin: input.origin,
-            attempts: 0,
-            last_status: null,
-            last_error: null,
-            next_attempt_at: input.at,
-            hub_event_id: null,
-            updated_at: input.at,
-            delivered_at: null,
-          });
-        const row = await trx<QueueOutboxRow>(OUTBOX).where('id', existing.id).first();
-        if (row !== undefined) return mapOutboxItem(row);
-      }
-      const row: QueueOutboxRow = {
-        id: input.outboxId,
-        queue_item_id: input.queueItemId,
-        topic: 'download.queued',
-        idempotency_key: input.queueItemId,
-        payload: JSON.stringify(input.payload),
-        state: 'pending',
-        origin: input.origin,
-        attempts: 0,
-        last_status: null,
-        last_error: null,
-        next_attempt_at: input.at,
-        hub_event_id: null,
-        created_at: input.at,
-        updated_at: input.at,
-        delivered_at: null,
-      };
-      await trx(OUTBOX).insert(row);
-      return mapOutboxItem(row);
-    });
+    const updated = await this.db.transaction((trx) => this.armPending(trx, input));
     this.mutated();
     return updated;
+  }
+
+  async rearmRetry(
+    input: RearmOutboxInput,
+  ): Promise<{ item: QueueItem; outbox: OutboxItem } | null> {
+    const result = await this.db.transaction(async (trx) => {
+      const itemRow = await trx<QueueItemRow>(ITEMS).where('id', input.queueItemId).first();
+      if (itemRow === undefined || itemRow.state !== 'failed') return null;
+
+      const moved = await trx<QueueItemRow>(ITEMS)
+        .where('id', itemRow.id)
+        .where('state', 'failed')
+        .update({
+          state: 'queued',
+          attempts: itemRow.attempts + 1,
+          last_error: null,
+          updated_at: input.at,
+        });
+      if (moved === 0) return null;
+      await trx(TRANSITIONS).insert({
+        queue_item_id: itemRow.id,
+        from_state: 'failed',
+        to_state: 'queued',
+        event_id: null,
+        at: input.at,
+      });
+      const outbox = await this.armPending(trx, input);
+      const item = await trx<QueueItemRow>(ITEMS).where('id', itemRow.id).first();
+      if (item === undefined) return null;
+      return { item: mapQueueItem(item), outbox };
+    });
+    if (result !== null) this.mutated();
+    return result;
+  }
+
+  private async armPending(trx: Knex.Transaction, input: RearmOutboxInput): Promise<OutboxItem> {
+    const existing = await trx<QueueOutboxRow>(OUTBOX)
+      .where('queue_item_id', input.queueItemId)
+      .first();
+    if (existing !== undefined) {
+      await trx<QueueOutboxRow>(OUTBOX)
+        .where('id', existing.id)
+        .update({
+          payload: JSON.stringify(input.payload),
+          state: 'pending',
+          origin: input.origin,
+          attempts: 0,
+          last_status: null,
+          last_error: null,
+          next_attempt_at: input.at,
+          hub_event_id: null,
+          updated_at: input.at,
+          delivered_at: null,
+        });
+      const row = await trx<QueueOutboxRow>(OUTBOX).where('id', existing.id).first();
+      if (row !== undefined) return mapOutboxItem(row);
+    }
+    const row: QueueOutboxRow = {
+      id: input.outboxId,
+      queue_item_id: input.queueItemId,
+      topic: 'download.queued',
+      idempotency_key: input.queueItemId,
+      payload: JSON.stringify(input.payload),
+      state: 'pending',
+      origin: input.origin,
+      attempts: 0,
+      last_status: null,
+      last_error: null,
+      next_attempt_at: input.at,
+      hub_event_id: null,
+      created_at: input.at,
+      updated_at: input.at,
+      delivered_at: null,
+    };
+    await trx(OUTBOX).insert(row);
+    return mapOutboxItem(row);
   }
 
   async recordPendingFailure(input: PendingOutboxFailure): Promise<OutboxItem | null> {

@@ -89,6 +89,22 @@ const makeQueue = () => {
       rows.set(id, updated);
       return { ...updated };
     },
+    async transitionFrom(
+      id: string,
+      expected: QueueState,
+      to: QueueState,
+      options: { lastError?: string | null } = {},
+    ): Promise<QueueItem | null> {
+      const row = rows.get(id);
+      if (row === undefined || row.state !== expected) return null;
+      const updated = {
+        ...row,
+        state: to,
+        lastError: options.lastError === undefined ? row.lastError : options.lastError,
+      };
+      rows.set(id, updated);
+      return { ...updated };
+    },
   } as unknown as QueueRepository;
   return { queue, rows };
 };

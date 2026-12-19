@@ -122,6 +122,52 @@ export class QueueItemWrites extends QueueStore {
   }
 
   /**
+   * Spec 59 conditional transition: moves the row only while it is still in `expected`, so an
+   * audit written after a publish can never resurrect a row another request cancelled meanwhile.
+   * Returns `null` when the id is unknown or the state already moved.
+   */
+  async transitionFrom(
+    id: string,
+    expected: QueueState,
+    to: QueueState,
+    options: QueueTransitionOptions = {},
+  ): Promise<QueueItem | null> {
+    if (!isQueueState(to)) throw new InvalidQueueStateError(to);
+
+    const timestamp = nowIso();
+    const changed = await this.db.transaction(async (trx) => {
+      const current = await trx<QueueItemRow>(ITEMS).where('id', id).first();
+      if (current === undefined || current.state !== expected) return false;
+
+      const changes: Partial<QueueItemRow> = { state: to, updated_at: timestamp };
+      if (options.lastError !== undefined) changes.last_error = options.lastError;
+      if (options.bumpAttempts === true) changes.attempts = current.attempts + 1;
+
+      const updated = await trx(ITEMS).where('id', id).where('state', expected).update(changes);
+      if (updated === 0) return false;
+      await trx(TRANSITIONS).insert({
+        queue_item_id: id,
+        from_state: expected,
+        to_state: to,
+        event_id: options.eventId ?? null,
+        at: timestamp,
+      });
+      if (to === 'cancelled') {
+        await trx(OUTBOX)
+          .where('queue_item_id', id)
+          .where('state', 'pending')
+          .update({ state: 'cancelled', updated_at: timestamp });
+      }
+      return true;
+    });
+    if (!changed) return null;
+
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
+  }
+
+  /**
    * T19.3: a live row learns about a second episode from the same pack. The list is persisted as a
    * sorted, de-duplicated JSON array; `lastError` rides in the same UPDATE because the row's state —
    * and therefore its transition history — must not change.

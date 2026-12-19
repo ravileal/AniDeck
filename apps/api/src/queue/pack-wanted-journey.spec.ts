@@ -179,6 +179,22 @@ describe('pack wanted journey (S71)', () => {
           rows.set(id, updated);
           return updated;
         },
+        transitionFrom: async (
+          id: string,
+          expected: QueueState,
+          to: QueueState,
+          options: { lastError?: string | null } = {},
+        ) => {
+          const row = rows.get(id);
+          if (row === undefined || row.state !== expected) return null;
+          const updated = {
+            ...row,
+            state: to,
+            lastError: options.lastError === undefined ? row.lastError : options.lastError,
+          } as QueueItem;
+          rows.set(id, updated);
+          return updated;
+        },
         listTransitions: async () => [],
         list: async (filter?: { state?: QueueState }) =>
           [...rows.values()].filter(

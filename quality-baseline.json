@@ -636,7 +636,7 @@
       "statements": 0
     },
     "apps/api/src/db/ports.queue.ts": {
-      "lines": 264,
+      "lines": 281,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -715,12 +715,12 @@
       "statements": 19
     },
     "apps/api/src/db/repositories/queue.repository.ts": {
-      "lines": 343,
+      "lines": 356,
       "functionLines": 14,
       "complexity": 3,
       "cognitive": 1,
       "depth": 1,
-      "params": 3,
+      "params": 4,
       "statements": 9
     },
     "apps/api/src/db/repositories/queue/queue-blocklist.store.ts": {
@@ -751,17 +751,17 @@
       "statements": 5
     },
     "apps/api/src/db/repositories/queue/queue-items.write.ts": {
-      "lines": 309,
-      "functionLines": 38,
-      "complexity": 6,
-      "cognitive": 4,
+      "lines": 358,
+      "functionLines": 43,
+      "complexity": 8,
+      "cognitive": 5,
       "depth": 1,
       "params": 4,
       "statements": 11
     },
     "apps/api/src/db/repositories/queue/queue-outbox.store.ts": {
-      "lines": 304,
-      "functionLines": 46,
+      "lines": 347,
+      "functionLines": 45,
       "complexity": 7,
       "cognitive": 4,
       "depth": 2,
@@ -2365,7 +2365,7 @@
       "complexity": 9,
       "cognitive": 4,
       "depth": 1,
-      "params": 3,
+      "params": 4,
       "statements": 13
     },
     "apps/api/src/queue/grab.service.ts": {
@@ -2387,7 +2387,7 @@
       "statements": 1
     },
     "apps/api/src/queue/outbox.delivery.ts": {
-      "lines": 258,
+      "lines": 263,
       "functionLines": 41,
       "complexity": 7,
       "cognitive": 5,
@@ -2417,11 +2417,11 @@
       "complexity": 10,
       "cognitive": 3,
       "depth": 1,
-      "params": 3,
+      "params": 4,
       "statements": 33
     },
     "apps/api/src/queue/outbox.service.ts": {
-      "lines": 292,
+      "lines": 295,
       "functionLines": 47,
       "complexity": 6,
       "cognitive": 8,
@@ -2583,8 +2583,8 @@
       "statements": 15
     },
     "apps/api/src/queue/queue.lifecycle.ts": {
-      "lines": 438,
-      "functionLines": 37,
+      "lines": 435,
+      "functionLines": 34,
       "complexity": 9,
       "cognitive": 7,
       "depth": 2,

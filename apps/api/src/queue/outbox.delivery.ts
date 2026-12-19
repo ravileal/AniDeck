@@ -101,13 +101,18 @@ export class OutboxDelivery {
   }
 
   private async publishGrabbed(outbox: OutboxItem, item: QueueItem): Promise<QueueItem | null> {
-    const grabbed = await this.publishGrabbedBestEffort(outbox, item);
-    const updated = await this.deps.queue.transition(item.id, 'published', {
+    // Spec 59/I-1: the ack already committed `published`; a cancel that landed since must win, so
+    // re-read before publishing `episode.grabbed` and abandon the audit when the row moved.
+    const current = await this.deps.queue.findById(item.id);
+    if (current === null || current.state !== 'published') return current;
+    const grabbed = await this.publishGrabbedBestEffort(outbox, current);
+    // Conditional audit: only a row still `published` gets the `published → published` event row,
+    // so a cancel during the publish can never be rewritten back to `published`.
+    const updated = await this.deps.queue.transitionFrom(current.id, 'published', 'published', {
       eventId: grabbed.eventId,
       lastError: grabbed.eventId === null ? HUB_UNAVAILABLE : null,
     });
-    if (updated === null) throw new Error(`queue item ${item.id} disappeared during outbox ack`);
-    return updated;
+    return updated ?? (await this.deps.queue.findById(current.id));
   }
 
   private async publishGrabbedBestEffort(

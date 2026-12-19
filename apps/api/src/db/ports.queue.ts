@@ -107,6 +107,17 @@ export interface QueueRepository {
     options?: QueueTransitionOptions,
   ): Promise<QueueItem | null>;
   /**
+   * Conditional `transition` (spec 59): writes only while the row is still in `expected`, so a
+   * post-publish audit cannot overwrite a row another request cancelled meanwhile. Returns `null`
+   * when the id is unknown or the state already moved.
+   */
+  transitionFrom(
+    id: string,
+    expected: QueueState,
+    to: QueueState,
+    options?: QueueTransitionOptions,
+  ): Promise<QueueItem | null>;
+  /**
    * Rewrites the episode list of a row (T19.3); `lastError` is written in the same UPDATE. The
    * state does not change, so no transition row is written (the domain has no self-edge). Returns
    * the mapped row, `null` when the id is unknown — the same contract as `transition`.
@@ -230,9 +241,15 @@ export interface OutboxRepository {
     at: string,
   ): Promise<OutboxItem | null>;
   /** Legacy `queued`+`hub_unavailable` rows that predate the outbox (no outbox row yet). */
-  listLegacyQueuedWithoutOutbox(): Promise<QueueItem[]>;
+  listQueuedWithoutActiveOutbox(): Promise<QueueItem[]>;
   /** Creates or re-arms the row for `queueItemId` as pending, resetting attempts/backoff. */
   rearm(input: RearmOutboxInput): Promise<OutboxItem>;
+  /**
+   * Atomic retry (spec 59): `failed → queued` (attempts + 1, visible error cleared) and the
+   * pending re-arm of the same outbox row commit or roll back together. Returns `null` when the
+   * row is no longer `failed` (or unknown).
+   */
+  rearmRetry(input: RearmOutboxInput): Promise<{ item: QueueItem; outbox: OutboxItem } | null>;
   recordPendingFailure(input: PendingOutboxFailure): Promise<OutboxItem | null>;
   failExhausted(input: FailedOutboxInput): Promise<OutboxItem | null>;
   failPermanent(input: FailedOutboxInput): Promise<OutboxItem | null>;

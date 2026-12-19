@@ -93,7 +93,15 @@ mas hoje o evento se perde quando o hub esta fora.
   `docs/architecture.md`, `docs/runbook.md` (somente contrato do outbox).
 - Testes API: `apps/api/test/queue/*`, `apps/api/test/importer/*` se fixtures, `migrations.spec`,
   `db/schema-contract.spec`, specs inline de queue/grab/reconcile/config.
-- `TODO.md`, `spec/59-download-queued-outbox.md`.
+- `TODO.md`, `spec/59-download-queued-outbox.md`, `spec/59-review-round1.md`.
+- Wiring/harness aceitos no review round 1 (M-2): `apps/api/src/app.module.ts` e
+  `apps/api/src/queue/queue.providers.ts` (registro do `OutboxModule`), `apps/api/test/db/lifecycle.spec.ts`,
+  `apps/api/test/config/deployment-env.spec.ts` (censo de env), e os test doubles
+  `apps/api/src/queue/grab.service.spec.ts`, `outbox.service.spec.ts`, `pack-wanted-journey.spec.ts`,
+  `queue.cancel.{episode,pack}.spec.ts`, `queue.history.spec.ts`, `queue.service.spec.ts`,
+  `subtitle-status.controller.spec.ts`, `series/series.service.spec.ts`,
+  `downloads/download-all.service.spec.ts`, `test/queue/outbox-memory.ts`, `test/queue/grab/helpers.ts`
+  (mocks de `QueueRepository`/`OutboxRepository` atualizados para `transitionFrom`/`rearmRetry`/`setUp`).
 
 ## Ban-list
 

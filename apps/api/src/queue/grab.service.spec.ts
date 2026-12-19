@@ -241,6 +241,16 @@ class FakeQueue implements QueueRepository {
     return this.item;
   }
 
+  async transitionFrom(
+    id: string,
+    expected: QueueState,
+    to: QueueState,
+    options: { lastError?: string | null } = {},
+  ): Promise<QueueItem | null> {
+    if (this.item === null || this.item.id !== id || this.item.state !== expected) return null;
+    return this.transition(id, to, options);
+  }
+
   async setEpisodes(
     id: string,
     episodes: number[],

@@ -54,31 +54,24 @@ export class QueueLifecycleService {
     const series = await this.deps.series.findById(item.seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
-    const queued = await this.deps.queue.transition(id, 'queued', {
-      bumpAttempts: true,
-      lastError: null,
-    });
-    if (queued === null) throw new NotFoundException({ error: 'not_found' });
-
-    const activeEpisodes = await activeEpisodesForHash(
-      this.deps.queue,
-      queued.infoHash,
-      queued.season,
-    );
+    const activeEpisodes = await activeEpisodesForHash(this.deps.queue, item.infoHash, item.season);
     const payload = buildQueuedPayload(
       this.deps.config,
-      queued,
+      item,
       release,
       series.titleRomaji,
       activeEpisodes,
     );
+    // Spec 59/I-2: `failed → queued` and the pending outbox re-arm commit in one transaction, so
+    // a crash or write failure can never leave a `queued` row without its outbox.
     const delivered = await this.deps.outbox.rearmAndAttempt({
-      item: queued,
+      item,
       payload,
       origin: 'retry',
     });
+    if (delivered === null) throw new ConflictException({ error: 'not_failed' });
     // A retried row is a download in flight again, and the watchdog's clock may be paused (T28.5).
-    if (delivered?.lastError === null) void this.deps.clock.wake();
+    if (delivered.lastError === null) void this.deps.clock.wake();
 
     return this.detail(id);
   }

@@ -660,6 +660,18 @@ class FakeQueueRepository {
     return item;
   }
 
+  async transitionFrom(
+    id: string,
+    expected: string,
+    to: string,
+    options: { lastError?: string | null } = {},
+  ): Promise<QueueItem | null> {
+    const item = this.items.find((entry) => entry.id === id);
+    if (item === undefined || item.state !== expected) return null;
+    if (options.lastError !== undefined) item.lastError = options.lastError;
+    return this.transition(id, to);
+  }
+
   async unblockInfoHashes(infoHashes: readonly string[]): Promise<number> {
     this.unblockedHashes.push([...infoHashes]);
     return 0;
@@ -826,6 +838,22 @@ const targetExistsGrab = (
       ): Promise<QueueItem | null> => {
         const item = items.get(id);
         if (item === undefined) return null;
+        const updated = {
+          ...item,
+          state: to,
+          lastError: options.lastError === undefined ? item.lastError : options.lastError,
+        } as QueueItem;
+        items.set(id, updated);
+        return updated;
+      },
+      transitionFrom: async (
+        id: string,
+        expected: string,
+        to: string,
+        options: { lastError?: string | null } = {},
+      ): Promise<QueueItem | null> => {
+        const item = items.get(id);
+        if (item === undefined || item.state !== expected) return null;
         const updated = {
           ...item,
           state: to,

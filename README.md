@@ -189,7 +189,7 @@ Everything is JSON, `camelCase` at the boundary, timestamps are ISO-8601 UTC wit
 | POST | `/api/v1/queue` | grab a release; 202 fresh, 200 idempotent replay, 409 blocked |
 | GET | `/api/v1/queue` | list, optional `?state=` |
 | GET | `/api/v1/queue/:id` | detail with transitions and hub event ids |
-| POST | `/api/v1/queue/:id/retry` | failed → queued, republishes `download.queued` |
+| POST | `/api/v1/queue/:id/retry` | failed → queued and re-arms its `download.queued` outbox (same key) in one transaction; a hub outage stays pending and is retried automatically |
 | POST | `/api/v1/queue/:id/cancel` | active → cancelled with `cancelled_by_user` |
 | POST | `/api/v1/events/download.completed` | hub webhook; HMAC-verified when configured |
 
@@ -201,6 +201,17 @@ divergence list. The web series page calls it and renders its error state.
 Payloads are `snake_case` on the wire, because the hub and the Sonarr-shaped subscribers read
 them that way. Publishing is idempotent: the hub deduplicates keys globally, so a retry of the
 same action produces no second event.
+
+`download.queued` is durable (spec 59): the grab writes its queue row and a `queue_outbox` row in
+the same SQLite transaction, and a hub outage leaves the outbox `pending` instead of losing the
+event. One `OutboxService` retries due rows on boot and on a single timer with persisted
+exponential backoff and the same idempotency key, single-flight per item; after
+`OUTBOX_MAX_ATTEMPTS` both the outbox and row become `failed` (`lastError='hub_unavailable'`) and
+`POST /api/v1/queue/:id/retry` re-arms them atomically. Cancel retires a pending outbox in the
+transition transaction, and a cancel that lands after the ack wins (the worker re-reads before
+`episode.grabbed` and the audit transition only applies while the row is still `published`). On
+boot, any `queued` row without an active outbox is reconciled to `pending` (or failed visibly when
+unrecoverable). The other topics remain best-effort. Details in `docs/contracts.md`.
 
 ```jsonc
 // download.queued — app -> hub -> transmission-add

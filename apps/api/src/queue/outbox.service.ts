@@ -98,12 +98,14 @@ export class OutboxService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
-   * Spec 59 legacy reconciliation: a `queued` row left with `hub_unavailable` before the outbox
-   * existed gets a pending outbox with a payload rebuilt from the row. A row whose series or
-   * download handle cannot be recovered becomes `failed` with the same visible reason and retry.
+   * Spec 59 legacy/crash reconciliation: a `queued` row without an active outbox (`pending`,
+   * `delivered`, `cancelled`) — left by a pre-outbox hub outage or a crash between writes — gets
+   * a pending outbox with a payload rebuilt from the row (`failed` outboxes are re-armed in
+   * place). A row whose series or download handle cannot be recovered becomes `failed` with the
+   * same visible reason and retry.
    */
   private async reconcileLegacyQueued(): Promise<void> {
-    const rows = await this.deps.outbox.listLegacyQueuedWithoutOutbox();
+    const rows = await this.deps.outbox.listQueuedWithoutActiveOutbox();
     for (const row of rows) {
       try {
         const payload = await this.buildLegacyPayload(row);
@@ -187,15 +189,16 @@ export class OutboxService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async rearmAndAttempt(input: RearmAttemptInput): Promise<QueueItem | null> {
     const at = new Date(this.clock.now()).toISOString();
-    await this.deps.outbox.rearm({
+    const armed = await this.deps.outbox.rearmRetry({
       outboxId: randomUUID(),
       queueItemId: input.item.id,
       payload: input.payload,
       origin: input.origin ?? 'retry',
       at,
     });
-    const item = await this.attemptThenSchedule(input.item.id);
-    return item ?? (await this.deps.queue.findById(input.item.id)) ?? input.item;
+    if (armed === null) return null;
+    const item = await this.attemptThenSchedule(armed.item.id);
+    return item ?? (await this.deps.queue.findById(armed.item.id)) ?? armed.item;
   }
 
   /** One attempt for a queue item; concurrent callers join the flight instead of double-posting. */

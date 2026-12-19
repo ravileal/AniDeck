@@ -30,6 +30,43 @@ export const createMemoryOutboxRepository = (queue: QueueRepository): OutboxRepo
     return clone(next);
   };
 
+  const rearmRow = async (input: RearmOutboxInput): Promise<OutboxItem> => {
+    const existing = byQueue(input.queueItemId);
+    if (existing !== undefined) {
+      return update(existing, {
+        payload: { ...(input.payload as Record<string, unknown>) },
+        state: 'pending',
+        origin: input.origin,
+        attempts: 0,
+        lastStatus: null,
+        lastError: null,
+        nextAttemptAt: input.at,
+        hubEventId: null,
+        updatedAt: input.at,
+        deliveredAt: null,
+      });
+    }
+    const row: OutboxItem = {
+      id: input.outboxId,
+      queueItemId: input.queueItemId,
+      topic: 'download.queued',
+      idempotencyKey: input.queueItemId,
+      payload: { ...(input.payload as Record<string, unknown>) },
+      state: 'pending',
+      origin: input.origin,
+      attempts: 0,
+      lastStatus: null,
+      lastError: null,
+      nextAttemptAt: input.at,
+      hubEventId: null,
+      createdAt: input.at,
+      updatedAt: input.at,
+      deliveredAt: null,
+    };
+    rows.set(row.id, row);
+    return clone(row);
+  };
+
   return {
     async enqueueWithQueueItem(
       input: NewQueueItem,
@@ -83,49 +120,24 @@ export const createMemoryOutboxRepository = (queue: QueueRepository): OutboxRepo
         updatedAt: at,
       });
     },
-    async listLegacyQueuedWithoutOutbox(): Promise<QueueItem[]> {
+    async listQueuedWithoutActiveOutbox(): Promise<QueueItem[]> {
       const list = (queue as unknown as { list?: QueueRepository['list'] }).list;
       if (typeof list !== 'function') return [];
       const queued = await list.call(queue, { state: 'queued' });
-      return queued.filter(
-        (row) => row.lastError === 'hub_unavailable' && byQueue(row.id) === undefined,
-      );
+      return queued.filter((row) => {
+        const outbox = byQueue(row.id);
+        return outbox === undefined || outbox.state === 'failed';
+      });
     },
-    async rearm(input: RearmOutboxInput): Promise<OutboxItem> {
-      const existing = byQueue(input.queueItemId);
-      if (existing !== undefined) {
-        return update(existing, {
-          payload: { ...(input.payload as Record<string, unknown>) },
-          state: 'pending',
-          origin: input.origin,
-          attempts: 0,
-          lastStatus: null,
-          lastError: null,
-          nextAttemptAt: input.at,
-          hubEventId: null,
-          updatedAt: input.at,
-          deliveredAt: null,
-        });
-      }
-      const row: OutboxItem = {
-        id: input.outboxId,
-        queueItemId: input.queueItemId,
-        topic: 'download.queued',
-        idempotencyKey: input.queueItemId,
-        payload: { ...(input.payload as Record<string, unknown>) },
-        state: 'pending',
-        origin: input.origin,
-        attempts: 0,
-        lastStatus: null,
-        lastError: null,
-        nextAttemptAt: input.at,
-        hubEventId: null,
-        createdAt: input.at,
-        updatedAt: input.at,
-        deliveredAt: null,
-      };
-      rows.set(row.id, row);
-      return clone(row);
+    rearm: rearmRow,
+    async rearmRetry(
+      input: RearmOutboxInput,
+    ): Promise<{ item: QueueItem; outbox: OutboxItem } | null> {
+      const item = await queue.findById(input.queueItemId);
+      if (item === null || item.state !== 'failed') return null;
+      const moved = await queue.transition(input.queueItemId, 'queued', { lastError: null });
+      if (moved === null) return null;
+      return { item: moved, outbox: await rearmRow(input) };
     },
     async recordPendingFailure(input: PendingOutboxFailure): Promise<OutboxItem | null> {
       const row = rows.get(input.id);

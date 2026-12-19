@@ -110,5 +110,6 @@ Rules of the road:
 - `node scripts/gate.sh` must print `GATE: PASS` before a task is considered done.
 - Do not add a host service, daemon, cron or sudo step. Runtime/sandbox is compose + scripts; deploy is the hub pipeline.
 - Do not point sandbox paths or ports at prod; do not reuse the sandbox secret in prod.
+- `download.queued` is durable through `queue_outbox` (spec 59): never publish it outside the outbox path, never mark it `delivered` without a numeric event id, never clear a pending outbox without its queue transaction, and never move a row out of `cancelled` (post-ack audits are conditional on the row still being `published`).
 - Docs are the contract for operators: if behaviour changes, update `README.md`,
   `docs/architecture.md`, `docs/runbook.md` and this file in the same branch.
