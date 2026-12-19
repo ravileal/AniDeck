@@ -4125,10 +4125,10 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 25
+      "statements": 23
     },
     "apps/web/src/api/logsStream.ts": {
-      "lines": 144,
+      "lines": 143,
       "functionLines": 80,
       "complexity": 9,
       "cognitive": 6,
@@ -4872,12 +4872,12 @@
       "statements": 30
     },
     "apps/web/src/tv/TvLogsPage.tsx": {
-      "lines": 304,
-      "functionLines": 81,
-      "complexity": 7,
-      "cognitive": 6,
+      "lines": 114,
+      "functionLines": 68,
+      "complexity": 4,
+      "cognitive": 1,
       "depth": 1,
-      "params": 2,
+      "params": 1,
       "statements": 8
     },
     "apps/web/src/tv/TvLogsRoute.test.tsx": {
@@ -5002,7 +5002,7 @@
     "apps/web/src/tv/TvShellPage.tsx": {
       "lines": 134,
       "functionLines": 45,
-      "complexity": 3,
+      "complexity": 4,
       "cognitive": 1,
       "depth": 1,
       "params": 1,
@@ -5075,13 +5075,13 @@
       "statements": 59
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 445,
-      "functionLines": 339,
+      "lines": 472,
+      "functionLines": 365,
       "complexity": 5,
-      "cognitive": 3,
+      "cognitive": 4,
       "depth": 1,
       "params": 2,
-      "statements": 37
+      "statements": 38
     },
     "apps/web/src/tv/components/tv-rail/railItems.tsx": {
       "lines": 90,
@@ -6037,6 +6037,24 @@
       "depth": 1,
       "params": 2,
       "statements": 2
+    },
+    "apps/web/src/tv/logs/LogsIcons.tsx": {
+      "lines": 90,
+      "functionLines": 10,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 1
+    },
+    "apps/web/src/tv/logs/LogsPanels.tsx": {
+      "lines": 233,
+      "functionLines": 73,
+      "complexity": 7,
+      "cognitive": 6,
+      "depth": 1,
+      "params": 2,
+      "statements": 4
     },
     "apps/web/src/tv/logs/logsModel.test.ts": {
       "complexity": 2,
@@ -8051,10 +8069,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.25,
+    "percentage": 0.249,
     "clones": 16,
-    "lines": 77631,
-    "tokens": 441078,
+    "lines": 77951,
+    "tokens": 443088,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -8068,7 +8086,7 @@
         "tokens": 103,
         "lines": 16,
         "instances": 2,
-        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:310-325"
+        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:361-376"
       },
       {
         "key": "0aeede65f13d13a4",

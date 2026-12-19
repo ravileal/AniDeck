@@ -1,7 +1,11 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../routes';
+import { TvTopNav } from './components/TvTopNav';
+import { TvSearchProvider } from './tvSearch';
+import { TvStageProvider } from './tvStageProvider';
 import { resetFakeEventSource } from '../test/fakeEventSource';
 
 const json = (body: unknown): Response =>
@@ -61,5 +65,46 @@ describe('/logs route inside the TV shell', () => {
     expect(
       screen.getByRole('button', { name: 'Logs do Sistema' }).getAttribute('aria-current'),
     ).toBe('page');
+  });
+
+  it('applies the logs shell class and the /logs-only bar controls', async () => {
+    render(
+      <MemoryRouter initialEntries={['/logs']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Logs do Sistema' });
+    expect(document.querySelector('.tv-shell')!.classList.contains('tv-shell--logs')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Voltar' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Configurações' })).not.toBeNull();
+  });
+
+  it('keeps /logs-only controls out of the other routes and sends Voltar home', async () => {
+    const LocationProbe = (): ReactElement => {
+      const location = useLocation();
+      return <span data-testid="tv-location">{location.pathname}</span>;
+    };
+    render(
+      <MemoryRouter initialEntries={['/logs']}>
+        <TvStageProvider>
+          <TvSearchProvider>
+            <TvTopNav onPick={() => undefined} />
+            <LocationProbe />
+          </TvSearchProvider>
+        </TvStageProvider>
+      </MemoryRouter>,
+    );
+    const back = screen.getByRole('button', { name: 'Voltar' });
+    const settings = screen.getByRole('button', { name: 'Configurações' });
+    expect([settings.getAttribute('aria-pressed'), settings.getAttribute('data-active')]).toEqual([
+      'true',
+      'true',
+    ]);
+    fireEvent.click(back);
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/'));
+    expect([
+      screen.queryByRole('button', { name: 'Voltar' }),
+      screen.queryByRole('button', { name: 'Configurações' }),
+    ]).toEqual([null, null]);
   });
 });

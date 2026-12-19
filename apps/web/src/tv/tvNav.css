@@ -36,10 +36,61 @@
 
 /* --- the wordmark ---------------------------------------------------------- */
 
+.tv-topnav-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-self: start;
+  min-width: 0;
+}
+
 .tv-topnav-brand {
   display: inline-flex;
   align-items: center;
   justify-self: start;
+}
+
+.tv-topnav-round {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--tv-light-16);
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--surface) 46%, transparent);
+  background-image: linear-gradient(150deg, var(--tv-light-10), var(--tv-clear));
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  color: var(--text);
+  cursor: pointer;
+  box-shadow:
+    0 12px 30px var(--tv-black-45),
+    inset 0 1px 0 var(--tv-light-14);
+}
+
+.tv-topnav-round svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.tv-topnav-round:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+  background-color: var(--text);
+  color: var(--bg);
+}
+
+.tv-topnav-settings[data-active='true'] {
+  border-color: color-mix(in srgb, var(--tv-brand-to) 60%, transparent);
+  color: var(--tv-brand-to);
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--tv-brand-to) 35%, transparent),
+    0 12px 30px var(--tv-black-45),
+    inset 0 1px 0 var(--tv-light-14);
 }
 
 .tv-topnav-brand-img {
@@ -448,6 +499,8 @@
 /* --- the right column ------------------------------------------------------ */
 
 .tv-topnav-tail {
+  display: flex;
+  align-items: center;
   justify-self: end;
 }
 
@@ -495,6 +548,11 @@
     padding: 0 18px;
     gap: 10px;
     font-size: 19px;
+  }
+
+  .tv-topnav--logs .tv-topnav-round {
+    width: 42px;
+    height: 42px;
   }
 }
 

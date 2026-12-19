@@ -134,7 +134,7 @@ como fonte, sem Docker API, sem acesso direto do browser ao hub). Contrato do hu
   existentes e não marca nenhum destino em `/logs`; `TvLogsPage` + `logs/logsModel.ts` (leitura/formatação
   degradada), `logs/useLogsFeed.ts` (debounce 260 ms, abort/stale guard, GET + status + SSE), `logs/useLogsActions.ts`
   (copiar/exportar via `/logs/export`, travando clique duplo), `logs/LogsErrorBoundary.tsx`, `tvLogs.css`,
-  tokens `--tv-logs-*` em `theme.css`/`design-tokens.json` (sincronizados; `check-tokens` → `TOKENS_OK`).
+  tokens `--tv-logs-*` em `theme.css`/`design-tokens.json` (removidos na rodada visual do spec 57; agora só paleta existente + `color-mix`, arte `logs-backdrop.svg`; `check-tokens` → `TOKENS_OK`).
 - Docs vivas: `docs/contracts.md` (tabela env, `HUB_LOGS_TOKEN`, 4 rotas), `README.md`, `docs/runbook.md`,
   `docs/architecture.md`; fixture compartilhada em `apps/web/src/tv/logs/__fixtures__/logs-page.json`.
 
@@ -152,7 +152,7 @@ como fonte, sem Docker API, sem acesso direto do browser ao hub). Contrato do hu
 | 8 | Ciclo assíncrono | loading, sucesso, vazio (`Nenhum log encontrado.`), erro + `Tentar novamente`, resposta fora de ordem ignorada (req antiga resolve depois da nova) |
 | 9 | Dados degradados | resposta sem `logs`, campos nulos, `attrs` inválido, status `{}`, frame SSE inválido; `logsModel.test.ts` normalizadores |
 | 10 | Acessibilidade | `role=log` + `aria-live=polite` + `tabIndex=0`, `aria-labelledby`, labels de select/busca/auto-scroll, `aria-current=page`, `role=status`/`aria-live` do feedback, foco visível no CSS (`:focus-visible`) |
-| 11 | Estilo observável | classes `tv-logs-line--*` + `data-level/state/active/busy`, tokens `var(--tv-logs-*)`, CSS sem hex solto; **movimento reduzido não se aplica** (a tela não declara animação/transição própria) |
+| 11 | Estilo observável | classes/data-level/state/active/busy, tokens existentes + `color-mix` (spec 57 removeu `--tv-logs-*`), CSS sem hex solto; **movimento reduzido não se aplica** (a tela não declara animação/transição própria) |
 | 12 | Layout real | `tests/visual/logs.spec.ts` em Chromium (ver abaixo); jsdom não tem layout e não é usado como prova |
 | 13 | Fronteira de erro | `LogsErrorBoundary` com componente que lança: fallback `Não foi possível exibir os logs.` + `Tentar novamente`, irmão permanece renderizado |
 | 14 | Contrato com backend | fixture `logs-page.json` (shape do hub) atravessa normalização e pinta linhas/abas/select/rodapé; `logsStream.test.ts` cobre frames reais |
@@ -178,11 +178,22 @@ como fonte, sem Docker API, sem acesso direto do browser ao hub). Contrato do hu
   `after` inicial), ignorando eventos do source antigo. Testes provam duplicata sem mudar lista/total e
   reconexão `after=1007` sem inflar (listas 7→8, total 1.843→1.844 no caso novo).
 - Menores: erro da UI em pt-BR via `logsErrorMessage` (sem mensagem inglesa da API), teste de falha de
-  exportação (sem blob/anchor), copy/export enviam `order=asc` igual à lista, CSS com starfield real
-  (`::before` com 6 camadas `radial-gradient` e tokens `--tv-logs-star*`) e prints regenerados.
+  exportação (sem blob/anchor), copy/export enviam `order=asc` igual à lista, CSS com vidro real e backdrop SVG na rodada 57 (substituiu o starfield CSS e os tokens custom) e prints regenerados.
 - Escopo: comentários originais restaurados em `app.module.ts`, `config.ts`, `routes.tsx`,
   `TvTopNav.tsx`, `types.ts`; só o necessário da feature permanece.
 - Medições finais: API focada 6 arquivos / 57 testes; web focado 4 arquivos / 33 testes; Playwright
   `/logs` 9 passed + 3 skipped e `/tv` 4 passed; gate `GATE: PASS` (8/10 green; skips player down e
   `VISUAL`); web completo no gate 101 arquivos / 1492 testes; `git diff --check` EXIT=0.
 - Ajuste final pós-reviewer: comentário de reconnect em `apps/web/src/api/logsStream.ts` compactado para 143 linhas (baseline 144); `pnpm -s quality` PASS; `logsStream` 5 testes verdes; `node scripts/gate.sh` → `GATE: PASS` (web 101 arquivos / 1492 testes).
+
+
+## Rodada visual (spec 57) — atualização
+- `--tv-logs-*` removidos de `theme.css`/`design-tokens.json`/CSS; painéis de vidro reais
+  (`backdrop-filter: blur`), fundo `apps/web/public/brand/logs-backdrop.svg`, top nav `/logs` com
+  `Voltar`/`Configurações` log-only; DOM/contratos preservados (linhas em spans com `textContent`
+  contínuo, labels sr-only, aria/foco/auto-scroll/cópia/limpeza local).
+- Medições: web focado 4 arquivos / 36 testes; Playwright logs 9 passed + 3 skipped; `/tv` 4 passed;
+  gate `GATE: PASS` (web 101/1495; 8/10 green; skips player down e VISUAL). Prints regenerados
+  (`docs/evidence/logs-{live,empty,error}-1920x1080.png`, `logs-live-{1280x800,1440x900}.png`).
+- Nota nomeada: `test-no-hardcoded-colors` legado segue vermelho em `tv.css`/`tvSeries.css` não tocados
+  (64 literais pré-existentes); frente sem literal novo.

@@ -130,7 +130,13 @@ async function openLogs(page: Page, mode: Mode): Promise<void> {
   }
   if (mode === 'empty')
     await page.getByText('Nenhum log encontrado.').waitFor({ state: 'visible' });
-  if (mode === 'error') await page.getByRole('button', { name: 'Tentar novamente' }).waitFor();
+  if (mode === 'error') {
+    await page.getByRole('button', { name: 'Tentar novamente' }).waitFor();
+    await page
+      .getByText('Logs indisponíveis: o token de acesso aos logs não está configurado na API.')
+      .waitFor({ state: 'visible' });
+    expect(await page.getByText(/Logs are not configured/).count()).toBe(0);
+  }
   await page.waitForFunction(() => document.querySelector('[data-tv-splash]') === null);
 }
 
@@ -144,8 +150,27 @@ const measureLogs = (page: Page) =>
     };
     const list = document.querySelector('.tv-logs-list');
     const line = document.querySelector('.tv-logs-line-text');
+    const sidebar = document.querySelector('.tv-logs-sidebar');
+    const main = document.querySelector('.tv-logs-main');
+    const shell = document.querySelector('.tv-shell--logs');
     const style = list === null ? null : getComputedStyle(list);
     const lineStyle = line === null ? null : getComputedStyle(line);
+    const sidebarStyle = sidebar === null ? null : getComputedStyle(sidebar);
+    const mainStyle = main === null ? null : getComputedStyle(main);
+    const shellStyle = shell === null ? null : getComputedStyle(shell);
+    const alphaOf = (value: string): number => {
+      const slash = /\/\s*([0-9.]+)(%?)/.exec(value);
+      if (slash !== null) {
+        const n = Number(slash[1]);
+        return slash[2] === '%' ? n / 100 : n;
+      }
+      const rgb = /^rgba?\(([^)]+)\)$/.exec(value);
+      if (rgb !== null) {
+        const parts = rgb[1]!.split(/[\s,/]+/).filter((part) => part !== '');
+        if (parts.length === 4) return Number(parts[3]);
+      }
+      return 1;
+    };
     const current = [...document.querySelectorAll('[data-tv-topnav-item]')].filter(
       (el) => el.getAttribute('data-current') === 'true',
     );
@@ -163,6 +188,15 @@ const measureLogs = (page: Page) =>
       lineFontSize: lineStyle === null ? 0 : Number.parseFloat(lineStyle.fontSize),
       navCurrent: current.length,
       listScrollable: list === null ? null : list.scrollHeight > list.clientHeight,
+      shellBackdrop: shellStyle?.backgroundImage ?? '',
+      sidebarBlur: sidebarStyle?.backdropFilter ?? '',
+      mainBlur: mainStyle?.backdropFilter ?? '',
+      sidebarAlpha: alphaOf(sidebarStyle?.backgroundColor ?? ''),
+      mainAlpha: alphaOf(mainStyle?.backgroundColor ?? ''),
+      navControls: {
+        back: document.querySelector('button[aria-label="Voltar"]') !== null,
+        gear: document.querySelector('button[aria-label="Configurações"]') !== null,
+      },
     };
   });
 
@@ -171,6 +205,9 @@ test.describe('logs screen geometry', () => {
     page,
   }, testInfo) => {
     await openLogs(page, 'live');
+    const backdrop = await page.request.get('/brand/logs-backdrop.svg');
+    expect(backdrop.status()).toBe(200);
+    expect(await backdrop.text()).toContain('<svg');
     await page.waitForTimeout(150);
     const measured = await measureLogs(page);
     expect(measured.overflowX).toBeLessThanOrEqual(0);
@@ -186,6 +223,14 @@ test.describe('logs screen geometry', () => {
     expect(measured.lineFontSize).toBeGreaterThanOrEqual(12);
     expect(measured.navCurrent).toBe(0);
     expect(measured.listScrollable).toBe(true);
+    expect(measured.shellBackdrop).toContain('logs-backdrop.svg');
+    expect(measured.sidebarBlur).toContain('blur(');
+    expect(measured.mainBlur).toContain('blur(');
+    expect(measured.sidebarAlpha).toBeGreaterThanOrEqual(0.4);
+    expect(measured.sidebarAlpha).toBeLessThanOrEqual(0.58);
+    expect(measured.mainAlpha).toBeGreaterThanOrEqual(0.4);
+    expect(measured.mainAlpha).toBeLessThanOrEqual(0.58);
+    expect(measured.navControls).toEqual({ back: true, gear: true });
 
     if (testInfo.project.name !== '3840x2160') {
       fs.mkdirSync(EVIDENCE, { recursive: true });

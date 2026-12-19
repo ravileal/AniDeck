@@ -165,3 +165,22 @@ Spec: `spec/56-logs-ui.md`; contrato de produto `~/projects/nervature/docs/LOGS.
 - [x] Comentários originais restaurados; docs apenas com mudanças necessárias.
 - [x] Testes focados, gate, Playwright `/logs` e `/tv` verdes; prints regenerados; `git diff --check` EXIT=0; commit local.
 - [x] Ajuste final pós-reviewer: top doc do reconnect compactado em `logsStream.ts` (145 → 143 linhas, baseline 144); `pnpm -s quality` PASS; `logsStream` 5 testes; `node scripts/gate.sh` → `GATE: PASS` (web 101/1492).
+
+# Rodada visual translúcida — spec 57 (branch `feat/tv-logs-ui`)
+
+- [x] G57-1 — Tokens: remover os 12 `--tv-logs-*` de `theme.css`/`design-tokens.json`; CSS de logs/topnav só com tokens existentes + `color-mix`; `check-tokens` → `TOKENS_OK`
+- [x] G57-2 — Arte: criar `apps/web/public/brand/logs-backdrop.svg` (crepúsculo com estrelas, lua, nuvens, cidade, poste/fios) e aplicar `.tv-shell--logs` atrás de todo o viewport `/logs`
+- [x] G57-3 — Top nav `/logs`: `Voltar` (`aria-label="Voltar"`, navega `/`) e `Configurações` (`aria-label="Configurações"`, ativo) em vidro circular; manter rotas atuais e baseline `/tv` intactos
+- [x] G57-4 — Tela: sidebar/cabeçalho/filtros/lista/rodapé/linhas em vidro real (`backdrop-filter: blur`), labels sr-only, linhas em spans com badge colorido e `textContent` contínuo; estados pt-BR preservados
+- [x] G57-5 — Testes: atualizar `TvLogsPage.test.tsx`/`TvLogsRoute.test.tsx` (glass, sem tokens custom, top nav logs-only), `tests/visual/logs.spec.ts` (blur/transparência/arte/prints), rodar focados + `logs.spec.ts` 9 passed/3 skipped + `/tv` 4/4
+- [x] G57-6 — Docs/provas: prints regenerados em `docs/evidence/`, medições reais em `spec/56-logs-ui.md`/`spec/57-logs-glass-redesign.md`/TODO, `git diff --check`, commit local explícito (sem push/merge/deploy)
+
+## Critérios de aceite (spec 57)
+- [x] Zero `--tv-logs-*` em theme/JSON/CSS (12 removidos de theme + JSON); zero hex/rgb literal novo em CSS de logs/nav (medido: tvLogs.css 0, adições tvNav.css 0).
+- [x] `backdropFilter` computa `blur` em sidebar e main, fundo translúcido (alpha 0.52/0.44) e arte `/brand/logs-backdrop.svg` HTTP 200; sem overflow em 1280/1440/1920/3840; mono 14px; `navCurrent=0`.
+- [x] `check-tokens` → `TOKENS_OK`; `quality` → `QUALITY: PASS`; `node scripts/gate.sh` → `GATE: PASS` (8/10; web 101 arquivos/1495 testes; skips player down e VISUAL); foco/aria/auto-scroll/cópia/limpeza local inalterados. Nota: `test-no-hardcoded-colors` legado falha só em `tv.css`/`tvSeries.css` não tocados (64 literais pré-existentes); nenhum literal novo em `tvLogs.css`/`tvNav.css`.
+
+## Resultado spec 57 (medido)
+- Focados web (4 arquivos: TvLogsPage/route/logsModel/logsStream): 36 testes verdes; Playwright `logs.spec.ts`: 9 passed + 3 skipped; baseline `/tv`: 4 passed nos 4 viewports; prints `docs/evidence/logs-{live,empty,error}-1920x1080.png` + `logs-live-{1280x800,1440x900}.png` regenerados.
+- Gate: `GATE: PASS` (8/10 steps green; web completo 101 arquivos / 1495 testes). `quality-baseline.json` atualizado com `--update --force` para novos `LogsPanels/LogsIcons` e crescimento justificado de `TvTopNav/TvShellPage` (controles logs-only).
+- Bloqueio residual nomeado: `node scripts/design-system/test-no-hardcoded-colors.mjs` sai 1 por 64 literais pré-existentes em `apps/web/src/tv/tv.css` e `tvSeries.css` (não tocados nesta frente); arquivos novos/alterados da frente têm 0 literais de cor.

@@ -1,54 +1,25 @@
 /*
- * `/logs` — settings-style screen for the contextual hub logs view (spec 56).
- * Every colour comes from theme.css tokens; the list is the only scrolling box, so the shell keeps
- * its frame and no viewport gained a horizontal scrollbar.
+ * `/logs` — translucent settings screen over the twilight backdrop (spec 57).
+ * Only existing theme tokens and color-mix() surfaces are used; the art is the shell's background.
  */
 
+.tv-shell.tv-shell--logs {
+  background: var(--bg) url('/brand/logs-backdrop.svg') center / cover no-repeat;
+}
+
 .tv-logs {
-  position: relative;
-  isolation: isolate;
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 18px;
   width: 100%;
   min-width: 0;
   min-height: 0;
   height: 100%;
+  padding: 6px 28px 22px;
   overflow: hidden;
   color: var(--text);
-  background-color: var(--tv-logs-panel);
-  background-image:
-    radial-gradient(circle at 18% 12%, var(--tv-logs-panel-soft) 0, var(--tv-clear) 42%),
-    radial-gradient(circle at 86% 82%, var(--tv-logs-panel-soft) 0, var(--tv-clear) 38%);
-}
-
-/* A real starfield: repeated CSS dot layers behind the translucent panels. */
-.tv-logs::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image:
-    radial-gradient(1.5px 1.5px at 18px 24px, var(--tv-logs-star) 50%, transparent 51%),
-    radial-gradient(1px 1px at 84px 56px, var(--tv-logs-star) 50%, transparent 51%),
-    radial-gradient(1px 1px at 42px 102px, var(--tv-logs-star-dim) 50%, transparent 51%),
-    radial-gradient(1.5px 1.5px at 140px 30px, var(--tv-logs-star-dim) 50%, transparent 51%),
-    radial-gradient(1px 1px at 200px 120px, var(--tv-logs-star) 50%, transparent 51%),
-    radial-gradient(1px 1px at 250px 78px, var(--tv-logs-star) 50%, transparent 51%);
-  background-size:
-    280px 190px,
-    240px 210px,
-    320px 240px,
-    260px 180px,
-    340px 220px,
-    300px 260px;
-  background-repeat: repeat;
-}
-
-.tv-logs > * {
-  position: relative;
-  z-index: 1;
+  background: transparent;
 }
 
 .tv-logs--fallback {
@@ -60,34 +31,68 @@
 
 .tv-logs-fallback-text {
   margin: 0;
-  color: var(--muted);
+  color: var(--tv-copy-78);
   font-size: 16px;
+}
+
+.tv-logs-sidebar,
+.tv-logs-main {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--tv-light-16);
+  border-radius: 26px;
+  background-image: linear-gradient(
+    155deg,
+    var(--tv-light-10),
+    var(--tv-clear) 42%,
+    var(--tv-light-4)
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow:
+    0 24px 60px var(--tv-black-45),
+    inset 0 1px 0 var(--tv-light-14);
 }
 
 .tv-logs-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-  padding: 26px 16px;
-  border-right: 1px solid var(--tv-logs-line);
-  background-color: var(--tv-navy-88);
+  gap: 18px;
+  padding: 22px 16px;
+  background-color: color-mix(in srgb, var(--surface) 52%, transparent);
+}
+
+.tv-logs-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px;
+}
+
+.tv-logs-sidebar-icon {
+  display: inline-flex;
+  color: var(--text);
+}
+
+.tv-logs-sidebar-icon svg {
+  display: block;
+  width: 22px;
+  height: 22px;
 }
 
 .tv-logs-sidebar-title {
   margin: 0;
-  padding: 0 10px;
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--text);
+  font-size: 19px;
   font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  line-height: 1.2;
 }
 
 .tv-logs-sidebar-nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .tv-logs-sidebar-item {
@@ -95,38 +100,51 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 12px 12px;
-  border: 1px solid var(--tv-logs-line);
-  border-radius: 10px;
-  background-color: var(--tv-logs-panel);
+  padding: 12px 14px;
+  border: 1px solid var(--tv-light-12);
+  border-radius: 14px;
+  background-color: color-mix(in srgb, var(--surface) 40%, transparent);
   color: var(--text);
   font: inherit;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .tv-logs-sidebar-item[data-active='true'] {
-  border-color: var(--accent);
-  background-color: var(--tv-accent-18);
-  color: var(--accent);
+  border-color: transparent;
+  background:
+    linear-gradient(
+        color-mix(in srgb, var(--surface) 66%, transparent),
+        color-mix(in srgb, var(--surface) 52%, transparent)
+      )
+      padding-box,
+    var(--tv-brand-grad) border-box;
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--tv-brand-from) 30%, transparent),
+    0 0 32px color-mix(in srgb, var(--tv-brand-to) 18%, transparent),
+    inset 0 1px 0 var(--tv-light-14);
 }
 
-.tv-logs-sidebar-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background-color: currentColor;
+.tv-logs-sidebar-item-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--tv-brand-to);
+}
+
+.tv-logs-sidebar-item-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 
 .tv-logs-main {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  min-height: 0;
-  padding: 24px 32px 14px;
+  gap: 14px;
+  padding: 22px 26px 16px;
+  background-color: color-mix(in srgb, var(--surface) 44%, transparent);
 }
 
 .tv-logs-header {
@@ -134,47 +152,44 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 
 .tv-logs-heading {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+}
+
+.tv-logs-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
 }
 
 .tv-logs-title {
   margin: 0;
   font-size: 28px;
   font-weight: 700;
-  line-height: 1.15;
-}
-
-.tv-logs-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
+  line-height: 1.1;
 }
 
 .tv-logs-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 12px;
-  border: 1px solid var(--tv-logs-line);
-  border-radius: 999px;
-  background-color: var(--tv-logs-panel-soft);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 700;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tv-copy-78);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .tv-logs-pill[data-state='live'] {
-  border-color: var(--tv-logs-live);
-  background-color: var(--tv-logs-live-soft);
-  color: var(--tv-logs-live);
+  color: var(--accent);
 }
 
 .tv-logs-pill-dot {
@@ -184,8 +199,14 @@
   background-color: currentColor;
 }
 
+.tv-logs-pill[data-state='live'] .tv-logs-pill-dot {
+  box-shadow:
+    0 0 8px var(--accent),
+    0 0 18px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
 .tv-logs-uptime {
-  color: var(--muted);
+  color: var(--tv-copy-78);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
@@ -197,23 +218,47 @@
 }
 
 .tv-logs-action {
-  padding: 9px 14px;
-  border: 1px solid var(--tv-logs-line);
-  border-radius: 8px;
-  background-color: var(--tv-logs-panel-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--tv-light-16);
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--surface) 42%, transparent);
+  background-image: linear-gradient(150deg, var(--tv-light-8), var(--tv-clear));
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
   color: var(--text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow:
+    0 8px 24px var(--tv-black-45),
+    inset 0 1px 0 var(--tv-light-12);
+}
+
+.tv-logs-action-icon {
+  display: inline-flex;
+  color: var(--tv-brand-to);
+}
+
+.tv-logs-action-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .tv-logs-action--quiet {
-  color: var(--muted);
+  color: var(--tv-copy-78);
+}
+
+.tv-logs-action--quiet .tv-logs-action-icon {
+  color: var(--tv-rose-92);
 }
 
 .tv-logs-action[data-busy='true'] {
-  opacity: 0.65;
+  opacity: 0.6;
   cursor: progress;
 }
 
@@ -222,53 +267,73 @@
 .tv-logs-select:focus-visible,
 .tv-logs-search:focus-visible,
 .tv-logs-sidebar-item:focus-visible,
-.tv-logs-list:focus-visible {
-  outline: 3px solid var(--accent);
+.tv-logs-list:focus-visible,
+.tv-logs-autoscroll input:focus-visible {
+  outline: 2px solid var(--tv-brand-cyan);
   outline-offset: 2px;
 }
 
 .tv-logs-filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 14px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 
 .tv-logs-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--tv-light-12);
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--surface) 36%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
 }
 
 .tv-logs-tab {
-  padding: 8px 12px;
-  border: 1px solid var(--tv-logs-line);
-  border-radius: 8px;
-  background-color: var(--tv-logs-panel-soft);
-  color: var(--muted);
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--tv-copy-78);
   font: inherit;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   cursor: pointer;
 }
 
 .tv-logs-tab[data-active='true'] {
-  border-color: var(--accent);
-  background-color: var(--tv-accent-18);
-  color: var(--accent);
+  background-color: var(--tv-light-14);
+  color: var(--text);
+  box-shadow:
+    inset 0 1px 0 var(--tv-light-12),
+    0 2px 8px var(--tv-black-45);
+}
+
+.tv-logs-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .tv-logs-field {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
   min-width: 0;
 }
 
 .tv-logs-field--module {
-  width: 190px;
+  width: 196px;
 }
 
 .tv-logs-field--search {
@@ -276,41 +341,87 @@
   max-width: 360px;
 }
 
-.tv-logs-field-label {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+.tv-logs-select-wrap,
+.tv-logs-search-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
 }
 
 .tv-logs-select,
 .tv-logs-search {
   width: 100%;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--tv-logs-line);
-  border-radius: 8px;
-  background-color: var(--tv-logs-panel-soft);
+  height: 38px;
+  border: 1px solid var(--tv-light-14);
+  border-radius: 11px;
+  background-color: color-mix(in srgb, var(--surface) 40%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
   color: var(--text);
   font: inherit;
   font-size: 13px;
+  box-shadow: inset 0 1px 0 var(--tv-light-8);
+}
+
+.tv-logs-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0 32px 0 13px;
+  cursor: pointer;
+}
+
+.tv-logs-select option {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.tv-logs-select-chevron {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: inline-flex;
+  color: var(--muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.tv-logs-select-chevron svg,
+.tv-logs-search-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.tv-logs-search {
+  padding: 0 12px 0 34px;
 }
 
 .tv-logs-search::placeholder {
-  color: var(--muted);
+  color: var(--tv-copy-45);
+}
+
+.tv-logs-search::-webkit-search-cancel-button {
+  display: none;
+}
+
+.tv-logs-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  display: inline-flex;
+  color: var(--tv-copy-45);
+  pointer-events: none;
+  transform: translateY(-50%);
 }
 
 .tv-logs-panel {
-  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
   min-height: 0;
-  padding: 14px;
-  border: 1px solid var(--tv-logs-line);
-  border-radius: 12px;
-  background-color: var(--tv-slate-96);
 }
 
 .tv-logs-list {
@@ -319,9 +430,19 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background-color: var(--tv-navy-88);
+  padding: 12px 14px;
+  border: 1px solid var(--tv-light-12);
+  border-radius: 14px;
+  background-color: color-mix(in srgb, var(--bg) 58%, transparent);
+  background-image:
+    linear-gradient(var(--tv-light-4) 1px, transparent 1px),
+    linear-gradient(90deg, var(--tv-light-4) 1px, transparent 1px);
+  background-size: 28px 28px;
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+  box-shadow:
+    inset 0 1px 0 var(--tv-light-8),
+    inset 0 12px 30px var(--tv-black-45);
   font-family:
     ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace;
   font-size: 14px;
@@ -338,33 +459,53 @@
 .tv-logs-line-text {
   font-family: inherit;
   font-size: inherit;
+  color: var(--text);
 }
 
-.tv-logs-line--info .tv-logs-line-text {
-  color: var(--tv-logs-info);
+.tv-logs-line-prefix {
+  color: var(--tv-copy-82);
 }
 
-.tv-logs-line--success .tv-logs-line-text {
-  color: var(--tv-logs-success);
+.tv-logs-line-level {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
 }
 
-.tv-logs-line--warn .tv-logs-line-text {
-  color: var(--tv-logs-warn);
+.tv-logs-line-message {
+  color: var(--text);
 }
 
-.tv-logs-line--error .tv-logs-line-text {
-  color: var(--tv-logs-error);
+.tv-logs-line--info .tv-logs-line-level {
+  color: var(--tv-brand-blue);
 }
 
-.tv-logs-line--debug .tv-logs-line-text {
-  color: var(--tv-logs-debug);
+.tv-logs-line--success .tv-logs-line-level {
+  color: var(--tv-brand-cyan);
+}
+
+.tv-logs-line--warn .tv-logs-line-level {
+  color: var(--tv-amber-95);
+}
+
+.tv-logs-line--error .tv-logs-line-level {
+  color: var(--danger);
+}
+
+.tv-logs-line--debug .tv-logs-line-level {
+  color: var(--tv-brand-from);
 }
 
 .tv-logs-loading,
 .tv-logs-empty {
   margin: 0;
   padding: 10px 4px;
-  color: var(--muted);
+  color: var(--tv-copy-78);
   font-size: 14px;
 }
 
@@ -375,10 +516,12 @@
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--danger);
-  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 60%, transparent);
+  border-radius: 12px;
   background-color: var(--tv-red-16);
-  color: var(--tv-logs-error);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  color: var(--tv-rose-92);
 }
 
 .tv-logs-error-text {
@@ -392,7 +535,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  color: var(--muted);
+  color: var(--tv-copy-78);
   font-size: 13px;
 }
 
@@ -410,25 +553,59 @@
 }
 
 .tv-logs-autoscroll input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
   width: 16px;
   height: 16px;
-  accent-color: var(--accent);
+  margin: 0;
+  border: 1px solid var(--tv-light-30);
+  border-radius: 4px;
+  background-color: color-mix(in srgb, var(--surface) 40%, transparent);
+  cursor: pointer;
+}
+
+.tv-logs-autoscroll input:checked {
+  border-color: var(--tv-brand-to);
+  background-color: var(--tv-brand-to);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--tv-brand-to) 55%, transparent);
+}
+
+.tv-logs-autoscroll input:checked::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--bg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
 .tv-logs-feedback {
-  min-height: 18px;
   margin: 0;
-  color: var(--accent);
+  color: var(--tv-brand-cyan);
   font-size: 13px;
   font-weight: 600;
 }
 
+.tv-logs-feedback:empty {
+  display: none;
+}
+
 @media (max-width: 1100px) {
   .tv-logs {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 208px minmax(0, 1fr);
+    gap: 12px;
+    padding: 4px 16px 16px;
   }
 
   .tv-logs-main {
-    padding: 20px 20px 12px;
+    padding: 16px 18px 12px;
+  }
+
+  .tv-logs-sidebar {
+    padding: 18px 12px;
   }
 }

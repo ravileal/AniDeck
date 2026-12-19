@@ -393,69 +393,9 @@
       "role": "White TV overlay at 8% alpha"
     },
     {
-      "name": "--tv-logs-live",
-      "value": "#34d399",
-      "role": "System logs connected status and live dot"
-    },
-    {
-      "name": "--tv-logs-live-soft",
-      "value": "#0f3d32",
-      "role": "System logs live pill surface"
-    },
-    {
-      "name": "--tv-logs-debug",
-      "value": "#8aa4c8",
-      "role": "System logs DEBUG line foreground"
-    },
-    {
-      "name": "--tv-logs-info",
-      "value": "#eaf0f8",
-      "role": "System logs INFO line foreground"
-    },
-    {
-      "name": "--tv-logs-success",
-      "value": "#5be3c0",
-      "role": "System logs SUCCESS line foreground"
-    },
-    {
-      "name": "--tv-logs-warn",
-      "value": "#f3c56b",
-      "role": "System logs WARN line foreground"
-    },
-    {
-      "name": "--tv-logs-error",
-      "value": "#ff8a8a",
-      "role": "System logs ERROR line foreground"
-    },
-    {
-      "name": "--tv-logs-panel",
-      "value": "#0a1626",
-      "role": "System logs page and panel surface"
-    },
-    {
-      "name": "--tv-logs-panel-soft",
-      "value": "#0e1e33",
-      "role": "System logs sidebar, inputs and list surface"
-    },
-    {
-      "name": "--tv-logs-line",
-      "value": "#1d3047",
-      "role": "System logs borders and separators"
-    },
-    {
       "name": "--tv-brand-blue",
       "value": "#4ea1ff",
       "role": "The product blue used by the player and accent tinting"
-    },
-    {
-      "name": "--tv-logs-star",
-      "value": "#d8e8ff",
-      "role": "System logs starfield bright dot"
-    },
-    {
-      "name": "--tv-logs-star-dim",
-      "value": "#6f8fb8",
-      "role": "System logs starfield dim dot"
     }
   ]
 }

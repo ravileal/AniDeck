@@ -11,6 +11,7 @@ import {
   sourceCount,
 } from '../test/fakeEventSource';
 import { TvLogsPage } from './TvLogsPage';
+import { formatLogLine } from './logs/logsModel';
 import { LogsErrorBoundary } from './logs/LogsErrorBoundary';
 
 /**
@@ -109,6 +110,13 @@ const waitForLogCall = async (
   );
 };
 
+const readLocal = (paths: readonly string[]): string => {
+  const path = paths
+    .map((candidate) => resolve(process.cwd(), candidate))
+    .find((candidate) => existsSync(candidate));
+  return path === undefined ? '' : readFileSync(path, 'utf8');
+};
+
 beforeEach(() => {
   resetFakeEventSource();
   vi.stubGlobal('EventSource', FakeEventSource);
@@ -172,10 +180,10 @@ describe('item 1/2/14/15 — render, variants and backend fixture', () => {
 
     const lines = screen.getAllByText(/\[SYSTEM\]|\bDOWNLOADER\b|\bIMPORTER\b|\bPLAYER\b/);
     expect(lines.length).toBeGreaterThanOrEqual(6);
-    expect(screen.getByText(/\[IMPORTER\] SUCCESS arquivo importado/)).toBeTruthy();
-    expect(screen.getByText(/\[DOWNLOADER\] WARN torrent sem peers/)).toBeTruthy();
-    expect(screen.getByText(/\[DOWNLOADER\] ERROR falha ao ler metadados/)).toBeTruthy();
-    expect(screen.getByText(/\[PLAYER\] DEBUG sessao de playback/)).toBeTruthy();
+    expect(screen.getByText('arquivo importado para a biblioteca')).toBeTruthy();
+    expect(screen.getByText(/torrent sem peers saudáveis/)).toBeTruthy();
+    expect(screen.getByText('falha ao ler metadados do episodio')).toBeTruthy();
+    expect(screen.getByText('sessao de playback criada')).toBeTruthy();
     expect(screen.getByText(/Total: 1\.842 eventos • Auto-scroll ativo/)).toBeTruthy();
     expect((screen.getByLabelText('Auto-scroll') as HTMLInputElement).checked).toBe(true);
 
@@ -184,6 +192,24 @@ describe('item 1/2/14/15 — render, variants and backend fixture', () => {
     expect(new URL(lastSource().url, 'http://localhost').searchParams.has('order')).toBe(false);
     expect(lastSource().url).toContain('after=1006');
     expect(callsTo(calls, '/api/v1/logs/status')).toHaveLength(1);
+  });
+
+  it('renders separate line spans with contiguous textContent and the sidebar heading', async () => {
+    stubFetch(defaultHandler());
+    renderLogs();
+    await waitForLoaded();
+    const firstLine = document.querySelector<HTMLElement>('.tv-logs-line')!;
+    expect(firstLine.querySelector('.tv-logs-line-prefix')!.textContent).toMatch(
+      /^\[\d{2}:\d{2}:\d{2}\] \[SYSTEM\]$/,
+    );
+    expect(firstLine.querySelector('.tv-logs-line-level')!.textContent).toBe('INFO');
+    expect(firstLine.querySelector('.tv-logs-line-message')!.textContent).toBe(
+      'api iniciada na porta 8481',
+    );
+    expect(firstLine.querySelector('.tv-logs-line-text')!.textContent).toBe(
+      formatLogLine(FIXTURE.logs[0]!),
+    );
+    expect(screen.getByRole('heading', { level: 2, name: 'Configurações' })).toBeTruthy();
   });
 
   it('shows Conectando…, Reconectando…, Offline and Uptime — on the non-live variants', async () => {
@@ -615,16 +641,25 @@ describe('item 10/11/13/16 — accessibility, observable styles, boundary, deter
     expect(document.querySelector('.tv-logs-line--debug')?.getAttribute('data-level')).toBe(
       'DEBUG',
     );
-    const cssPath = ['src/tv/tvLogs.css', 'apps/web/src/tv/tvLogs.css']
-      .map((candidate) => resolve(process.cwd(), candidate))
-      .find((candidate) => existsSync(candidate));
-    const css = cssPath === undefined ? '' : readFileSync(cssPath, 'utf8');
+    const css = readLocal(['src/tv/tvLogs.css', 'apps/web/src/tv/tvLogs.css']);
+    const theme = readLocal(['src/theme.css', 'apps/web/src/theme.css']);
+    const tokens = readLocal([
+      'src/design-system/design-tokens.json',
+      'apps/web/src/design-system/design-tokens.json',
+    ]);
     expect(css).toContain(':focus-visible');
     expect(css).toContain('font-family:');
     expect(css).toContain('tv-logs-line--success');
-    expect(css).toContain('var(--tv-logs-');
-    expect(css).toContain('.tv-logs::before');
-    expect((css.match(/radial-gradient\(/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    expect(css).toContain('tv-logs-line-level');
+    expect(css).toContain('tv-logs-sr-only');
+    expect(css).toContain('.tv-shell.tv-shell--logs');
+    expect(css).toContain("url('/brand/logs-backdrop.svg')");
+    expect(css).toContain('backdrop-filter: blur(');
+    expect(css).toContain('color-mix(in srgb');
+    expect(css).not.toContain('--tv-logs-');
+    expect(css).not.toContain('radial-gradient(');
+    expect(theme).not.toContain('--tv-logs-');
+    expect(tokens).not.toContain('--tv-logs-');
     expect(css).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   });
 

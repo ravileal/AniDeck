@@ -14,6 +14,7 @@ import { useTvSearch } from '../tvSearch';
 import { useTvPageHistory } from '../tvPageHistory';
 import { LaunchIcon, LibraryIcon, SearchIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
+import { ArrowLeftIcon, GearIcon } from '../logs/LogsIcons';
 import { useTopNavRemote } from './useTopNavRemote';
 import '../tvNav.css';
 
@@ -143,6 +144,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   }, [fieldOpen, setBrowsing]);
 
   const current = currentFor(pathname);
+  const isLogs = pathname === '/logs';
   /** The item the route of the screen marks; the way in lands here, never on the first item. */
   const currentIndex = Math.max(
     0,
@@ -378,27 +380,40 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   return (
     <nav
-      className="tv-topnav"
+      className={`tv-topnav${isLogs ? ' tv-topnav--logs' : ''}`}
       aria-label="Seções da TV"
       data-tv-topnav
       onKeyDown={onNavKeyDown}
       onFocus={onBarFocus}
       onBlur={onBarBlur}
     >
-      <span className="tv-topnav-brand" aria-hidden="true">
-        {/* Responsive brand (operator): the full wordmark paints above phone widths; near
-            mobile only the D mark fits beside the centred destinations. */}
-        <img
-          className="tv-topnav-brand-img tv-topnav-brand-wordmark"
-          src="/brand/anideck-wordmark.webp"
-          alt=""
-        />
-        <img
-          className="tv-topnav-brand-img tv-topnav-brand-mark"
-          src="/brand/anideck-mark.webp"
-          alt=""
-        />
-      </span>
+      <div className="tv-topnav-left">
+        {isLogs ? (
+          <button
+            type="button"
+            className="tv-topnav-round"
+            aria-label="Voltar"
+            data-tv-topnav-back
+            onClick={() => navigate('/')}
+          >
+            <ArrowLeftIcon />
+          </button>
+        ) : null}
+        <span className="tv-topnav-brand" aria-hidden="true">
+          {/* Responsive brand (operator): the full wordmark paints above phone widths; near
+              mobile only the D mark fits beside the centred destinations. */}
+          <img
+            className="tv-topnav-brand-img tv-topnav-brand-wordmark"
+            src="/brand/anideck-wordmark.webp"
+            alt=""
+          />
+          <img
+            className="tv-topnav-brand-img tv-topnav-brand-mark"
+            src="/brand/anideck-mark.webp"
+            alt=""
+          />
+        </span>
+      </div>
 
       {fieldOpen ? (
         <div className="tv-topnav-field" data-tv-topnav-field>
@@ -439,7 +454,19 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
       )}
 
       {/* The right column of the grid: it exists only so the group is centred on the bar itself. */}
-      <span className="tv-topnav-tail" aria-hidden="true" />
+      <div className="tv-topnav-tail">
+        {isLogs ? (
+          <button
+            type="button"
+            className="tv-topnav-round tv-topnav-settings"
+            aria-label="Configurações"
+            aria-pressed="true"
+            data-active="true"
+          >
+            <GearIcon />
+          </button>
+        ) : null}
+      </div>
     </nav>
   );
 }
