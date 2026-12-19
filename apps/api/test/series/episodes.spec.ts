@@ -44,8 +44,10 @@ afterEach(async () => {
 });
 
 /** Boots the app and tracks the two fixture series: 1 = Yagate (13 episodes), 2 = no episode count. */
-const boot = async (): Promise<SeriesTestApp> => {
-  const app = await createSeriesTestApp();
+const boot = async (
+  options: { playerEnabled?: boolean; playerUrl?: string } = {},
+): Promise<SeriesTestApp> => {
+  const app = await createSeriesTestApp(options);
   openApps.push(app);
 
   await request(app.app.getHttpServer())
@@ -313,7 +315,8 @@ const seedDownload = async (
 
 describe('GET /api/v1/series/:id/episodes — status and air dates (T9.17)', () => {
   it('reports imported for a file, the AniList date, and the download route payload', async () => {
-    const app = await boot();
+    // Spec 58 / M-4: a ready verdict is only advertised with playback configured.
+    const app = await boot({ playerEnabled: true, playerUrl: 'https://player.example' });
     const { queueItemId } = await seedDownload(app, 1, [1], 'imported');
 
     const rows = await app.db.episodes.listBySeries(1);

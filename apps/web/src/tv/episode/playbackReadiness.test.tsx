@@ -334,6 +334,45 @@ describe('spec 58 — screen: failure is not success, retry transitions to ready
     // Positivos: estado neutro/alerta com retry/delete.
     expect(node.getAttribute('data-episode-state')).toBe('unanswered');
     expect(node.getAttribute('aria-label')).toMatch(/não verificado/i);
+    expect(node.getAttribute('aria-label')).toContain('Verificar playback de S01E01');
+    expect(document.querySelector<HTMLElement>('[data-delete-id="1:1"]')).not.toBeNull();
+  });
+
+  it('M-1: hasFile + no_file/file_missing renders arquivo ausente, not player indisponível', async () => {
+    const gone = full({
+      status: 'failed',
+      playback: { state: 'no_file', reason: 'file_missing' },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+        const url = String(input);
+        const method = (init.method ?? 'GET').toUpperCase();
+        if (method === 'GET' && /\/api\/v1\/series\/4$/.test(url)) {
+          return Promise.resolve(jsonResponse(seasonOf(gone)));
+        }
+        if (method === 'GET' && /\/api\/v1\/episodes\/194\/playback$/.test(url)) {
+          return Promise.resolve(
+            jsonResponse(playable({ enabled: false, mode: 'none', reason: 'file_missing' })),
+          );
+        }
+        return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
+      }),
+    );
+    renderPage();
+    const node = await card();
+    await waitFor(() =>
+      expect(node.querySelector('[data-status-tag]')?.getAttribute('data-status-tag')).toBe(
+        'arquivo ausente',
+      ),
+    );
+    expect(node.querySelector('[data-status-tag]')?.getAttribute('data-tone')).toBe('danger');
+    expect(node.querySelector('[data-status-tag]')?.getAttribute('data-status-tag')).not.toBe(
+      'player indisponível',
+    );
+    expect(node.getAttribute('data-playable')).toBe('false');
+    expect(node.getAttribute('aria-label')).not.toContain('baixado');
+    expect(node.getAttribute('aria-label')).not.toContain('pronto para assistir');
     expect(document.querySelector<HTMLElement>('[data-delete-id="1:1"]')).not.toBeNull();
   });
 

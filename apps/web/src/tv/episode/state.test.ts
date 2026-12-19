@@ -166,6 +166,31 @@ describe('downloaded — only what the player proved', () => {
 });
 
 describe('failed — a file the player refuses, a wait that broke', () => {
+  it('M-5: normalizes a suffixed player_refused reason token from /playback', () => {
+    const suffixed = 'library_file,player_refused:outside_library';
+    const unverified = derive({
+      episode: episode({ hasFile: true, playback: { state: 'unverified', reason: null } }),
+      playback: playing({ mode: 'none', enabled: false, reason: suffixed }),
+    });
+    expect(unverified).toEqual({
+      kind: 'failed',
+      reason: 'player_refused',
+      retryable: false,
+      hasFile: true,
+    });
+    const ready = derive({
+      episode: episode({ hasFile: true }),
+      playback: playing({ mode: 'none', enabled: false, reason: suffixed }),
+    });
+    expect(ready).toEqual({
+      kind: 'failed',
+      reason: 'player_refused',
+      retryable: false,
+      hasFile: true,
+    });
+    expect(ready.kind === 'failed' ? ready.reason : '').not.toContain(':');
+  });
+
   it('is failed when the file is on disk and the player refuses it', () => {
     const state = derive({
       episode: episode({ hasFile: true }),

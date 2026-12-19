@@ -40,7 +40,7 @@ export class LibraryPlayback {
     if (path === null || path.trim() === '') return null;
     const file = this.file(path);
     if (file === null) return null;
-    return this.filePlayback(file, title, origin);
+    return this.filePlayback(file, title, origin, path);
   }
 
   /**
@@ -95,7 +95,9 @@ export class LibraryPlayback {
 
     for (const candidate of candidates) {
       const file = this.file(candidate);
-      if (file !== null) return this.filePlayback(file, title ?? '', origin);
+      if (file !== null) {
+        return this.filePlayback(file, title ?? '', origin, episode.file?.path ?? candidate);
+      }
     }
     // The recorded file is gone: its cached probe (and any failure verdict) is a fact about a file
     // that no longer exists, so it goes away with it.
@@ -119,7 +121,12 @@ export class LibraryPlayback {
    * `enabled:false` with the reason, so the screen never opens a player over a file the player just
    * said it cannot serve.
    */
-  private async filePlayback(path: string, title: string, origin?: string): Promise<PlaybackDto> {
+  private async filePlayback(
+    path: string,
+    title: string,
+    origin?: string,
+    recordedPath: string = path,
+  ): Promise<PlaybackDto> {
     const ref = libraryRef(path);
     const notes = ['library_file'];
     const hls = this.deps.urls.localHls(ref, origin);
@@ -127,7 +134,7 @@ export class LibraryPlayback {
 
     // T41: the library file gets the same probe the torrent pair gets. The answer used to be a
     // blind `{state:"none"}`, so the screen painted "sem legenda" over a file carrying PT-BR.
-    const subtitle = await this.deps.probes.probeLibrarySubtitle(path, ref, notes);
+    const subtitle = await this.deps.probes.probeLibrarySubtitle(path, ref, notes, recordedPath);
 
     // The verdict of that probe (or of the remembered one for a cached probe): `ok` only when the
     // player answered about this file. Without a public URL there is nothing to play even when the

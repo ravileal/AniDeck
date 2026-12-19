@@ -53,7 +53,12 @@ export type FilePlaybackOutcome =
   | { kind: 'unanswered' }
   | { kind: 'failed'; reason: string; retryable: false; hasFile: true };
 
-/** The first reason code of the api's comma-separated note, or the trimmed note itself. */
+const codeOfToken = (token: string): string => {
+  const colon = token.indexOf(':');
+  return colon === -1 ? token : token.slice(0, colon);
+};
+
+/** The first reason code of the api's comma-separated note, normalized to its token prefix. */
 const reasonCodeOf = (value: string | null | undefined): string | null => {
   const raw = typeof value === 'string' ? value.trim() : '';
   if (raw === '') return null;
@@ -61,7 +66,8 @@ const reasonCodeOf = (value: string | null | undefined): string | null => {
     .split(',')
     .map((part) => part.trim())
     .filter((part) => part !== '');
-  return parts.find((part) => part !== 'library_file') ?? parts[0] ?? null;
+  const chosen = parts.find((part) => codeOfToken(part) !== 'library_file') ?? parts[0] ?? null;
+  return chosen === null ? null : codeOfToken(chosen);
 };
 
 /** A file on disk whose persisted verdict says the player is unavailable (or the file is gone). */

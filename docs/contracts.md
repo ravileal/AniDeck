@@ -848,8 +848,9 @@ screen never opens a player the api has not confirmed.
 **File × player (T47, spec 58).** `has_file` says the bytes are in the library; it does not say the
 player can read them. The importer asks the player to open every placed file and persists the
 verdict in `episode_files` (`playback_state`, `playback_reason`, plus the identity snapshot
-`playback_path`/`playback_size`/`playback_mtime`), keyed by canonical `realpath` + size + `mtimeMs`;
-the episode list reads it without touching the network:
+`playback_path`/`playback_size`/`playback_mtime`), keyed by canonical `realpath` + size + `mtimeMs`
+while the row lookup/persist uses the recorded `episode_files.path` (a configured `LIBRARY_PATH`
+may be a symlink); the episode list reads it without touching the network:
 
 - `unverified` — a file row with no durable verdict (legacy rows after the additive migration, a
   scan/boot row, an import where playback was not configured, or a replaced file whose identity no
@@ -866,12 +867,16 @@ the episode list reads it without touching the network:
   stored claim, and the playback field is the api's own refusal. `file_missing` ignores/clears the
   old verdict.
 - `ready` — file in place and the last durable probe succeeded against the same identity, with
-  playback configured (`enabled:true` in the playback contract). It is the only state that leaves
+  playback configured at read time (`PLAYER_ENABLED=1` and a non-empty `PLAYER_URL`;
+  `enabled:true` in the playback contract). A persisted `ready` whose stack no longer configures
+  playback is read as `unverified` (never `ready`). It is the only state that leaves
   `status:'imported'` and the only one the UI may paint as downloaded/playable.
 
 **Anti-regression and identity (spec 58).** A file already `ready` with the same path/size/mtime
-does not regress to `unverified`/`player_unavailable` because a later probe failed transiently; the
-persisted verdict survives restarts and eviction. Replacing the file (path, size or mtime changed)
+does not regress to `unverified`/`player_unavailable` because a later probe failed transiently
+(`player_unreachable`); the persisted verdict survives restarts and eviction. A refusal
+(`player_refused`, 403/409/404) is a fact about this file and replaces `ready` with
+`player_unavailable`. Replacing the file (path, size or mtime changed)
 invalidates the old verdict on read (it answers `unverified` until a new successful probe writes
 `ready`). A delete (`DELETE …/file`, cancel cleanup) removes the file row and its persisted verdict
 together; `forgetFiles` clears the stored verdict for the removed paths. A probe that cannot run

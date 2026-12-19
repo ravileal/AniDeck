@@ -1,4 +1,5 @@
 import type { Logger } from '@nestjs/common';
+import type { AppConfig } from '../config/config.js';
 import type { Episode, Series } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { PlayerFileVerdict } from '../player/player.port.js';
@@ -62,7 +63,7 @@ export const completeEpisodeList = async (
     now: new Date().toISOString(),
     // T47 + spec 58: the persisted verdict resolved against each file's current identity (empty
     // when no file was verified; a legacy row without verdict stays `unverified`, never `ready`).
-    playerVerdicts: playerVerdictsOf(deps.config.libraryPath, rows),
+    playerVerdicts: playerVerdictsOf(deps.config, rows),
   });
 };
 
@@ -100,13 +101,13 @@ export const resolveRelations = async (
  * verdict contributes nothing — `unverified` must stay distinct from both `ready` and a failure.
  */
 const playerVerdictsOf = (
-  libraryPath: string,
+  config: Pick<AppConfig, 'libraryPath' | 'playerEnabled' | 'playerUrl'>,
   rows: readonly Episode[],
 ): Map<number, PlayerFileVerdict> => {
   const verdicts = new Map<number, PlayerFileVerdict>();
   for (const row of rows) {
     if (!row.hasFile || row.file === null) continue;
-    const verdict = resolveStoredFileVerdict(row.file, libraryPath);
+    const verdict = resolveStoredFileVerdict(row.file, config);
     if (verdict !== null) verdicts.set(row.number, verdict);
   }
   return verdicts;

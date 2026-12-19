@@ -60,20 +60,32 @@ export const fileIdentityOf = (libraryPath: string, path: string): PlayerFileIde
 };
 
 /**
+ * Whether the stack can serve playback at all: an enabled player and a public origin to build a
+ * playable URL from (spec 58: a verdict is only `ready` on such a stack).
+ */
+export const playbackConfigured = (
+  config: Pick<AppConfig, 'playerEnabled' | 'playerUrl'>,
+): boolean => config.playerEnabled && config.playerUrl.trim() !== '';
+
+/**
  * The verdict a persisted episode file row currently represents (spec 58).
  *
  * `null` means unverified: no verdict recorded, the player was never configured, or the identity
  * snapshot no longer matches the bytes on disk (the file was replaced). A recorded path that no
- * longer resolves is `file_missing`, which the episode list maps to `no_file`.
+ * longer resolves is `file_missing`, which the episode list maps to `no_file`. A persisted `ready`
+ * on a stack whose playback config is now disabled or has no public URL is never advertised as
+ * ready: the config changed, so the row falls back to `unverified`.
  */
 export const resolveStoredFileVerdict = (
   file: EpisodeFile | null | undefined,
-  libraryPath: string,
+  config: Pick<AppConfig, 'libraryPath' | 'playerEnabled' | 'playerUrl'>,
 ): PlayerFileVerdict | null => {
   if (file === null || file === undefined) return null;
-  const identity = fileIdentityOf(libraryPath, file.path);
+  const identity = fileIdentityOf(config.libraryPath, file.path);
   if (identity === null) return { ok: false, reason: 'file_missing' };
-  return verdictFromPlayback(file.playback, identity);
+  const verdict = verdictFromPlayback(file.playback, identity);
+  if (verdict?.ok === true && !playbackConfigured(config)) return null;
+  return verdict;
 };
 
 /**
@@ -109,6 +121,7 @@ export class PlayerProbes {
     path: string,
     ref: string,
     notes: string[],
+    recordedPath: string = path,
   ): Promise<PlaybackSubtitleDto> {
     const key = `${path}\u0000${fileMtime(path)}`;
     const cached = this.localProbes.get(key);
@@ -121,13 +134,13 @@ export class PlayerProbes {
       info = await this.deps.player.localSubtitleInfo(ref);
     } catch (error) {
       // T47 + spec 58: every outcome is also a verdict about the file, remembered and persisted.
-      await this.recordVerdict(path, playerFileVerdict(error));
+      await this.recordVerdict(path, playerFileVerdict(error), recordedPath);
       // 503/404/403 are notes about this file; only a player that did not answer is the 502.
       if (probeFailureNoted(error, path, notes, this.deps.logger)) return noSubtitle();
       throw playerUnreachable(this.deps.logger, 'local subtitle-info', error);
     }
 
-    await this.recordVerdict(path, playerFileOk());
+    await this.recordVerdict(path, playerFileOk(), recordedPath);
     this.rememberProbe(key, info);
     return subtitleFromInfo(info);
   }
@@ -148,10 +161,10 @@ export class PlayerProbes {
       await this.forgetFiles([path]);
       return { ok: false, reason: 'file_missing' };
     }
-    if (!this.playbackConfigured()) return null;
+    if (!playbackConfigured(this.deps.config)) return null;
 
     try {
-      await this.probeLibrarySubtitle(target, libraryRef(target), []);
+      await this.probeLibrarySubtitle(target, libraryRef(target), [], path);
     } catch {
       // `probeLibrarySubtitle` already recorded the verdict; the 502 it threw belongs to the
       // playback route, not to the import.
@@ -202,33 +215,34 @@ export class PlayerProbes {
    *
    * The persisted write is skipped when playback cannot be served (player disabled or no public
    * URL): an unplayable stack does not get to claim `ready`. With a previous `ready` record and the
-   * same identity, `settleFilePlayback` keeps it across a transient failure.
+   * same identity, `settleFilePlayback` keeps it across a transient `player_unreachable` failure
+   * only; a refusal replaces it.
+   *
+   * `identityPath` is the canonical `realpath` the probe used; `recordedPath` is the
+   * `episode_files.path` the row was written with (which may be a symlinked library path). Lookup
+   * and persist go through the recorded row path, so a symlinked `LIBRARY_PATH` keeps its verdict.
    */
-  private async recordVerdict(path: string, verdict: PlayerFileVerdict): Promise<void> {
-    const identity = fileIdentityOf(this.deps.config.libraryPath, path);
+  private async recordVerdict(
+    identityPath: string,
+    verdict: PlayerFileVerdict,
+    recordedPath: string = identityPath,
+  ): Promise<void> {
+    const identity = fileIdentityOf(this.deps.config.libraryPath, identityPath);
     if (identity === null) {
-      await this.forgetFiles([path]);
+      await this.forgetFiles(
+        recordedPath === identityPath ? [identityPath] : [recordedPath, identityPath],
+      );
       return;
     }
-    if (!this.playbackConfigured()) return;
+    if (!playbackConfigured(this.deps.config)) return;
 
     const repo = this.deps.episodes ?? null;
     let previous: EpisodeFile | null = null;
-    if (repo) {
-      previous = await repo.findFileByPath(path);
-      if (previous === null && identity.path !== path) {
-        previous = await repo.findFileByPath(identity.path);
-      }
-    }
+    if (repo) previous = await repo.findFileByPath(recordedPath);
     const settled = settleFilePlayback(previous?.playback ?? null, identity, verdict);
     const effective = settled === null ? null : verdictFromPlayback(settled, identity);
     this.storeMemory(identity, effective);
-    if (repo) {
-      const updated = await repo.saveFilePlaybackByPath(path, settled);
-      if (updated === 0 && identity.path !== path) {
-        await repo.saveFilePlaybackByPath(identity.path, settled);
-      }
-    }
+    if (repo) await repo.saveFilePlaybackByPath(recordedPath, settled);
   }
 
   /** Stores one verdict against the canonical file, keyed by its `mtime` at probe time. */
@@ -251,11 +265,6 @@ export class PlayerProbes {
       if (oldest !== undefined) this.localProbes.delete(oldest);
     }
     this.localProbes.set(key, { at: Date.now(), info });
-  }
-
-  /** Playback needs an enabled player and a public origin it can build a playable URL from. */
-  private playbackConfigured(): boolean {
-    return this.deps.config.playerEnabled && this.deps.config.playerUrl.trim() !== '';
   }
 }
 

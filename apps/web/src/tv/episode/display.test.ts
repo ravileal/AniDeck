@@ -90,6 +90,16 @@ describe('the aria sentence', () => {
     expect(display.note).toBeNull();
     expect(display.label).toContain('não iniciado');
   });
+
+  it('spec 58 M-2: unanswered speaks its verify-retry action and code in the aria-label', () => {
+    const display = displayOf(
+      { hasFile: true, playback: { state: 'unverified', reason: null } },
+      null,
+    );
+    expect(display.label).toContain('Verificar playback de S04E01');
+    expect(display.label).not.toContain('baixado');
+    expect(display.label).not.toContain('pronto para assistir');
+  });
 });
 
 describe('the sentence of each state', () => {
@@ -275,6 +285,32 @@ describe('the success badge is part of the resolved state (T84 §1)', () => {
   });
 });
 
+describe('the failure tag follows the reason (spec 58 M-1)', () => {
+  it.each(['file_missing', 'no_file'])(
+    'a row with hasFile=true and %s paints arquivo ausente, not player indisponível',
+    (reason) => {
+      const display = displayOf(
+        { hasFile: true },
+        playing({ enabled: false, mode: 'none', reason }),
+      );
+      expect(display.tag).toEqual({ text: 'arquivo ausente', tone: 'danger' });
+      expect(display.tag.text).not.toBe('player indisponível');
+      expect(display.note).toMatch(/arquivo/i);
+      expect(display.label).not.toContain('baixado');
+      expect(display.label).not.toContain('pronto para assistir');
+    },
+  );
+
+  it('keeps player indisponível for a real player failure and reserves success for ready', () => {
+    const unavailable = displayOf(
+      { hasFile: true },
+      playing({ enabled: false, mode: 'none', reason: 'player_unavailable' }),
+    );
+    expect(unavailable.tag).toEqual({ text: 'player indisponível', tone: 'danger' });
+    expect(unavailable.tag.tone).not.toBe('success');
+  });
+});
+
 describe('the removal owns the row', () => {
   it('describes the wait, and the undo once the window is open', () => {
     const busy = displayOf({}, playing(), {
@@ -396,6 +432,7 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     'cancelando',
     'falhou',
     'player indisponível',
+    'arquivo ausente',
     'verificando',
     'baixando',
     'Iniciando download',
@@ -477,6 +514,22 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     ],
     ['downloaded', displayOf(), 'baixado'],
     ['unanswered', displayOf({}, null), 'não verificado'],
+    [
+      'failed arquivo ausente',
+      displayOf(
+        { hasFile: true },
+        playing({ enabled: false, mode: 'none', reason: 'file_missing' }),
+      ),
+      'arquivo ausente',
+    ],
+    [
+      'failed player indisponível',
+      displayOf(
+        { hasFile: true },
+        playing({ enabled: false, mode: 'none', reason: 'player_unavailable' }),
+      ),
+      'player indisponível',
+    ],
     [
       'removing',
       displayOf({}, playing(), { removal: { active: true, undoOpen: false, busy: false } }),

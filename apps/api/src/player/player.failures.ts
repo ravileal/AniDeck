@@ -153,7 +153,8 @@ export const verdictFromPlayback = (
  *
  * - `null` identity/verdict (no file, player disabled, or `file_missing`) clears the verdict;
  * - `file_missing` never persists `player_unavailable` (the row is `no_file` from the stat);
- * - a file already `ready` with the SAME identity never regresses on a transient failed probe;
+ * - a file already `ready` with the SAME identity never regresses on a transient failed probe
+ *   (`player_unreachable` only; a refusal is a fact about this file and replaces `ready`);
  * - a changed file (identity differs) starts from the new probe's answer, invalidating the old one.
  */
 export const settleFilePlayback = (
@@ -164,7 +165,11 @@ export const settleFilePlayback = (
   if (identity === null || verdict === null) return null;
   if (!verdict.ok) {
     if (verdict.reason === 'file_missing') return null;
-    if (previous?.state === 'ready' && playbackIdentityMatches(previous, identity)) {
+    if (
+      verdict.reason === 'player_unreachable' &&
+      previous?.state === 'ready' &&
+      playbackIdentityMatches(previous, identity)
+    ) {
       return previous;
     }
     return {

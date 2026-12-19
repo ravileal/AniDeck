@@ -276,7 +276,7 @@ export class PlaybackResolver {
     const file = episode.file;
     if (!episode.hasFile || file === null || file === undefined) return;
     // Spec 58: read the persisted verdict against the current file identity, not process memory.
-    const verdict = resolveStoredFileVerdict(file, this.deps.config.libraryPath);
+    const verdict = resolveStoredFileVerdict(file, this.deps.config);
     if (verdict === null || verdict.ok || verdict.reason === 'file_missing') return;
     await this.deps.probes.verifyLibraryFile(file.path);
   }

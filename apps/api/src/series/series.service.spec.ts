@@ -750,7 +750,13 @@ const buildEpisodeHarness = (
           return { eventId: published.length, status: 202 };
         },
       } as unknown as EventPublisherPort),
-    config: { libraryPath, downloadsPath: '/downloads' } as unknown as AppConfig,
+    // Spec 58 / M-4: the ready fixture is advertised only with playback configured.
+    config: {
+      libraryPath,
+      downloadsPath: '/downloads',
+      playerEnabled: true,
+      playerUrl: 'https://player.example',
+    } as unknown as AppConfig,
     downloadAll: {
       run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
     } as unknown as DownloadAllService,

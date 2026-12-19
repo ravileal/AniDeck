@@ -1,4 +1,4 @@
-import { PLAYER_UNAVAILABLE_TAG, UNVERIFIED_TAG, VERIFYING_TAG } from './copy';
+import { FILE_MISSING_TAG, PLAYER_UNAVAILABLE_TAG, UNVERIFIED_TAG, VERIFYING_TAG } from './copy';
 import type { TvEpisodeRow } from './row';
 import type { EpisodeCardState } from './state';
 
@@ -37,15 +37,23 @@ const inFlightTag = (state: EpisodeCardState): EpisodeStatusTag | null => {
   return null;
 };
 
+/** The alert word of a failed row with a file on disk: missing file vs unavailable player. */
+export const failedFileTag = (reason: string | null | undefined): EpisodeStatusTag => ({
+  text:
+    reason === 'file_missing' || reason === 'no_file' ? FILE_MISSING_TAG : PLAYER_UNAVAILABLE_TAG,
+  tone: 'danger',
+});
+
 /** The words of a row whose own state already says everything (or of a row out of options). */
 const settledTag = (row: TvEpisodeRow, state: EpisodeCardState): EpisodeStatusTag => {
   switch (state.kind) {
     case 'removing':
       return { text: 'removendo', tone: 'danger' };
     case 'failed':
-      // Spec 58: a file row whose player is unavailable is an alert in words, never success.
+      // Spec 58: a file row whose player is unavailable is an alert in words, never success; a
+      // vanished file keeps its own word instead of blaming the player (M-1).
       return state.hasFile === true
-        ? { text: PLAYER_UNAVAILABLE_TAG, tone: 'danger' }
+        ? failedFileTag(state.reason)
         : { text: 'falhou', tone: 'danger' };
     case 'upcoming':
       return row.monitored

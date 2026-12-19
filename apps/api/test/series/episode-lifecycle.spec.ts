@@ -27,8 +27,10 @@ afterEach(async () => {
   await Promise.all(openApps.splice(0).map((app) => app.close()));
 });
 
-const boot = async (): Promise<SeriesTestApp> => {
-  const app = await createSeriesTestApp();
+const boot = async (
+  options: { playerEnabled?: boolean; playerUrl?: string } = {},
+): Promise<SeriesTestApp> => {
+  const app = await createSeriesTestApp(options);
   openApps.push(app);
   return app;
 };
@@ -128,7 +130,8 @@ const episodeRow = async (app: SeriesTestApp, seriesId: number, number = 1) => {
 
 describe('DELETE episode file clears every fact of the episode', () => {
   it('drops file, progress and the watched marker, and the read never brings them back (A1/A5)', async () => {
-    const app = await boot();
+    // Spec 58 / M-4: a ready verdict is only advertised with playback configured.
+    const app = await boot({ playerEnabled: true, playerUrl: 'https://player.example' });
     const { seriesId, episodeId, path } = await seedEpisodeWithFile(app);
     await app.db.episodes.setWatched(episodeId, true);
     await app.db.progress.upsert({ episodeId, positionSeconds: 600, durationSeconds: 1_440 });

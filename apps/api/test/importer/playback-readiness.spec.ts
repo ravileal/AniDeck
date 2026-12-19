@@ -5,6 +5,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -104,7 +105,11 @@ const workspace = (): Workspace => {
   return { root, dbPath, library, downloads };
 };
 
-const boot = async (ws: Workspace, player: ProbePlayer): Promise<ImporterTestApp> => {
+const boot = async (
+  ws: Workspace,
+  player: ProbePlayer,
+  env: Record<string, string> = {},
+): Promise<ImporterTestApp> => {
   const app = await createImporterTestApp({
     dbPath: ws.dbPath,
     libraryPath: ws.library,
@@ -114,6 +119,7 @@ const boot = async (ws: Workspace, player: ProbePlayer): Promise<ImporterTestApp
       PLAYER_ENABLED: '1',
       PLAYER_URL: 'http://player.test:8498',
       PLAYER_TOKEN: 'tok',
+      ...env,
     },
   });
   openApps.push(app);
@@ -427,5 +433,121 @@ describe('58 — playback identity invalidation and anti-regression', () => {
     expect(playback.body).toMatchObject({ enabled: false, mode: 'none', reason: 'file_missing' });
     const [cleared] = await app.db.knex('episode_files').select('*');
     expect(cleared).toMatchObject({ playback_state: 'unverified', playback_reason: null });
+  });
+  it('ready + probe refused becomes player_unavailable/player_refused with enabled:false (I-1)', async () => {
+    const ws = workspace();
+    const player = new ProbePlayer();
+    const app = await boot(ws, player);
+    const { series, item } = await seedImport(app.db);
+    await writeDownload(app.downloads, RELEASE_TITLE, 'refusable bytes');
+    await postCompletion(app, completion(item.id, join(app.downloads, 'anime'))).expect(200);
+    await whenIdle(app);
+
+    const episode = (await app.db.episodes.listBySeries(series.id))[0];
+    expect(playbackOf((await episodeRows(app, series.id))[0])).toEqual({
+      state: 'ready',
+      reason: null,
+    });
+    await closeApp(app);
+
+    // The player answers 404/refused for a file that was ready before: a refusal is a fact about
+    // the file, not a transient outage, so it must not be swallowed by the persisted `ready`.
+    const refusedPlayer = new ProbePlayer();
+    refusedPlayer.localAnswer = 'refused';
+    const restarted = await boot(ws, refusedPlayer);
+    const answer = await request(restarted.app.getHttpServer())
+      .get(`/api/v1/episodes/${episode?.id}/playback`)
+      .expect(200);
+    expect(answer.body).toMatchObject({ enabled: false, mode: 'file' });
+    expect(String(answer.body.reason)).toContain('player_refused');
+
+    expect(playbackOf((await episodeRows(restarted, series.id))[0])).toEqual({
+      state: 'player_unavailable',
+      reason: 'player_refused',
+    });
+    const [row] = await restarted.db.knex('episode_files').select('*');
+    expect(row).toMatchObject({
+      playback_state: 'player_unavailable',
+      playback_reason: 'player_refused',
+    });
+  });
+
+  it('persists a retried verdict when LIBRARY_PATH is a symlink (M-3)', async () => {
+    const ws = workspace();
+    const realLibrary = join(ws.root, 'real-library');
+    mkdirSync(realLibrary, { recursive: true });
+    const linkLibrary = join(ws.root, 'library-link');
+    symlinkSync(realLibrary, linkLibrary, 'dir');
+    const linked = { ...ws, library: linkLibrary };
+
+    const player = new ProbePlayer();
+    player.localAnswer = 'unreachable';
+    let app = await boot(linked, player);
+    const { series, item } = await seedImport(app.db);
+    await writeDownload(app.downloads, RELEASE_TITLE, 'symlinked bytes');
+    await postCompletion(app, completion(item.id, join(app.downloads, 'anime'))).expect(200);
+    await whenIdle(app);
+
+    const episode = (await app.db.episodes.listBySeries(series.id))[0];
+    const recorded = expectedTargetPath(linkLibrary, series);
+    expect(recorded).not.toBe(expectedTargetPath(realLibrary, series));
+    const [initial] = await app.db.knex('episode_files').select('*');
+    expect(initial).toMatchObject({
+      path: recorded,
+      playback_state: 'player_unavailable',
+      playback_reason: 'player_unreachable',
+      playback_path: expectedTargetPath(realLibrary, series),
+    });
+    await closeApp(app);
+
+    const retryPlayer = new ProbePlayer();
+    retryPlayer.localAnswer = 'ok';
+    app = await boot(linked, retryPlayer);
+    const answer = await request(app.app.getHttpServer())
+      .get(`/api/v1/episodes/${episode?.id}/playback`)
+      .expect(200);
+    expect(answer.body).toMatchObject({ enabled: true, mode: 'file' });
+    const [afterRetry] = await app.db.knex('episode_files').select('*');
+    expect(afterRetry).toMatchObject({ playback_state: 'ready', playback_reason: null });
+    expect(playbackOf((await episodeRows(app, series.id))[0])).toEqual({
+      state: 'ready',
+      reason: null,
+    });
+    await closeApp(app);
+
+    // Fresh process: the verdict lives in SQLite, not only in the probe's memory cache.
+    app = await boot(linked, new ProbePlayer());
+    expect(playbackOf((await episodeRows(app, series.id))[0])).toEqual({
+      state: 'ready',
+      reason: null,
+    });
+  });
+
+  it('a ready verdict is unverified/non-ready when playback is not configured (M-4)', async () => {
+    for (const env of [{ PLAYER_ENABLED: '0' }, { PLAYER_URL: '' }]) {
+      const ws = workspace();
+      const player = new ProbePlayer();
+      let app = await boot(ws, player);
+      const { series, item } = await seedImport(app.db);
+      await writeDownload(app.downloads, RELEASE_TITLE, 'configured bytes');
+      await postCompletion(app, completion(item.id, join(app.downloads, 'anime'))).expect(200);
+      await whenIdle(app);
+      expect(playbackOf((await episodeRows(app, series.id))[0])).toEqual({
+        state: 'ready',
+        reason: null,
+      });
+      await closeApp(app);
+
+      app = await boot(ws, new ProbePlayer(), env);
+      const rows = await episodeRows(app, series.id);
+      expect(playbackOf(rows[0])).toEqual({ state: 'unverified', reason: null });
+      expect(rows[0]).toMatchObject({ hasFile: true, status: 'failed' });
+      expect(playbackOf(rows[0])?.state).not.toBe('ready');
+      // The persisted bytes verdict is untouched; only the readiness answer refuses to claim it
+      // while the stack cannot serve playback.
+      const [row] = await app.db.knex('episode_files').select('*');
+      expect(row).toMatchObject({ playback_state: 'ready' });
+      await closeApp(app);
+    }
   });
 });

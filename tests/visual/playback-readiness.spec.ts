@@ -166,6 +166,21 @@ async function stubStates(page: Page): Promise<void> {
 
 const card = (page: Page, id: string) => page.locator(`[data-card-id="${id}"]`);
 
+/** Evidence screenshot: settle fonts/paint and freeze CSS motion so bytes are deterministic. */
+async function capture(page: Page, file: string): Promise<void> {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+  });
+  await page.screenshot({
+    path: path.join(EVIDENCE, file),
+    fullPage: true,
+    animations: 'disabled',
+  });
+}
+
 test.describe('spec 58 — playback readiness states', () => {
   test('only ready + enabled:true paints success/play; unverified/player_unavailable/502 are neutral/alerts', async ({
     page,
@@ -256,10 +271,7 @@ test.describe('spec 58 — playback readiness states', () => {
     await expect(card(page, '4:1')).toHaveAttribute('data-episode-state', 'downloaded');
     await expect(card(page, '4:2')).toHaveAttribute('data-episode-state', 'unanswered');
     await expect(card(page, '4:3')).toHaveAttribute('data-episode-state', 'failed');
-    await page.screenshot({
-      path: path.join(EVIDENCE, 'episode-readiness-states-1920x1080.png'),
-      fullPage: true,
-    });
+    await capture(page, 'episode-readiness-states-1920x1080.png');
   });
 
   test('retry: 502 failure -> verifying (during) -> ready+enabled after verdict OK', async ({
@@ -267,7 +279,12 @@ test.describe('spec 58 — playback readiness states', () => {
   }, testInfo) => {
     let seasonReads = 0;
     let playbackCalls = 0;
-    let releasePlayback: (() => void) | null = null;
+    let released = false;
+    const pendingPlayback: Array<() => void> = [];
+    const releasePlayback = (): void => {
+      released = true;
+      for (const release of pendingPlayback.splice(0)) release();
+    };
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       return url.hostname === 'localhost' ? route.continue() : route.abort();
@@ -296,11 +313,14 @@ test.describe('spec 58 — playback readiness states', () => {
       if (pathname === '/api/v1/queue/files') return json(route, []);
       if (pathname === '/api/v1/episodes/902/playback') {
         playbackCalls += 1;
+        if (released) return json(route, playable);
         if (playbackCalls === 1) return json(route, { error: 'player_unreachable' }, 502);
+        // Hold every later request (including the 400 ms automatic retry) in a queue instead of
+        // overwriting a single resolver: releasing resolves them all and future reads immediately.
         return new Promise<void>((resolve) => {
-          releasePlayback = () => {
+          pendingPlayback.push(() => {
             void json(route, playable).then(resolve);
-          };
+          });
         });
       }
       return json(route, { items: [] });
@@ -338,14 +358,11 @@ test.describe('spec 58 — playback readiness states', () => {
     );
     await expect(target).not.toHaveAttribute('aria-label', /pronto para assistir/);
     if (testInfo.project.name === '1920x1080') {
-      await page.screenshot({
-        path: path.join(EVIDENCE, 'episode-readiness-verifying-1920x1080.png'),
-        fullPage: true,
-      });
+      await capture(page, 'episode-readiness-verifying-1920x1080.png');
     }
 
     // DEPOIS: probe OK + DTO ready update the screen to baixado/success/play; cache invalidated.
-    releasePlayback?.();
+    releasePlayback();
     await expect(target).toHaveAttribute('data-episode-state', 'downloaded');
     await expect(target).toHaveAttribute('data-playable', 'true');
     await expect(target).not.toHaveAttribute('aria-busy', 'true');
@@ -355,10 +372,7 @@ test.describe('spec 58 — playback readiness states', () => {
     expect(playbackCalls).toBeGreaterThanOrEqual(2);
     expect(seasonReads).toBeGreaterThanOrEqual(2);
     if (testInfo.project.name === '1920x1080') {
-      await page.screenshot({
-        path: path.join(EVIDENCE, 'episode-readiness-ready-1920x1080.png'),
-        fullPage: true,
-      });
+      await capture(page, 'episode-readiness-ready-1920x1080.png');
     }
   });
 });

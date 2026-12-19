@@ -1,5 +1,5 @@
 import { UNVERIFIED_TAG } from '../../copy';
-import { INICIANDO_DOWNLOAD_COPY, type EpisodeStatusTag } from '../../statusTag';
+import { failedFileTag, INICIANDO_DOWNLOAD_COPY, type EpisodeStatusTag } from '../../statusTag';
 import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
 import type { EpisodeActionState } from './state';
 
@@ -57,6 +57,9 @@ function inheritedTag(state: EpisodeActionState): EpisodeStatusTag | null {
 }
 
 export function tagOf(state: EpisodeActionState): EpisodeStatusTag | null {
+  if (state.state === 'failed-with-file' || state.state === 'failed-delete-armed') {
+    return failedFileTag(state.reason);
+  }
   if (state.state === 'upcoming' || state.state === 'monitor-pending') return soonTag(state);
   if (state.state === 'downloading') return downloadingTag(state);
   if (state.state === 'watch-pending') return inheritedTag(state);

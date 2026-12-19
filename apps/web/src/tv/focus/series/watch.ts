@@ -25,7 +25,8 @@ export function isPlaybackReadyForWatch(playback: PlaybackDTO | null): playback 
     .split(',')
     .map((token) => token.trim())
     .filter((token) => token !== '');
-  return !tokens.some((token) => unready.has(token));
+  // The api's notes can suffix a code (`player_refused:outside_library`): compare the code prefix.
+  return !tokens.some((token) => unready.has(token.split(':', 1)[0] ?? token));
 }
 
 /**

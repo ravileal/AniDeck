@@ -1,5 +1,5 @@
 import type { EpisodeCardAction } from '../../../actions';
-import { PLAYER_UNAVAILABLE_TAG, UNVERIFIED_TAG } from '../../../copy';
+import { UNVERIFIED_TAG } from '../../../copy';
 import { INICIANDO_DOWNLOAD_COPY, type EpisodeStatusTag } from '../../../statusTag';
 import type { EpisodeActionStateName } from '../../service/state';
 
@@ -163,13 +163,15 @@ export const STATE_ACTION_CONFIG: Readonly<
   'failed-with-file': {
     primary: liberado('retry'),
     secondary: liberado('delete'),
-    tag: tag(PLAYER_UNAVAILABLE_TAG, 'danger'),
+    // M-1: the word depends on the failure reason (arquivo ausente vs player indisponível), so
+    // `tagOf` derives it from `state.reason` through `failedFileTag` — same rule as statusTag.
+    tag: null,
     orb: 'retry',
   },
   'failed-delete-armed': {
     primary: liberado('retry'),
     secondary: liberado('delete', 'armed'),
-    tag: tag(PLAYER_UNAVAILABLE_TAG, 'danger'),
+    tag: null,
     orb: 'retry',
   },
   removing: {

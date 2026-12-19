@@ -22,6 +22,7 @@ export const UNVERIFIED_COPY = 'Ainda não verificado';
 export const UNVERIFIED_TAG = 'não verificado';
 export const VERIFYING_TAG = 'verificando';
 export const PLAYER_UNAVAILABLE_TAG = 'player indisponível';
+export const FILE_MISSING_TAG = 'arquivo ausente';
 
 /**
  * One sentence per reason the api can send.
