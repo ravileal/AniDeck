@@ -84,6 +84,11 @@
   color: var(--bg);
 }
 
+.tv-topnav-settings {
+  -webkit-backdrop-filter: blur(6px) saturate(1.25);
+  backdrop-filter: blur(6px) saturate(1.25);
+}
+
 .tv-topnav-settings[data-active='true'] {
   border-color: color-mix(in srgb, var(--tv-brand-to) 60%, transparent);
   color: var(--tv-brand-to);
