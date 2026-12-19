@@ -136,10 +136,11 @@ Spec: `spec/56-logs-ui.md`; contrato de produto `~/projects/nervature/docs/LOGS.
   - [x] LGUI-3c gate/checks + medições + commit local (gate PASS; commit local na branch)
 
 ## Critérios de aceite
-- [ ] Nenhum buffer/console local como fonte nem chamada Docker API; UI só lê API do AniDeck que fala com o hub.
-- [ ] `Copiar Logs`/`Exportar arquivo .log` chamam `/api/v1/logs/export`; `Limpar console` só limpa a tabela local (sem chamada mutante; reload traz histórico intacto).
-- [ ] `Em tempo real • Ativo`/uptime refletem status+stream; filtros nível/módulo/busca recarregam/reconectam sem corrida/duplicidade.
-- [ ] Tela sem overflow horizontal em 1280/1440/1920 e visual fiel à foto; prints anexados como evidência.
+- [x] Nenhum buffer/console local como fonte nem chamada Docker API; UI só lê API do AniDeck que fala com o hub.
+- [x] `Copiar Logs`/`Exportar arquivo .log` chamam `/api/v1/logs/export`; `Limpar console` só limpa a tabela local (sem chamada mutante; reload traz histórico intacto).
+- [x] `Em tempo real • Ativo`/uptime refletem status+stream; filtros nível/módulo/busca recarregam/reconectam sem corrida/duplicidade.
+- [x] Tela sem overflow horizontal em 1280/1440/1920 e visual fiel à foto; prints anexados como evidência.
+  - Produção `anime2`: run `999` no commit `a165b7b0`; `/health` ok, `/logs/status` `live:true`, `/logs/export` 200; Chromium em HTTP inseguro (`navigator.clipboard` indefinido) copiou com fallback e abriu o diálogo manual quando `execCommand` foi forçado a falhar.
 - [x] `format:check` e `git diff --check` limpos; `quality` QUALITY: PASS; `contracts` strict sem drift novo; `check-tokens` TOKENS_OK.
 - [x] `node scripts/gate.sh` → `GATE: PASS` (8/10 steps green: lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player-contract skippado por player down; visual skippado sem `VISUAL=1`). Primeira rodada falhou em `api:test` porque `status-codes.spec.ts` não conhecia as 4 rotas novas → corrigido em `apps/api/test/contract/status-codes.spec.ts`.
 - [x] commit local explícito na branch `feat/tv-logs-ui` (sem push/merge/deploy).

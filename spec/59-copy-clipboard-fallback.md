@@ -63,3 +63,12 @@ falha silenciosamente/“não funciona”. Implementar fallback robusto e feedba
   `tsc --noEmit` web limpo; eslint focado limpo; `pnpm -s quality` QUALITY: PASS (baseline
   forçado para o dialog/helper/novas specs, justificado no commit); `format:check` ok;
   `git diff --check` EXIT=0. `docs/runbook.md` atualizado; backend/export não alterados.
+
+## Produção (anime2, 2026-12-19)
+
+- Deploy pela pipeline do hub, run `999`, commit `a165b7b0`; `anime2-anideck` saudável,
+  `/health` ok, `/api/v1/logs/status` com `live:true` e `/api/v1/logs/export` 200.
+- Chromium real contra a produção em contexto HTTP inseguro (`isSecureContext=false`,
+  `navigator.clipboard` indefinido): `Copiar Logs` exibiu `Logs copiados!` via fallback;
+  com `document.execCommand` forçado a retornar `false`, abriu o diálogo com 4.132 caracteres
+  de log exportado, fechou com Escape e devolveu o foco ao botão `Copiar Logs`.

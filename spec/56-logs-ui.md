@@ -197,3 +197,9 @@ como fonte, sem Docker API, sem acesso direto do browser ao hub). Contrato do hu
   (`docs/evidence/logs-{live,empty,error}-1920x1080.png`, `logs-live-{1280x800,1440x900}.png`).
 - Nota nomeada: `test-no-hardcoded-colors` legado segue vermelho em `tv.css`/`tvSeries.css` não tocados
   (64 literais pré-existentes); frente sem literal novo.
+
+## Produção (anime2)
+- Hub `nervature:1.1.0-logs.1` (run `985`) e AniDeck integrado em `develop` (`a165b7b0`, run `999`).
+- `anime2-anideck` saudável; `/api/v1/logs/status` `live:true`; logs de boot (`system`, `importer`,
+  `downloader`, `hub`) visíveis no hub com escopo `service=anideck`; botão `Copiar Logs` validado em
+  Chromium real sobre HTTP/LAN com fallback (`spec/59-copy-clipboard-fallback.md`).
