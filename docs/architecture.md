@@ -9,8 +9,8 @@ are frozen in [`contracts.md`](contracts.md).
 
 | Component | Code | Responsibility |
 |---|---|---|
-| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue fed by one SSE connection (rows and download numbers, no polling). Served by the api at `/`. |
-| api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, static bundle. |
+| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue fed by one SSE connection (rows and download numbers, no polling), and the TV `/logs` contextual logs view. Served by the api at `/`. |
+| api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, hub logs proxy (`/api/v1/logs*`, scoped to `service=anideck` with `x-log-token`), static bundle. |
 | domain | `packages/domain` | Pure entities, queue state machine, `shouldImport`/infohash guards. No IO. |
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
 | event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.4.0`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
@@ -140,6 +140,12 @@ then `index.html` for GET/HEAD paths whose last segment has no dot; `/api`, `/he
 (`GET /api/v1/queue/stream`) and has no timer: the api pushes the rows after every write and the
 download numbers as the hub samples them, and a connect answers with a fresh list (that is also the
 "Atualizar" button). The library page reads the same contract endpoints the api serves.
+
+`/logs` applies the same single-ingress rule to logs: the api is the only service that talks to
+the hub (`GET ${HUB_URL}/logs`, `/logs/export`, `/logs/stream`, `/health`), always forcing
+`service=anideck` and attaching the scoped `HUB_LOGS_TOKEN` as `x-log-token`. There is no local
+log buffer or console in the api or web: the screen reads the hub history, tails its SSE stream,
+and copy/export go through `/api/v1/logs/export`. “Limpar console” only empties the local table.
 The sequence — connect, write, push, debounce — is drawn in `docs/queue-stream.mmd`
 (render: `docs/evidence/queue-stream.png`).
 

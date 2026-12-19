@@ -449,6 +449,11 @@ interface SafeDefault {
   readonly why: string;
 }
 
+const HUB_LOGS_SAFE: SafeDefault = {
+  field: 'hubLogsToken',
+  value: '',
+  why: 'empty token disables the logs view with 503 logs_unavailable; no deployment ships a token in git',
+};
 const CORS_SAFE: SafeDefault = {
   field: 'corsOrigins',
   value: [],
@@ -483,11 +488,13 @@ const RECONCILE_WINDOW_SAFE: SafeDefault = {
 const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> = {
   sandbox: {
     CORS_ORIGINS: CORS_SAFE,
+    HUB_LOGS_TOKEN: HUB_LOGS_SAFE,
     LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
   },
   production: {
     CORS_ORIGINS: CORS_SAFE,
+    HUB_LOGS_TOKEN: HUB_LOGS_SAFE,
     LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
     // Opt-in and documented, never enabled by the stack that ships: the media server has no library
@@ -841,13 +848,14 @@ if (PRODUCTION !== null) {
 
 describe('the census', () => {
   it('counts every variable the api reads, and where it reads it', () => {
-    // 27 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
-    expect(CONFIG_KEYS).toHaveLength(27);
+    // 28 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
+    expect(CONFIG_KEYS).toHaveLength(28);
     expect(CONFIG_KEYS).toEqual(
       expect.arrayContaining([
         'ANIME_INPLACE',
         'ANIME_INDEXERS',
         'CORS_ORIGINS',
+        'HUB_LOGS_TOKEN',
         'MEDIA_LINKS_DIR',
         'PLAYER_ENABLED',
         'PLAYER_TOKEN',

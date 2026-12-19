@@ -115,6 +115,18 @@
   --tv-light-7: rgb(255 255 255 / 7%);
   --tv-light-8: rgb(255 255 255 / 8%);
 
+  /* System logs screen (spec 56): status, level tones and its own translucent surfaces. */
+  --tv-logs-live: #34d399;
+  --tv-logs-live-soft: #0f3d32;
+  --tv-logs-debug: #8aa4c8;
+  --tv-logs-info: #eaf0f8;
+  --tv-logs-success: #5be3c0;
+  --tv-logs-warn: #f3c56b;
+  --tv-logs-error: #ff8a8a;
+  --tv-logs-panel: #0a1626;
+  --tv-logs-panel-soft: #0e1e33;
+  --tv-logs-line: #1d3047;
+
   /* The ring mask is shared by the busy orb and the progress rings: one definition, no clone. */
   --tv-ring-mask:
     linear-gradient(var(--tv-black) 0 0) content-box, linear-gradient(var(--tv-black) 0 0);

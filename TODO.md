@@ -116,3 +116,36 @@ Spec: `spec/44-anideck-docs-pipeline.md`.
 - `node --test scripts/pipeline-contract.test.mjs`: 3 testes passaram, 0 falharam.
 - Grep de comandos manuais (`docker compose up|build`, `docker build`) em docs vivos: todas as ocorrências restantes são sandbox/dev/test only, output de log do script ou texto do próprio ban; `git diff --check` limpo.
 - Grep de Actions em docs vivos: `README.md` declara `disabled_manually` e "never an active publish/deploy path"; workflows são referência local/desligada.
+
+# Frente Logs do Sistema no AniDeck (branch `feat/tv-logs-ui`)
+
+Spec: `spec/56-logs-ui.md`; contrato de produto `~/projects/nervature/docs/LOGS.md`.
+
+- [x] LGUI-1 — API Nest: config `HUB_LOGS_TOKEN`, `LogsClient`/controller com `/api/v1/logs`, `/logs/export`, `/logs/stream`, `/logs/status` (escopo forçado `service=anideck`, auth upstream, mapeamento de erros); testes API + docs de contrato
+  - [x] LGUI-1a config `hubLogsToken` + default seguro/SAFE_ABSENCE + census/docs
+  - [x] LGUI-1b módulo `logs/` (tipos, query, client, controller, module) e registro no `AppModule`
+  - [x] LGUI-1c testes API (rotas, escopo, erros, status up/down, export, SSE + cleanup) e regressão de config
+  - [x] LGUI-1d docs vivas (`docs/contracts.md`, `README.md`, `docs/runbook.md`, `docs/architecture.md`)
+- [x] LGUI-2 — Web: rota `/logs`, tela TV `Logs do Sistema` conforme foto (sidebar settings, header/status/uptime, ações, filtros nível/módulo/busca, linhas mono, rodapé total/auto-scroll), API client, stream/status, CSS/tokens; testes de componente cobrindo os 16 itens
+  - [x] LGUI-2a tipos/client/stream/helpers de formatação degradada
+  - [x] LGUI-2b `TvLogsPage` + boundary + rota `/logs` + `TvTopNav` sem current + CSS/tokens
+  - [x] LGUI-2c testes de componente cobrindo os 16 itens + contrato/fixture
+- [x] LGUI-3 — Prova visual/layout real em Chromium (1280/1440/1920) + prints dos estados live/vazio/erro, gate (`node scripts/gate.sh`), medições reais no TODO/spec e commit local explícito (sem push/merge/deploy)
+  - [x] LGUI-3a spec Playwright `/logs` (medidas sem overflow, fonte >=12, auto-scroll) + baseline se aplicável
+  - [x] LGUI-3b prints live/vazio/erro em `docs/evidence/`
+  - [x] LGUI-3c gate/checks + medições + commit local (gate PASS; commit local na branch)
+
+## Critérios de aceite
+- [ ] Nenhum buffer/console local como fonte nem chamada Docker API; UI só lê API do AniDeck que fala com o hub.
+- [ ] `Copiar Logs`/`Exportar arquivo .log` chamam `/api/v1/logs/export`; `Limpar console` só limpa a tabela local (sem chamada mutante; reload traz histórico intacto).
+- [ ] `Em tempo real • Ativo`/uptime refletem status+stream; filtros nível/módulo/busca recarregam/reconectam sem corrida/duplicidade.
+- [ ] Tela sem overflow horizontal em 1280/1440/1920 e visual fiel à foto; prints anexados como evidência.
+- [x] `format:check` e `git diff --check` limpos; `quality` QUALITY: PASS; `contracts` strict sem drift novo; `check-tokens` TOKENS_OK.
+- [x] `node scripts/gate.sh` → `GATE: PASS` (8/10 steps green: lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player-contract skippado por player down; visual skippado sem `VISUAL=1`). Primeira rodada falhou em `api:test` porque `status-codes.spec.ts` não conhecia as 4 rotas novas → corrigido em `apps/api/test/contract/status-codes.spec.ts`.
+- [x] commit local explícito na branch `feat/tv-logs-ui` (sem push/merge/deploy).
+
+## Medições
+- API nova: `apps/api/test/logs.spec.ts` 10 testes + `apps/api/src/logs/logs.client.spec.ts` 2 testes verdes; config/deployment/status-codes 39 + 6 verdes.
+- Web nova: 27 testes verdes em `TvLogsPage.test.tsx`, `TvLogsRoute.test.tsx`, `logsModel.test.ts`, `logsStream.test.ts`; suíte web completa 101 arquivos / 1486 testes verdes.
+- Chromium: `tests/visual/logs.spec.ts` cobre 1280×800, 1440×900, 1920×1080, 3840×2160 com overflowX 0, 5/5 landmarks, mono 14 px, navCurrent 0, auto-scroll real; 2/2 assertions por viewport verdes (12 testes, 1 skip de print em 3840); `/tv` baseline também verde nos 4 viewports (4/4); prints `docs/evidence/logs-{live,empty,error}-1920x1080.png`, `logs-live-1280x800.png` e `logs-live-1440x900.png`.
+- Nota fora do escopo: a suíte visual completa (`pnpm visual`) ainda contém specs legados das rotas desktop removidas (ex.: `.library-page` em `library.spec.ts`) que falham/timeout por seletores que não existem mais no front TV-only; não é regressão desta frente. `VISUAL=1` não foi exigido no gate final.

@@ -51,6 +51,10 @@ const ROUTES: readonly RouteRow[] = [
   { method: 'POST', path: '/api/v1/events/subtitle.status', ok: [200] },
   { method: 'POST', path: '/api/v1/events/torrent.watchdog.tick', ok: [200] },
   { method: 'POST', path: '/api/v1/library/scan', ok: [200] },
+  { method: 'GET', path: '/api/v1/logs', ok: [200] },
+  { method: 'GET', path: '/api/v1/logs/export', ok: [200] },
+  { method: 'GET', path: '/api/v1/logs/status', ok: [200] },
+  { method: 'GET', path: '/api/v1/logs/stream', ok: [200] },
   { method: 'GET', path: '/api/v1/metadata/anilist/:id', ok: [200] },
   { method: 'GET', path: '/api/v1/metadata/search', ok: [200] },
   { method: 'GET', path: '/api/v1/metadata/season', ok: [200] },
@@ -245,7 +249,7 @@ describe('status codes — the table against the metadata', () => {
     const table = ROUTES.map(keyOf).sort();
     const registered = registeredRoutes(app).map(keyOf).sort();
 
-    expect(table).toHaveLength(56);
+    expect(table).toHaveLength(60);
     expect(registered).toEqual(table);
   });
 

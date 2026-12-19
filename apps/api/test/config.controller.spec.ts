@@ -59,13 +59,20 @@ describe('GET /config', () => {
     ).rejects.toThrow(/ANIME_INDEXERS/);
   });
 
-  it('never leaks the subscriber secret, the database path or any key outside the contract', async () => {
+  it('never leaks the subscriber secret, the logs token, the database path or any key outside the contract', async () => {
     const { app } = await createTestApp({
-      env: { WEB_DIST: missingWebDist(), HUB_SUBSCRIBER_SECRET: 'super-secret-value' },
+      env: {
+        WEB_DIST: missingWebDist(),
+        HUB_SUBSCRIBER_SECRET: 'super-secret-value',
+        HUB_LOGS_TOKEN: 'logs-secret-value',
+      },
     });
     openApps.push(app);
 
     const response = await request(app.getHttpServer()).get('/config').expect(200);
+
+    expect(response.text).not.toContain('logs-secret-value');
+    expect(response.text).not.toContain('hubLogsToken');
 
     expect(Object.keys(response.body).sort()).toEqual([
       'downloadsPath',

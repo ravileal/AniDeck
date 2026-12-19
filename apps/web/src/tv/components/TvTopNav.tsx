@@ -30,6 +30,12 @@ const SEASON: Destination = { id: 'season', label: 'Lançamentos', icon: <Launch
 
 /** The destinations of the bar, in painting order. */
 const DESTINATIONS: readonly Destination[] = [LIBRARY, SEASON];
+/** Existing routes keep their marker; `/logs` is settings-style and marks none (spec 56). */
+const currentFor = (pathname: string): DestinationId | null => {
+  if (pathname === '/logs') return null;
+  if (pathname === '/season') return 'season';
+  return 'library';
+};
 
 export interface TvTopNavProps {
   /** A section destination was picked: the shell scrolls its anchor into view, or goes home. */
@@ -74,29 +80,10 @@ function TopNavItem({
 }
 
 /**
- * The 10-foot navigation: **one bar across the top**, in every screen of the TV mode.
- *
- * The rail is gone. The operator's reference is the attached print — wordmark on the left, the
- * destinations as big words with a glyph, the focused one filled as a **block of light** — with one
- * correction of his own: the group is centred on the bar, not hugged to the left edge.
- *
- * ## The remote
- *
- * The presses live in `useTopNavRemote`: `←/→` walk the items, `↓` and `Escape` hand the ring back
- * to the wall, `s` opens the search field from anywhere, and `Enter` (the remote's OK) activates the
- * item that carries the ring — read from the focused element and swallowed inside the bar, so the
- * wall behind it never answers the same press. The way **in** is the wall's: the shelf and the season
- * screen call `stage.enterRail` on `↑`/`←` and this bar answers `railToken` by focusing the item of
- * the **current route** (Biblioteca on `/tv`, Lançamentos on `/tv/season`) — the same counters the
- * rail used, so no screen had to learn a second protocol.
- *
- * ## The focus
- *
- * Focus is a filled block: the item takes the text token as its background and the page token as its
- * ink, with a soft halo and a small scale. «Where I am» is a different signal — an accent marker under
- * the word — and the two never compete: while the ring is in the bar, the marker is painted only on
- * the item that also carries the block. Moving the ring off an item takes its marker with it, so one
- * press never leaves two items looking selected (run anime-tracker-ui-v6, operator's defect 3).
+ * The 10-foot navigation: one bar across the top, in every screen of the TV mode. Remote presses
+ * live in `useTopNavRemote`: ←/→ walk items, ↓/Escape return the ring to the wall, s opens search,
+ * Enter activates the focused item. «Where I am» is the accent marker while the ring's block of
+ * light stays a separate signal; moving the ring takes the marker with it.
  */
 export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const navigate = useNavigate();
@@ -136,7 +123,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     setBrowsing(fieldOpen);
   }, [fieldOpen, setBrowsing]);
 
-  const current: DestinationId = pathname === '/season' ? 'season' : 'library';
+  const current = currentFor(pathname);
   /** The item the route of the screen marks; the way in lands here, never on the first item. */
   const currentIndex = Math.max(
     0,

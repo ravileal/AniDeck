@@ -12,6 +12,7 @@ import { HealthController } from './health.controller.js';
 import { LibraryBootScanService } from './importer/library-boot-scan.service.js';
 import { LibraryScanController } from './importer/library-scan.controller.js';
 import { LibraryScanService } from './importer/library-scan.service.js';
+import { LogsModule } from './logs/logs.module.js';
 import { IMPORTER_PROVIDERS } from './importer/importer.providers.js';
 import { DownloadCompletedController } from './queue/download-completed.controller.js';
 import { GrabController } from './queue/grab.controller.js';
@@ -69,16 +70,15 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     AiringModule,
     ScoringModule,
     WatchdogClockModule,
-    // T96: the download client as an exported module, so the series delete injects the same
-    // instance the queue does instead of resolving `null` through an optional token.
+    // T96: the download client as an exported module, so delete injects the same instance.
     TransmissionModule,
-    // T36: playback. Always mounted — with `PLAYER_ENABLED=0` both routes answer 503 instead of 404,
-    // so the web can tell "the feature is off on this stack" from "this episode does not exist".
+    // T36: playback. Always mounted — `PLAYER_ENABLED=0` answers 503 instead of 404.
     PlayerModule,
     // T37 F5: episode progress, the banner backfill's read side and the thumbnail URLs.
     ProgressModule,
     // T37 F5: "assistir enquanto baixa" (POST …/watch).
     WatchModule,
+    LogsModule,
   ],
   controllers: [
     HealthController,

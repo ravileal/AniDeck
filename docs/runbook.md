@@ -286,8 +286,25 @@ healthcheck and the deploy gate refuse a wedged hub or database instead of trust
 `apps/api/package.json`, the same value `/config` returns.
 
 `/` is 200 `text/html` (the SPA shell), `/library/42` is 200 (SPA fallback, no dot in the last
-segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRIBER_SECRET` and
-`DB_PATH` are never in `/config`.
+segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRIBER_SECRET`,
+`HUB_LOGS_TOKEN` and `DB_PATH` are never in `/config`.
+
+The TV `/logs` screen is a read-only contextual view of the hub logs for `service=anideck`. Set
+the scoped hub log token in the stack's untracked `.env` as `HUB_LOGS_TOKEN` (never commit it);
+without it the proxy answers `503 {"error":"logs_unavailable"}` and the screen shows the error with
+`Tentar novamente`. The api forwards only documented filters (`level,module,q,limit,cursor,order,
+since,until,trace_id,container` plus `after`/`Last-Event-ID` on the stream), always forces
+`service=anideck`, and never echoes the token, upstream URL or raw hub body. The browser never
+talks to the hub directly:
+
+```bash
+curl -fsS http://127.0.0.1:8481/api/v1/logs/status | python3 -m json.tool
+curl -fsS 'http://127.0.0.1:8481/api/v1/logs?level=error&limit=20' | python3 -m json.tool
+curl -fsS 'http://127.0.0.1:8481/api/v1/logs/export?q=episodio' -o anideck-logs.log
+```
+
+“Limpar console” only clears the local table; it never deletes hub logs, and reload/filter brings
+the hub history back.
 
 When `WEB_DIST` points at a directory that has no build, only the SPA degrades: `/` answers
 404 `{"error":"web_build_missing"}` while `/health` keeps answering (200 when `db`/`hub` are ok). The static middle layer is

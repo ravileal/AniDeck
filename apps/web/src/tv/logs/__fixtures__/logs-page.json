@@ -1,0 +1,80 @@
+{
+  "logs": [
+    {
+      "id": 1001,
+      "ts": "2026-12-18T17:12:01.123Z",
+      "received_at": "2026-12-18T17:12:01.200Z",
+      "service": "anideck",
+      "module": "system",
+      "level": "info",
+      "message": "api iniciada na porta 8481",
+      "trace_id": null,
+      "container": null,
+      "attrs": {}
+    },
+    {
+      "id": 1002,
+      "ts": "2026-12-18T17:12:04.400Z",
+      "received_at": "2026-12-18T17:12:04.500Z",
+      "service": "anideck",
+      "module": "importer",
+      "level": "info",
+      "message": "arquivo importado para a biblioteca",
+      "trace_id": "trace-abc",
+      "container": "anideck-api",
+      "attrs": { "outcome": "success", "episode": 3 }
+    },
+    {
+      "id": 1003,
+      "ts": "2026-12-18T17:12:08.000Z",
+      "received_at": "2026-12-18T17:12:08.100Z",
+      "service": "anideck",
+      "module": "downloader",
+      "level": "warn",
+      "message": "torrent sem peers saudáveis, tentando candidato alternativo",
+      "trace_id": null,
+      "container": null,
+      "attrs": { "attempt": 2 }
+    },
+    {
+      "id": 1004,
+      "ts": "2026-12-18T17:12:11.800Z",
+      "received_at": "2026-12-18T17:12:11.900Z",
+      "service": "anideck",
+      "module": "downloader",
+      "level": "error",
+      "message": "falha ao ler metadados do episodio",
+      "trace_id": "trace-def",
+      "container": "anideck-api",
+      "attrs": { "code": "metadata_read_failed" }
+    },
+    {
+      "id": 1005,
+      "ts": "2026-12-18T17:12:15.250Z",
+      "received_at": "2026-12-18T17:12:15.300Z",
+      "service": "anideck",
+      "module": "player",
+      "level": "debug",
+      "message": "sessao de playback criada",
+      "trace_id": null,
+      "container": null,
+      "attrs": {}
+    },
+    {
+      "id": 1006,
+      "ts": "2026-12-18T17:12:19.000Z",
+      "received_at": "2026-12-18T17:12:19.100Z",
+      "service": "anideck",
+      "module": "system",
+      "level": "info",
+      "message": "configuracao recarregada",
+      "trace_id": null,
+      "container": null,
+      "attrs": {}
+    }
+  ],
+  "next_cursor": "1006",
+  "total": 1842,
+  "order": "asc",
+  "modules": ["downloader", "importer", "player", "system"]
+}

@@ -44,7 +44,24 @@ const seriesScoring = readFixture<Json>('series-scoring.json');
 const preview = readFixture<Json>('anilist-16498.json');
 const search = readFixture<Json[]>('metadata-search.json');
 const playback = readFixture<Record<string, Json>>('episode-playback.json');
-
+const logsPage = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, '../../apps/web/src/tv/logs/__fixtures__/logs-page.json'),
+    'utf8',
+  ),
+) as Json;
+const LOGS_STATUS = {
+  live: true,
+  uptime_s: 15120,
+  version: '1.0.0-visual',
+  checked_at: '2026-12-18T17:12:20.000Z',
+};
+const LOGS_EXPORT = logsPage['logs']
+  .map((entry) => {
+    const row = entry as Json;
+    return `[${String(row['ts'])}] [${String(row['module']).toUpperCase()}] ${String(row['level']).toUpperCase()} ${String(row['message'])}`;
+  })
+  .join('\n');
 const seriesById = new Map(series.map((row) => [row.id, row]));
 
 /**
@@ -120,6 +137,22 @@ const QUEUE_STREAM =
     items: queue,
   });
 
+const LOGS_STREAM =
+  'retry: 60000\n\n' +
+  frame('ready', { cursor: 1006 }) +
+  frame('log', {
+    id: 1007,
+    ts: '2026-12-18T17:12:21.000Z',
+    received_at: '2026-12-18T17:12:21.050Z',
+    service: 'anideck',
+    module: 'system',
+    level: 'info',
+    message: 'log ao vivo de teste visual',
+    trace_id: null,
+    container: null,
+    attrs: {},
+  });
+
 const json = (route: Route, body: unknown, headers: Record<string, string> = {}): Promise<void> =>
   route.fulfill({
     status: 200,
@@ -158,6 +191,14 @@ function apiAnswer(pathname: string, method: string, body: Json | null): Answer 
   }
   if (pathname === '/api/v1/metadata/search') return { body: search };
   if (pathname === '/api/v1/queue') return { body: queue };
+  if (pathname === '/api/v1/logs') return { body: logsPage };
+  if (pathname === '/api/v1/logs/status') return { body: LOGS_STATUS };
+  if (pathname === '/api/v1/logs/export') {
+    return {
+      body: LOGS_EXPORT,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    };
+  }
   if (pathname === '/api/v1/queue/swaps') return { body: [] };
   if (pathname === '/api/v1/queue/files') return { body: [] };
 
@@ -214,8 +255,28 @@ export async function stubApi(page: Page): Promise<void> {
         body: QUEUE_STREAM,
       });
     }
+    if (pathname === '/api/v1/logs/stream') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        headers: { 'cache-control': 'no-cache', 'x-accel-buffering': 'no' },
+        body: LOGS_STREAM,
+      });
+    }
     const answer = apiAnswer(pathname, route.request().method(), postedBody(route.request()));
     if (answer === undefined) return json(route, { items: [] });
+    if (pathname === '/api/v1/logs/export') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/plain; charset=utf-8',
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'content-disposition': 'attachment; filename="anideck-logs.log"',
+          'cache-control': 'no-store',
+        },
+        body: String(answer.body),
+      });
+    }
     if (answer.status !== undefined) {
       return route.fulfill({
         status: answer.status,

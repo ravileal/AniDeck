@@ -149,6 +149,7 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `DB_PATH` | `./data/anideck.db` | knex/better-sqlite3 file (directory created if missing) |
 | `HUB_URL` | `http://127.0.0.1:8095` | hub client and `/health` probe (sandbox: `http://hub:8095`) |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
+| `HUB_LOGS_TOKEN` | *(empty = logs disabled)* | scoped `x-log-token` for the hub logs proxy (`service=anideck`); empty answers 503 `logs_unavailable`; never in `/config` or errors |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
 | `LIBRARY_SCAN_ON_BOOT` | `1` | `0` disables the boot scan that adopts the series and episodes already in `LIBRARY_PATH` |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data root (sandbox: `/downloads`) |
@@ -172,6 +173,10 @@ Everything is JSON, `camelCase` at the boundary, timestamps are ISO-8601 UTC wit
 |---|---|---|
 | GET | `/health` | 200 healthy / 503 `status:unhealthy`; reports `db`, `hub` and `version` |
 | GET | `/config` | non-secret runtime config, including enabled indexers |
+| GET | `/api/v1/logs` | proxy of the hub logs API, always scoped to `service=anideck` |
+| GET | `/api/v1/logs/export` | same filters, `anideck-logs.log` attachment text (`no-store`) |
+| GET | `/api/v1/logs/stream` | SSE tail proxy (`ready`/`log`), aborts upstream on client close |
+| GET | `/api/v1/logs/status` | short hub health probe (`live`, `uptime_s`, `version`, `checked_at`) |
 | GET | `/api/v1/metadata/search?q=` | AniList search (30 min cache, 700 ms pacing) |
 | GET/POST | `/api/v1/series` | list/add a tracked series |
 | GET/PATCH/DELETE | `/api/v1/series/:id` | detail, monitor/title patch, delete |

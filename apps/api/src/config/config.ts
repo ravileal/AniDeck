@@ -6,10 +6,9 @@ import type { ConfigEnv } from './env.js';
 import { readSwitch } from './config.switch.js';
 
 /**
- * Typed runtime configuration (task T1.3): one source of truth for the env table in
- * docs/contracts.md §Runtime configuration. Defaults are applied here, numbers coerced, and a
- * malformed value fails fast with every problem listed at once. The result is a frozen plain
- * object — no `@nestjs/config`, no string keys leaking into feature code, no secret in `GET /config`.
+ * Typed runtime configuration (task T1.3): one source of truth for docs/contracts.md §Runtime
+ * configuration. Defaults/coercion live here, malformed values fail fast with every problem listed,
+ * and the frozen object keeps secrets out of `GET /config`.
  */
 
 export type { ConfigEnv } from './env.js';
@@ -29,6 +28,7 @@ export const CONFIG_DEFAULTS = Object.freeze({
   hubUrl: 'http://127.0.0.1:8095',
   transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
   hubSubscriberSecret: '',
+  hubLogsToken: '',
   libraryPath: './data/animes',
   downloadsPath: './data/downloads',
   webDist: '../web/dist',
@@ -55,11 +55,10 @@ export const CONFIG_DEFAULTS = Object.freeze({
   translatorUrl: 'http://translator:8080',
   /**
    * `CORS_ORIGINS`, comma separated. Empty (or `*`) means "echo any origin": the player lives on
-   * another origin and the api authenticates it with `X-Player-Token`, never with a cookie, so the
-   * safe default is the one that cannot break the TV on a new LAN address (see `common/cors.ts`).
+   * another origin and authenticates with `X-Player-Token`, never a cookie (see `common/cors.ts`).
    */
   corsOrigins: Object.freeze([]) as readonly string[],
-  /** `ANIME_INDEXERS`; empty/absent = every implemented indexer (the old hardcoded behaviour). */
+  /** `ANIME_INDEXERS`; empty/absent = every implemented indexer. */
   indexers: Object.freeze([...IMPLEMENTED_IDS]) as readonly string[],
 });
 
@@ -69,6 +68,8 @@ export interface AppConfig {
   readonly dbPath: string;
   /** HMAC verification is disabled while this is empty (contracts §Runtime configuration). */
   readonly hubSubscriberSecret: string;
+  /** Scoped `x-log-token` for the hub logs API (`service=anideck`); empty disables logs with 503. */
+  readonly hubLogsToken?: string;
   readonly hubUrl: string;
   /** Transmission RPC endpoint the pack-file selection reads (T9.20). */
   readonly transmissionUrl: string;
@@ -77,10 +78,7 @@ export interface AppConfig {
   /** Directory the api serves at `/` — the built web bundle, single ingress. */
   readonly webDist: string;
   readonly importMode: ImportMode;
-  /**
-   * `ANIME_INPLACE` — on (default) the import only records the file the torrent already placed in
-   * `<LIBRARY_PATH>/<Series>/`; `0` restores download-then-copy.
-   */
+  /** `ANIME_INPLACE` — on: record the file the torrent placed in the library; `0`: download-then-copy. */
   readonly inPlace: boolean;
   /** `LIBRARY_SCAN_ON_BOOT=0` keeps `POST /api/v1/library/scan` as the only path (T91). */
   readonly libraryScanOnBoot: boolean;
@@ -310,6 +308,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
       'HUB_SUBSCRIBER_SECRET',
       CONFIG_DEFAULTS.hubSubscriberSecret,
     ),
+    hubLogsToken: readText(env, 'HUB_LOGS_TOKEN', CONFIG_DEFAULTS.hubLogsToken),
     libraryPath: readText(env, 'LIBRARY_PATH', CONFIG_DEFAULTS.libraryPath),
     downloadsPath: readText(env, 'DOWNLOADS_PATH', CONFIG_DEFAULTS.downloadsPath),
     webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
