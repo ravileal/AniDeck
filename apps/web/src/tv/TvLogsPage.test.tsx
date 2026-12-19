@@ -117,6 +117,19 @@ const readLocal = (paths: readonly string[]): string => {
   return path === undefined ? '' : readFileSync(path, 'utf8');
 };
 
+const stubExecCommand = (impl?: () => boolean): void => {
+  const target = document as Document & { execCommand?: unknown };
+  if (impl === undefined) {
+    Reflect.deleteProperty(target, 'execCommand');
+    return;
+  }
+  target.execCommand = vi.fn(impl);
+};
+
+const stubMissingClipboard = (): void => {
+  Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+};
+
 beforeEach(() => {
   resetFakeEventSource();
   vi.stubGlobal('EventSource', FakeEventSource);
@@ -128,6 +141,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  stubExecCommand(undefined);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -381,6 +395,102 @@ describe('item 4/5/6 — interaction, repetition guard and internal UI state', (
     fireEvent.click(screen.getByRole('button', { name: 'Copiar Logs' }));
     expect(await screen.findByText('Não foi possível copiar os logs.')).toBeTruthy();
     expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('falls back to execCommand when clipboard rejects, succeeds and guards a double click', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('NotAllowedError'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const exec = vi.fn(() => true);
+    stubExecCommand(exec);
+    stubFetch(defaultHandler());
+    renderLogs();
+    await waitForLoaded();
+    const copy = screen.getByRole('button', { name: 'Copiar Logs' });
+    fireEvent.click(copy);
+    fireEvent.click(copy);
+    expect(await screen.findByText('Logs copiados!')).toBeTruthy();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(exec).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelectorAll('textarea')).toHaveLength(0);
+  });
+
+  it('copies through execCommand when navigator.clipboard is absent', async () => {
+    stubMissingClipboard();
+    const exec = vi.fn(() => true);
+    stubExecCommand(exec);
+    stubFetch(defaultHandler());
+    renderLogs();
+    await waitForLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar Logs' }));
+    expect(await screen.findByText('Logs copiados!')).toBeTruthy();
+    expect(exec).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelectorAll('textarea')).toHaveLength(0);
+  });
+
+  it('opens the accessible manual dialog when clipboard and execCommand both fail', async () => {
+    stubMissingClipboard();
+    stubExecCommand(() => false);
+    stubFetch(defaultHandler());
+    renderLogs();
+    await waitForLoaded();
+    const copy = screen.getByRole('button', { name: 'Copiar Logs' });
+    fireEvent.click(copy);
+    const dialog = await screen.findByRole('dialog', { name: 'Copiar Logs manualmente' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(
+      within(dialog).getByText(
+        'Não foi possível copiar automaticamente. Selecione o texto e copie.',
+      ),
+    ).toBeTruthy();
+    const area = within(dialog).getByLabelText('Logs para copiar') as HTMLTextAreaElement;
+    expect(area.value).toBe(EXPORT_TEXT);
+    expect(area.readOnly).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(area));
+    expect(area.selectionStart).toBe(0);
+    expect(area.selectionEnd).toBe(EXPORT_TEXT.length);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(copy);
+    expect(document.querySelectorAll('textarea')).toHaveLength(0);
+  });
+
+  it('opens the manual dialog when execCommand throws and closes with Escape', async () => {
+    stubMissingClipboard();
+    stubExecCommand(() => {
+      throw new Error('copy blocked');
+    });
+    stubFetch(defaultHandler());
+    renderLogs();
+    await waitForLoaded();
+    const copy = screen.getByRole('button', { name: 'Copiar Logs' });
+    fireEvent.click(copy);
+    const dialog = await screen.findByRole('dialog', { name: 'Copiar Logs manualmente' });
+    expect(within(dialog).getByLabelText('Logs para copiar')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(copy);
+    expect(stubExecCommand).toBeTruthy();
+  });
+
+  it('reopens the manual fallback with the same exported text after closing', async () => {
+    stubMissingClipboard();
+    stubExecCommand(() => false);
+    stubFetch(defaultHandler());
+    renderLogs();
+    await waitForLoaded();
+    const copy = screen.getByRole('button', { name: 'Copiar Logs' });
+    fireEvent.click(copy);
+    let dialog = await screen.findByRole('dialog', { name: 'Copiar Logs manualmente' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(copy);
+    dialog = await screen.findByRole('dialog', { name: 'Copiar Logs manualmente' });
+    expect((within(dialog).getByLabelText('Logs para copiar') as HTMLTextAreaElement).value).toBe(
+      EXPORT_TEXT,
+    );
   });
 
   it('announces an export failure without creating a blob or clicking an anchor', async () => {

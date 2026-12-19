@@ -4904,13 +4904,13 @@
       "statements": 30
     },
     "apps/web/src/tv/TvLogsPage.tsx": {
-      "lines": 114,
-      "functionLines": 68,
-      "complexity": 4,
-      "cognitive": 1,
+      "lines": 126,
+      "functionLines": 79,
+      "complexity": 5,
+      "cognitive": 2,
       "depth": 1,
       "params": 1,
-      "statements": 8
+      "statements": 9
     },
     "apps/web/src/tv/TvLogsRoute.test.tsx": {
       "complexity": 3,
@@ -6061,6 +6061,15 @@
       "params": 3,
       "statements": 14
     },
+    "apps/web/src/tv/logs/CopyFallbackDialog.tsx": {
+      "lines": 93,
+      "functionLines": 85,
+      "complexity": 10,
+      "cognitive": 8,
+      "depth": 1,
+      "params": 1,
+      "statements": 17
+    },
     "apps/web/src/tv/logs/LogsErrorBoundary.tsx": {
       "lines": 40,
       "functionLines": 12,
@@ -6080,13 +6089,29 @@
       "statements": 1
     },
     "apps/web/src/tv/logs/LogsPanels.tsx": {
-      "lines": 233,
+      "lines": 236,
       "functionLines": 73,
       "complexity": 7,
       "cognitive": 6,
       "depth": 1,
       "params": 2,
       "statements": 4
+    },
+    "apps/web/src/tv/logs/clipboard.test.ts": {
+      "complexity": 5,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 15
+    },
+    "apps/web/src/tv/logs/clipboard.ts": {
+      "lines": 56,
+      "functionLines": 33,
+      "complexity": 8,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 1,
+      "statements": 23
     },
     "apps/web/src/tv/logs/logsModel.test.ts": {
       "complexity": 2,
@@ -6105,11 +6130,11 @@
       "statements": 7
     },
     "apps/web/src/tv/logs/useLogsActions.ts": {
-      "lines": 74,
-      "functionLines": 52,
-      "complexity": 4,
-      "cognitive": 3,
-      "depth": 1,
+      "lines": 100,
+      "functionLines": 73,
+      "complexity": 5,
+      "cognitive": 5,
+      "depth": 2,
       "params": 1,
       "statements": 18
     },
@@ -8101,10 +8126,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.248,
+    "percentage": 0.247,
     "clones": 16,
-    "lines": 78301,
-    "tokens": 445241,
+    "lines": 78593,
+    "tokens": 447010,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

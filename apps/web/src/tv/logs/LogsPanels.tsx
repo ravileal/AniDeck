@@ -33,11 +33,13 @@ export function LogsHeader({
   onCopy,
   onExport,
   onClear,
+  copyButtonRef,
 }: {
   connection: LogsConnection;
   uptime: number | null | undefined;
   copyBusy: boolean;
   exportBusy: boolean;
+  copyButtonRef: RefObject<HTMLButtonElement>;
   onCopy: () => void;
   onExport: () => void;
   onClear: () => void;
@@ -63,6 +65,7 @@ export function LogsHeader({
           aria-busy={copyBusy}
           data-busy={copyBusy ? 'true' : 'false'}
           onClick={onCopy}
+          ref={copyButtonRef}
         >
           <span className="tv-logs-action-icon" aria-hidden="true">
             <CopyIcon />

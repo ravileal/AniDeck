@@ -199,3 +199,19 @@ Spec: `spec/56-logs-ui.md`; contrato de produto `~/projects/nervature/docs/LOGS.
 - Testes focados: `vitest run --root apps/api src/logs` → 3 arquivos / 18 testes verdes (2 novos specs: emitter 6, logger 10 + client 2); `test/logs` existente não alterado.
 - `tsc --noEmit -p apps/api/tsconfig.json --rootDir ..` sem erros; eslint dos arquivos novos/main sem erros; `pnpm -s quality` → `QUALITY: PASS` (`quality-baseline.json` atualizado com `--update --force` para o wiring de `main.ts` e os novos arquivos, justificado no commit); `pnpm -s format:check` ok; `git diff --check` EXIT=0.
 - Docs: `docs/contracts.md` nova seção `### API log forwarding (outbound)` e linha `HUB_LOGS_TOKEN`; `README.md` e `docs/architecture.md` atualizados; proxy/front não tocados.
+
+# Frente Copiar Logs fallback (spec 59 — branch `fix/logs-copy-fallback`)
+
+- [x] CF-1 — Helper puro `apps/web/src/tv/logs/clipboard.ts`: `navigator.clipboard.writeText` quando disponível (catch), fallback `textarea readonly` fora da tela + `execCommand('copy')` + cleanup `finally`, retorna boolean sem lançar/logar segredo
+- [x] CF-2 — `useLogsActions`: usar helper, sucesso `Logs copiados!`, falha total expõe `copyFallbackText`/`closeCopyFallback` + mensagem pt-BR; falha de fetch preserva `Não foi possível copiar os logs.`; guarda busy/click duplo
+- [x] CF-3 — `TvLogsPage`: dialog acessível (role dialog, título/instrução, textarea readonly aria-label `Logs para copiar`, foco/select automático, `Fechar`, Escape, clique fora? e retorno de foco ao `Copiar Logs`), CSS só tokens existentes/color-mix, mobile/longo rolável
+- [x] CF-4 — Testes: clipboard rejeitando + execCommand true/false/throw, clipboard ausente, dialog texto exato/fechamento/Escape/foco, repetição, determinismo; atualizar `TvLogsPage.test.tsx` e helper spec
+- [x] CF-5 — Docs (`spec/59`, TODO, `spec/56`/runbook se necessário) com medições reais; rodar testes focados web, tsc, lint, quality, format/check, diff-check; commit local explícito
+
+
+## Resultado spec 59 (medido)
+- `apps/web/src/tv/logs/clipboard.ts`: `copyTextToClipboard` tenta `navigator.clipboard.writeText` (catch para rejeição/contexto inseguro), depois textarea readonly fora da tela (`focus`/`select`/`setSelectionRange`, cleanup em `finally`, restaura foco) com `document.execCommand('copy')`; retorna boolean sem lançar/logar.
+- `useLogsActions`: sucesso → `Logs copiados!`; falha total → `copyFallbackText` + `Não foi possível copiar automaticamente. Selecione o texto e copie.` + `closeCopyFallback`; falha de fetch preserva `Não foi possível copiar os logs.` e não abre dialog; guarda de clique duplo preservada.
+- `CopyFallbackDialog` (`TvLogsPage`): portal `role=dialog`/`aria-modal`, título/instrução, textarea readonly `aria-label="Logs para copiar"` com foco/seleção automática, `Fechar`/Escape, focus trap Tab, retorno de foco ao botão `Copiar Logs`; CSS só tokens/`color-mix`, `user-select:text`, rolagem/overscroll contido e `touch-action: manipulation`.
+- Testes: `pnpm -s exec nx test web -- --run src/tv/TvLogsPage.test.tsx src/tv/TvLogsRoute.test.tsx src/tv/logs/logsModel.test.ts` → 3 arquivos / 41 testes verdes; com `src/tv/logs/clipboard.test.ts` → 4 arquivos / 47 testes verdes (rejeição+exec true/textareas limpos, ausente+exec true/false/throw, dialog manual/textarea exato/seleção/Fechar/Escape/foco devolvido/reabertura, double-click). `tsc --noEmit` web limpo; eslint focado limpo; `pnpm -s quality` → `QUALITY: PASS` (`quality-baseline.json` forçado para o dialog/helper/novas specs, justificado no commit); `pnpm -s format:check` ok; `git diff --check` EXIT=0.
+- Docs: `docs/runbook.md` documenta o fallback; backend rotas/export não tocados.
