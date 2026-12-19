@@ -7,8 +7,9 @@ import { normalizeLogRecord } from '../tv/logs/logsModel';
  * Thin EventSource wrapper for `GET /api/v1/logs/stream` (spec 56).
  *
  * Frames are optional data: malformed payloads are dropped, never thrown. A server-sent `error`
- * frame and a transport failure both leave the stream in reconnecting state; `EventSource` itself
- * owns the retry cadence.
+ * frame or a transport failure closes the current source and reports reconnecting; this wrapper
+ * owns the reconnect timer and reopens with the updated cursor as `after` (unlike EventSource's
+ * built-in retry, which would reuse the initial URL).
  */
 
 export interface LogsStreamHandlers {
@@ -16,7 +17,7 @@ export interface LogsStreamHandlers {
   onLog?: (record: LogRecordDTO) => void;
   /** Server-sent `event: error` after the stream opened. */
   onServerError?: () => void;
-  /** Transport failure: the EventSource will retry on its own. */
+  /** Transport failure: the wrapper schedules its own reconnect. */
   onTransportError?: () => void;
 }
 
