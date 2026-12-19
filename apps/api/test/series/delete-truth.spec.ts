@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -99,7 +99,20 @@ const seedEpisodeWithFile = async (
   const path = join(directory, 'S01E01.mkv');
   writeFileSync(path, 'video');
 
-  await app.db.episodes.saveFile({ episodeId: first.id, path, sourcePath: path, size: 5 });
+  const metadata = statSync(path);
+  await app.db.episodes.saveFile({
+    episodeId: first.id,
+    path,
+    sourcePath: path,
+    size: metadata.size,
+    playback: {
+      state: 'ready',
+      reason: null,
+      path,
+      size: metadata.size,
+      mtimeMs: metadata.mtimeMs,
+    },
+  });
   await app.db.episodes.setHasFile(first.id, true);
   return { seriesId, episodeId: first.id as number, path };
 };

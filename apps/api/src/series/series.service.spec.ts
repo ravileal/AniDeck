@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -871,7 +871,7 @@ class FakePlayerVerdicts implements PlayerFileVerdictPort {
 
   constructor(private readonly verdicts: Map<string, PlayerFileVerdict> = new Map()) {}
 
-  async verifyLibraryFile(path: string): Promise<PlayerFileVerdict> {
+  async verifyLibraryFile(path: string): Promise<PlayerFileVerdict | null> {
     this.verified.push(path);
     return this.verdicts.get(path) ?? { ok: true, reason: null };
   }
@@ -880,7 +880,7 @@ class FakePlayerVerdicts implements PlayerFileVerdictPort {
     return this.verdicts.get(path) ?? null;
   }
 
-  forgetFiles(paths: readonly (string | null | undefined)[]): void {
+  async forgetFiles(paths: readonly (string | null | undefined)[]): Promise<void> {
     const named = paths.filter((path): path is string => typeof path === 'string');
     this.forgotten.push(named);
     for (const path of named) this.verdicts.delete(path);
@@ -1959,55 +1959,89 @@ describe('SeriesService — the derived player state of an episode (T47)', () =>
     importedAt: '2026-10-30T03:10:00.000Z',
   });
 
-  it('answers falha de preparo for a file whose last probe the player failed', async () => {
-    const path = '/library/E01.mkv';
-    const verdicts = new FakePlayerVerdicts(
-      new Map([[path, { ok: false, reason: 'player_unreachable' }]]),
-    );
-    const { service } = buildEpisodeHarness(
-      seriesRow({ id: 1, episodesTotal: 1 }),
-      [episode({ hasFile: true, file: libraryFile(path) })],
-      '/library',
-      new FakeQueueRepository(),
-      undefined,
-      verdicts,
-    );
+  it('answers falha de preparo for a file whose persisted verdict the player failed', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    writeFileSync(path, 'video');
+    const stats = statSync(path);
+    try {
+      const { service } = buildEpisodeHarness(
+        seriesRow({ id: 1, episodesTotal: 1 }),
+        [
+          episode({
+            hasFile: true,
+            file: {
+              ...libraryFile(path),
+              size: stats.size,
+              playback: {
+                state: 'player_unavailable',
+                reason: 'player_unreachable',
+                path,
+                size: stats.size,
+                mtimeMs: stats.mtimeMs,
+              },
+            },
+          }),
+        ],
+        directory,
+      );
 
-    const dto = await service.get(1);
+      const dto = await service.get(1);
 
-    expect(dto.episodes[0]).toMatchObject({
-      number: 1,
-      hasFile: true,
-      status: 'failed',
-      playback: { state: 'player_unavailable', reason: 'player_unreachable' },
-    });
+      expect(dto.episodes[0]).toMatchObject({
+        number: 1,
+        hasFile: true,
+        status: 'failed',
+        playback: { state: 'player_unavailable', reason: 'player_unreachable' },
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('answers pronto when the player verified the file, and no_file without one', async () => {
-    const path = '/library/E01.mkv';
-    const verdicts = new FakePlayerVerdicts(new Map([[path, { ok: true, reason: null }]]));
-    const { service } = buildEpisodeHarness(
-      seriesRow({ id: 1, episodesTotal: 2 }),
-      [
-        episode({ id: 11, number: 1, hasFile: true, file: libraryFile(path) }),
-        episode({ id: 12, number: 2 }),
-      ],
-      '/library',
-      new FakeQueueRepository(),
-      undefined,
-      verdicts,
-    );
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    writeFileSync(path, 'video');
+    const stats = statSync(path);
+    try {
+      const { service } = buildEpisodeHarness(
+        seriesRow({ id: 1, episodesTotal: 2 }),
+        [
+          episode({
+            id: 11,
+            number: 1,
+            hasFile: true,
+            file: {
+              ...libraryFile(path),
+              size: stats.size,
+              playback: {
+                state: 'ready',
+                reason: null,
+                path,
+                size: stats.size,
+                mtimeMs: stats.mtimeMs,
+              },
+            },
+          }),
+          episode({ id: 12, number: 2 }),
+        ],
+        directory,
+      );
 
-    const dto = await service.get(1);
+      const dto = await service.get(1);
 
-    expect(dto.episodes[0]).toMatchObject({
-      status: 'imported',
-      playback: { state: 'ready', reason: null },
-    });
-    expect(dto.episodes[1]).toMatchObject({
-      hasFile: false,
-      playback: { state: 'no_file', reason: null },
-    });
+      expect(dto.episodes[0]).toMatchObject({
+        status: 'imported',
+        playback: { state: 'ready', reason: null },
+      });
+      expect(dto.episodes[1]).toMatchObject({
+        hasFile: false,
+        playback: { state: 'no_file', reason: null },
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('forgets the verdict and the probe of both paths the delete removed', async () => {

@@ -226,6 +226,18 @@ class FakeEpisodeRepository implements EpisodeRepository {
     return null;
   }
 
+  async findFileByPath(): Promise<null> {
+    return null;
+  }
+
+  async saveFilePlaybackByPath(): Promise<number> {
+    throw new Error('the scan never touches episode playback');
+  }
+
+  async clearFilePlaybackByPaths(): Promise<number> {
+    throw new Error('the scan never touches episode playback');
+  }
+
   /** T52: one transaction — file row, progress row and `has_file=0`; the scan never removes a file. */
   async removeFile(): Promise<boolean> {
     throw new Error('the scan never touches episode files');

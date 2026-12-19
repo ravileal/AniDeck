@@ -87,6 +87,7 @@ describe('migrations', () => {
       '20261201000001_episode_file_queue_item',
       '20261204000001_queue_item_jump',
       '20261214000001_player_pending_sessions',
+      '20261219000001_episode_file_playback',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -221,7 +222,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(31);
+    expect(result.migrations).toHaveLength(32);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -238,7 +239,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(31);
+    expect(result.migrations).toHaveLength(32);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -281,6 +282,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261201000001_episode_file_queue_item',
         '20261204000001_queue_item_jump',
         '20261214000001_player_pending_sessions',
+        '20261219000001_episode_file_playback',
       ]);
       const before = migrations.filter((migration) => !held.has(migration.name));
       expect(before.at(-1)?.name).toBe('20261113000005_series_description');
@@ -324,6 +326,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261201000001_episode_file_queue_item',
         '20261204000001_queue_item_jump',
         '20261214000001_player_pending_sessions',
+        '20261219000001_episode_file_playback',
       ]);
       expect(await blocklistRows(temp)).toEqual([
         { info_hash: 'b'.repeat(40), reason: 'no_video_files' },
@@ -352,6 +355,64 @@ describe('20261116000001_blocklist_transient_peers', () => {
       expect(await tableNames(temp.context)).toContain('blocklist');
       expect(await columnNames(temp, 'blocklist')).toEqual(columns);
       expect(await blocklistRows(temp)).toEqual([]);
+    } finally {
+      await temp.cleanup();
+    }
+  });
+});
+
+/**
+ * Spec 58 — the additive playback-verdict columns. An existing `episode_files` row (and its
+ * `has_file` / bytes claim) is preserved and becomes `unverified`, never `ready`.
+ */
+describe('20261219000001_episode_file_playback', () => {
+  it('marks existing rows unverified while preserving has_file and the stored bytes claim', async () => {
+    const temp = await createTempDatabase({ migrate: false });
+    try {
+      const before = migrations.filter(
+        (migration) => migration.name < '20261219000001_episode_file_playback',
+      );
+      await temp.context.knex.migrate.latest({
+        migrationSource: createMigrationSource(before),
+        tableName: MIGRATION_TABLE,
+      });
+      await temp.context.knex('series').insert({
+        id: 1,
+        anilist_id: 101573,
+        title_romaji: 'Yagate Kimi ni Naru',
+        format: 'TV',
+        root_folder: '/animes/Yagate Kimi ni Naru',
+        created_at: '2026-01-01T00:00:00.000Z',
+      });
+      await temp.context.knex('episodes').insert({
+        id: 1,
+        series_id: 1,
+        season: 1,
+        number: 1,
+        has_file: 1,
+      });
+      await temp.context.knex('episode_files').insert({
+        episode_id: 1,
+        path: '/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01.mkv',
+        size: 12345,
+        imported_at: '2026-01-01T00:00:00.000Z',
+      });
+
+      const applied = await runMigrations(temp.context.knex);
+
+      expect(applied.migrations).toEqual(['20261219000001_episode_file_playback']);
+      const row = await temp.context.knex('episode_files').first<Record<string, unknown>>();
+      expect(row).toMatchObject({
+        path: '/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01.mkv',
+        size: 12345,
+        playback_state: 'unverified',
+        playback_reason: null,
+        playback_path: null,
+        playback_size: null,
+        playback_mtime: null,
+      });
+      const episode = await temp.context.knex('episodes').first<Record<string, unknown>>();
+      expect(episode?.has_file).toBe(1);
     } finally {
       await temp.cleanup();
     }

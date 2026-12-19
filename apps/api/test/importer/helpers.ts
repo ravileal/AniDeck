@@ -13,6 +13,8 @@ import { APP_CONFIG } from '../../src/config/config.module.js';
 import { DATABASE_CONTEXT } from '../../src/db/nest.providers.js';
 import type { DatabaseContext } from '../../src/db/index.js';
 import type { NewRelease, QueueItem, QueueState, Release, Series } from '../../src/db/types.js';
+import { PLAYER_PORT } from '../../src/player/player.port.js';
+import type { PlayerPort } from '../../src/player/player.port.js';
 import { missingWebDist } from '../helpers.js';
 import { GrabPublisher, INFO_HASH } from '../queue/grab/helpers.js';
 
@@ -46,20 +48,29 @@ export interface ImporterTestOptions {
   env?: Record<string, string | undefined>;
   /** Set `MEDIA_LINKS_DIR` to `<root>/media-links` (the directory itself is not created). */
   mediaLinks?: boolean;
+  /** File-backed database path when a spec needs the state to survive a restart. */
+  dbPath?: string;
+  /** Reuse an existing library root (e.g. a second app after a restart). */
+  libraryPath?: string;
+  /** Reuse an existing downloads root (e.g. a second app after a restart). */
+  downloadsPath?: string;
+  /** Replacement for `PLAYER_PORT`; the real HTTP client is never reached in specs. */
+  player?: PlayerPort;
 }
 
 export const createImporterTestApp = async (
   options: ImporterTestOptions = {},
 ): Promise<ImporterTestApp> => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'anime-importer-events-'));
-  const downloads = path.join(root, 'downloads');
-  const library = path.join(root, 'animes');
+  const downloads = options.downloadsPath ?? path.join(root, 'downloads');
+  const library = options.libraryPath ?? path.join(root, 'animes');
   const mediaLinks = path.join(root, 'media-links');
+  const dbPath = options.dbPath ?? ':memory:';
   await Promise.all([mkdir(downloads, { recursive: true }), mkdir(library, { recursive: true })]);
 
-  process.env.DB_PATH = ':memory:';
+  process.env.DB_PATH = dbPath;
   const config = loadConfig({
-    DB_PATH: ':memory:',
+    DB_PATH: dbPath,
     LIBRARY_PATH: library,
     DOWNLOADS_PATH: downloads,
     WEB_DIST: missingWebDist(),
@@ -72,12 +83,15 @@ export const createImporterTestApp = async (
   });
   const publisher = options.publisher ?? new GrabPublisher();
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)
     .useValue(config)
     .overrideProvider(EVENT_PUBLISHER)
-    .useValue(publisher)
-    .compile();
+    .useValue(publisher);
+  if (options.player !== undefined) {
+    builder.overrideProvider(PLAYER_PORT).useValue(options.player);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>(rawBodyOptions);
   app.useGlobalPipes(createValidationPipe());

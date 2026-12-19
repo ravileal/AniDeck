@@ -7,7 +7,12 @@ import { APP_CONFIG } from '../config/config.module.js';
 import { loadConfig } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
-import type { Episode, QueueItemTranslation, QueueItemWithContext } from '../db/types.js';
+import type {
+  Episode,
+  EpisodeFilePlayback,
+  QueueItemTranslation,
+  QueueItemWithContext,
+} from '../db/types.js';
 import { PlayerController } from './player.controller.js';
 import { PLAYER_PORT, PLAYBACK_TRANSLATION_PORT } from './player.port.js';
 import type {
@@ -133,6 +138,26 @@ class FakeEpisodes {
 
   async findById(id: number): Promise<Episode | null> {
     return this.found !== null && this.found.id === id ? this.found : null;
+  }
+
+  async findFileByPath(path: string): Promise<Episode['file'] | null> {
+    return this.found?.file?.path === path ? this.found.file : null;
+  }
+
+  async saveFilePlaybackByPath(
+    path: string,
+    playback: EpisodeFilePlayback | null,
+  ): Promise<number> {
+    if (this.found?.file?.path !== path) return 0;
+    this.found.file = { ...this.found.file, playback: playback ?? undefined };
+    return 1;
+  }
+
+  async clearFilePlaybackByPaths(paths: readonly string[]): Promise<number> {
+    if (this.found?.file === null || this.found?.file === undefined) return 0;
+    if (!paths.includes(this.found.file.path)) return 0;
+    this.found.file = { ...this.found.file, playback: undefined };
+    return 1;
   }
 }
 

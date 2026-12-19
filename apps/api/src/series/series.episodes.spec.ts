@@ -156,7 +156,10 @@ describe('buildEpisodeList — one complete season', () => {
       file,
     });
 
-    const list = buildEpisodeList([row], [], 1, context);
+    const list = buildEpisodeList([row], [], 1, {
+      ...context,
+      playerVerdicts: new Map([[1, { ok: true, reason: null }]]),
+    });
 
     expect(list).toEqual([
       {
@@ -394,10 +397,29 @@ describe('buildEpisodeList — air dates (T9.17)', () => {
 
 describe('buildEpisodeList — status and pack (T9.17)', () => {
   it('computes the status in the contract order', () => {
-    const imported = buildEpisodeList([episodeRow({ hasFile: true })], [], 1, {
-      ...context,
-      downloads: [queueItem({ state: 'downloading' })],
-    });
+    const imported = buildEpisodeList(
+      [
+        episodeRow({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 100,
+            path: '/library/E01.mkv',
+            size: 10,
+            quality: null,
+            releaseGroup: null,
+            importedAt: FETCHED_AT,
+          },
+        }),
+      ],
+      [],
+      1,
+      {
+        ...context,
+        downloads: [queueItem({ state: 'downloading' })],
+        playerVerdicts: new Map([[1, { ok: true, reason: null }]]),
+      },
+    );
     expect(imported[0]?.status).toBe('imported');
 
     const downloading = buildEpisodeList([episodeRow()], [], 1, {
@@ -523,10 +545,30 @@ describe('buildEpisodeList — the six states and the covering download (T20.1)'
   ] as const;
 
   it('imported wins over an active download, a failure and a future air date', () => {
-    const list = buildEpisodeList([episodeRow({ hasFile: true, airDate: future })], [], 1, {
-      ...context,
-      downloads: [queueItem({ state: 'downloading' })],
-    });
+    const list = buildEpisodeList(
+      [
+        episodeRow({
+          hasFile: true,
+          airDate: future,
+          file: {
+            id: 7,
+            episodeId: 100,
+            path: '/library/E01.mkv',
+            size: 10,
+            quality: null,
+            releaseGroup: null,
+            importedAt: FETCHED_AT,
+          },
+        }),
+      ],
+      [],
+      1,
+      {
+        ...context,
+        downloads: [queueItem({ state: 'downloading' })],
+        playerVerdicts: new Map([[1, { ok: true, reason: null }]]),
+      },
+    );
 
     expect(list[0]?.status).toBe('imported');
   });
@@ -855,13 +897,28 @@ describe('buildEpisodeList — an unaired episode of a releasing season (T23.2)'
     // each, `air_date` null) and episode 5 already has its file. Episode 13 is the one no date
     // reaches, and the one that used to answer `ready` with an empty `Lançado em`.
     const rows = persistedRows(13).map((row, index) =>
-      index === 4 ? { ...row, hasFile: true } : row,
+      index === 4
+        ? {
+            ...row,
+            hasFile: true,
+            file: {
+              id: 7,
+              episodeId: row.id,
+              path: '/library/E05.mkv',
+              size: 10,
+              quality: null,
+              releaseGroup: null,
+              importedAt: FETCHED_AT,
+            },
+          }
+        : row,
     );
     const list = buildEpisodeList(rows, [], 13, {
       ...context,
       airingStatus: 'RELEASING',
       airDates: weeklyThrough(12),
       nextEpisodeNumber: 6,
+      playerVerdicts: new Map([[5, { ok: true, reason: null }]]),
     });
 
     expect(list.map((episode) => `${episode.number} ${episode.status} ${episode.airDate}`)).toEqual(
@@ -1106,7 +1163,7 @@ describe('buildEpisodeList — the file × player state (T47)', () => {
     );
 
     expect(list[0]?.playback).toEqual({ state: 'player_unavailable', reason: 'player_refused' });
-    expect(list[1]?.playback).toEqual({ state: 'ready', reason: null });
+    expect(list[1]?.playback).toEqual({ state: 'unverified', reason: null });
   });
 
   it('reports a probe that proved the path is gone as no_file, not as a player problem', () => {

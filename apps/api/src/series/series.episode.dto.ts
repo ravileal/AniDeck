@@ -1,5 +1,9 @@
-import type { QueuePhase, QueueState } from '../db/types.js';
-import type { PlayerFileProbeReason } from '../player/player.port.js';
+import type {
+  EpisodePlaybackReason,
+  EpisodePlaybackState,
+  QueuePhase,
+  QueueState,
+} from '../db/types.js';
 import type { EpisodeProgressDto } from '../progress/progress.dto.js';
 
 /**
@@ -22,20 +26,21 @@ export type EpisodeStatus =
   'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
 
 /**
- * T47 — the episode as "file in place × player can open it", the two separate facts.
+ * T47 + spec 58 — the episode as "file in place × player can open it", the two separate facts.
  *
- * `no_file` is the honest answer after a delete: nothing to play and nothing the player could be
- * asked about. `player_unavailable` is a file that sits in the library but whose last probe the
- * player failed — "arquivo no lugar, player não respondeu" — which must never be painted as
- * "pronto". `ready` is the only state that means "the player verified it".
+ * `no_file` is the honest answer after a delete or when the recorded path vanished: nothing to
+ * play. `unverified` is a library file with no durable verdict (legacy row, scan, import before
+ * the probe, or a replaced file whose identity no longer matches the stored verdict). That is
+ * silence, never readiness. `player_unavailable` is a file whose last probe failed (named reason),
+ * and `ready` is the only state that means the player verified the file.
  */
-export type EpisodePlayerState = 'no_file' | 'player_unavailable' | 'ready';
+export type EpisodePlayerState = EpisodePlaybackState;
 
-/** The derived player verdict of one episode (T47). */
+/** The derived player verdict of one episode (T47, spec 58). */
 export interface EpisodePlayerDto {
   state: EpisodePlayerState;
-  /** Why the player could not open the file; `null` unless `state` is `player_unavailable`. */
-  reason: PlayerFileProbeReason | null;
+  /** Why the player could not open the file; `null` unless failed/missing. */
+  reason: EpisodePlaybackReason | null;
 }
 
 /** Where this episode sits inside the pack its covering download names. */
@@ -115,10 +120,11 @@ export interface EpisodeDto {
    */
   thumbUrl: string | null;
   /**
-   * T47: the derived "sem arquivo · arquivo no lugar, player não respondeu · pronto" state of the
-   * row. Always present on a served answer; optional in the type so a hand-built fixture of an
-   * older shape stays valid. `player_unavailable` also downgrades `status` to `failed`, which is
-   * what stops the card from painting "Baixado" over a file the player cannot open.
+   * T47 + spec 58: the derived "sem arquivo · sem verdict · player não respondeu · pronto" state of
+   * the row. Always present on a served answer; optional in the type so a hand-built fixture of an
+   * older shape stays valid. Only `ready` leaves `status` as `imported`; `unverified` and
+   * `player_unavailable` downgrade `status` to `failed` so a file without a verified playback is
+   * never painted as downloaded/ready.
    */
   playback?: EpisodePlayerDto;
 }

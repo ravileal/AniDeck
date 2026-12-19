@@ -241,7 +241,11 @@ const episodeRow = (number: number, state: BuildState): EpisodeDto => {
   // T47: the player verdict this episode's file got on its last probe (absent when nobody has
   // asked the player yet, which is not a failure).
   const airDate = airDateOf(row, plan.airDates, match);
-  const playback = playerStateOf(row.hasFile, context.playerVerdicts?.get(number) ?? null);
+  const playback = playerStateOf(
+    row.hasFile,
+    context.playerVerdicts?.get(number) ?? null,
+    row.file !== null,
+  );
   return {
     ...toEpisodeDto(row, {
       airDates: plan.airDates,

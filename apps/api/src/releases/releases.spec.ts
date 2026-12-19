@@ -307,6 +307,22 @@ class FakeEpisodeRepository implements EpisodeRepository {
     return null;
   }
 
+  async findFileByPath(): Promise<null> {
+    return null;
+  }
+
+  async saveFilePlaybackByPath(): Promise<number> {
+    throw new Error(
+      'FakeEpisodeRepository.saveFilePlaybackByPath is not used by the releases pipeline',
+    );
+  }
+
+  async clearFilePlaybackByPaths(): Promise<number> {
+    throw new Error(
+      'FakeEpisodeRepository.clearFilePlaybackByPaths is not used by the releases pipeline',
+    );
+  }
+
   /** T52: the delete route owns it; the releases pipeline never removes a file. */
   async removeFile(): Promise<boolean> {
     return false;

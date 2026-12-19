@@ -175,9 +175,9 @@ interface EpisodeDTO {
   synthetic: boolean;
   progress: { positionSeconds: number; durationSeconds: number; watched: boolean } | null;  // T37 F5
   thumbUrl: string | null;   // absolute player URL of one frame (T37 F5); null when nothing is playable
-  playback: {                // T47: file × player — the two facts behind "pronto" (always served;
+  playback: {                // T47 + spec 58: file × player — the two facts behind "pronto" (always served;
                              // optional in the type only so older fixtures stay valid)
-    state: 'no_file' | 'player_unavailable' | 'ready';
+    state: 'no_file' | 'unverified' | 'player_unavailable' | 'ready';
     reason: 'player_unreachable' | 'player_refused' | 'file_missing' | null;
   };
 }
@@ -416,13 +416,17 @@ because it mixes files and downloads: whether the episode has already gone out. 
 rule read against the same clock — a known `airDate` at or before now is aired, an episode before the
 series' `nextEpisodeNumber` is aired, and an episode with neither a date nor an anchor is **not**
 aired: an unknown date is never a claim that the episode aired. `status` is derived in this order
-(T20.1, T47):
-`hasFile` → `imported`, **unless** the last player probe of that file failed → `failed` (a
-preparation failure, never "pronto"); an active queue item (`published|downloading|importing`) whose
+(T20.1, T47, spec 58):
+`hasFile` → `imported` **only** when the persisted playback state is `ready`; a file that is
+`unverified` or `player_unavailable` (or a recorded file gone from disk → `no_file`) answers
+`failed` (the disk truth stays visible on `hasFile`/`file`; `playback.state` is the readiness truth);
+an active queue item (`published|downloading|importing`) whose
 `season` matches and whose `episodes` contains the number → `downloading`; a covering queue item in
 `failed` → `failed`; `monitored === false` → `untracked`; an `airDate` later than the read clock →
-`upcoming`; else `ready`. `upcoming` therefore needs a future `airDate`: a missing, empty or
-unparseable date is `ready`, because the tracker can grab it and the airing scan knows better.
+`upcoming`; else `ready`. On a fileless episode `status:'ready'` means only "aired and grabbable";
+it is never playback readiness (`playback.state` is `no_file`). `upcoming` therefore needs a future
+`airDate`: a missing, empty or unparseable date is `ready`, because the tracker can grab it and the
+airing scan knows better.
 `queued`, `cancelled` and `imported` queue rows never mean `failed`. `download` is the covering
 queue row — the newest active one, else the newest in any state (`null` when none) — and is what the
 row's cancel/retry action acts on. `pack` is non-null only when that covering download names more
@@ -841,22 +845,37 @@ or `file_missing`) all answer `enabled:false` with the reason that says why. Tha
 hides `▶ Assistir` on, which is what removes the black player with a "download parado" caption: the
 screen never opens a player the api has not confirmed.
 
-**File × player (T47).** `has_file` says the bytes are in the library; it does not say the player can
-read them. The importer asks the player to open every placed file and remembers the verdict per
-`realpath` + `mtime`; the episode list reads it without touching the network:
+**File × player (T47, spec 58).** `has_file` says the bytes are in the library; it does not say the
+player can read them. The importer asks the player to open every placed file and persists the
+verdict in `episode_files` (`playback_state`, `playback_reason`, plus the identity snapshot
+`playback_path`/`playback_size`/`playback_mtime`), keyed by canonical `realpath` + size + `mtimeMs`;
+the episode list reads it without touching the network:
 
-- `ready` — file in place, and the last probe succeeded (or nobody asked yet: silence is not a
-  failure, and a stack with no player cannot judge anything);
+- `unverified` — a file row with no durable verdict (legacy rows after the additive migration, a
+  scan/boot row, an import where playback was not configured, or a replaced file whose identity no
+  longer matches the stored verdict). Silence is never `ready`. A `PLAYER_ENABLED=1` probe with a
+  public `PLAYER_URL` that succeeds writes `ready`; a failed probe writes `player_unavailable` (or
+  `file_missing`, which the list maps to `no_file`).
 - `player_unavailable` — file in place, last probe failed: `reason` is `player_unreachable` (the
-  player did not answer) or `player_refused` (a 404 for that ref). The row's `status` is `failed`
-  and the screen says "Falha no preparo" with a retry that probes again;
+  player did not answer) or `player_refused` (a 404/403/409 for that ref). The row's `status` is
+  `failed` and the screen says "Falha no preparo" with a retry that probes again;
 - `no_file` — no `episode_files` row (`reason:null`), or a recorded path that is not a regular file
   inside `LIBRARY_PATH` (`reason:"file_missing"`). The second case is the same `realpath` + `stat`
-  the playback route makes, answered on **every** list read: `verdictFor` answers `file_missing` for
-  a path it cannot resolve, so a file that vanished without a `DELETE` (a wiped pack folder, an
-  unmounted library) can never keep the row `ready` — `has_file` stays the stored claim, and the
-  playback field is the api's own refusal. A remembered verdict is reused only for a file that still
-  resolves with the same `mtime`; nothing is remembered *for* a path that has no file to key it.
+  the playback route makes, answered on **every** list read: a file that vanished without a `DELETE`
+  (a wiped pack folder, an unmounted library) can never keep the row `ready` — `has_file` stays the
+  stored claim, and the playback field is the api's own refusal. `file_missing` ignores/clears the
+  old verdict.
+- `ready` — file in place and the last durable probe succeeded against the same identity, with
+  playback configured (`enabled:true` in the playback contract). It is the only state that leaves
+  `status:'imported'` and the only one the UI may paint as downloaded/playable.
+
+**Anti-regression and identity (spec 58).** A file already `ready` with the same path/size/mtime
+does not regress to `unverified`/`player_unavailable` because a later probe failed transiently; the
+persisted verdict survives restarts and eviction. Replacing the file (path, size or mtime changed)
+invalidates the old verdict on read (it answers `unverified` until a new successful probe writes
+`ready`). A delete (`DELETE …/file`, cancel cleanup) removes the file row and its persisted verdict
+together; `forgetFiles` clears the stored verdict for the removed paths. A probe that cannot run
+because the stack has no player configured records no verdict (never a fabricated `ready`).
 
 **A deleted file never plays (T47).** When `DELETE …/episodes/:s/:n/file` removes a library file it
 stamps `removedEpisodes` on the queue rows that imported it. A playback read of that episode (or of
@@ -1452,13 +1471,19 @@ download id, and a key without it would make the hub drop all but the first even
 - `IMPORT_MODE=copy` by default (NTFS target has no hardlinks); `hardlink` falls back to copy across
   devices; `auto` picks hardlink only when `st_dev` matches.
 - Success sets `episode_files`, `episodes.has_file=1`, queue state `imported`, publishes `media.imported`.
-  **T47 adds the player half:** once the files are placed and before the rows are written, the player
-  is asked to open each one (`GET /api/local/subtitle-info?ref=…`). A player that does not answer
+  **T47 + spec 58 add the player half:** once the files are placed and before the rows are written, the player
+  is asked to open each one (`GET /api/local/subtitle-info?ref=…`) and `ImportFiles.verify` returns the
+  verdicts per placed file; `ImportRecorder` persists each verdict with its `episode_files` row
+  (`playback_state`/`playback_reason`/identity). A player that does not answer
   (`player_unreachable`) or refuses the ref (`player_refused`) does **not** fail the import — the
-  bytes are good and a completion cannot be re-delivered — but the verdict is remembered and the
+  bytes are good and a completion cannot be re-delivered — but the verdict is persisted and the
   episode row answers `playback.state:'player_unavailable'` with `status:'failed'`. A 503 (probe
-  pending) is not a failure. On a stack with `PLAYER_ENABLED=0` nothing is asked and nothing is
-  judged. The retry of a preparation failure is a new playback read of that row, not a download.
+  pending) is not a failure; a file with no verdict (legacy/scan/stack with `PLAYER_ENABLED=0`)
+  answers `unverified`, never `ready`. The retry of a preparation failure is a new playback read of
+  that row (which persists the new verdict), not a download. Only a file whose probe succeeded and
+  matches the persisted identity answers `ready`; a later transient failed probe cannot regress a
+  same-identity `ready` file, and a replaced file invalidates the old verdict. Delete/forget clears
+  the persisted verdict with the file row; `file_missing` ignores it and answers `no_file`.
 - Failure sets queue state `failed`, `last_error`, and writes a `blocklist` row (`info_hash` unique,
   `series_id`, `release_id`, `reason`, `created_at`) so the same infohash is not grabbed again.
   `download_dir_missing`, `requested_files_missing` and `target_exists` are transient and never

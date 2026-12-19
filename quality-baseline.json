@@ -596,6 +596,13 @@
       "params": 1,
       "statements": 3
     },
+    "apps/api/src/db/migrations/20261219000001_episode_file_playback.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 5
+    },
     "apps/api/src/db/migrations/index.ts": {
       "complexity": 2,
       "cognitive": 1,
@@ -640,7 +647,7 @@
       "statements": 0
     },
     "apps/api/src/db/ports.series.ts": {
-      "lines": 137,
+      "lines": 147,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -667,9 +674,9 @@
       "statements": 9
     },
     "apps/api/src/db/repositories/episode.repository.ts": {
-      "lines": 161,
+      "lines": 204,
       "functionLines": 24,
-      "complexity": 5,
+      "complexity": 11,
       "cognitive": 4,
       "depth": 1,
       "params": 2,
@@ -886,19 +893,19 @@
       "statements": 0
     },
     "apps/api/src/db/rows/episode-file.row.ts": {
-      "lines": 23,
-      "functionLines": 11,
-      "complexity": 6,
+      "lines": 32,
+      "functionLines": 16,
+      "complexity": 16,
       "cognitive": 0,
       "depth": 0,
       "params": 1,
       "statements": 0
     },
     "apps/api/src/db/rows/episode.row.ts": {
-      "lines": 73,
-      "functionLines": 12,
-      "complexity": 2,
-      "cognitive": 1,
+      "lines": 111,
+      "functionLines": 13,
+      "complexity": 3,
+      "cognitive": 2,
       "depth": 0,
       "params": 2,
       "statements": 0
@@ -1024,7 +1031,7 @@
       "statements": 0
     },
     "apps/api/src/db/types/episode.types.ts": {
-      "lines": 92,
+      "lines": 124,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -1234,13 +1241,13 @@
       "statements": 3
     },
     "apps/api/src/importer/importer.files.ts": {
-      "lines": 71,
-      "functionLines": 10,
-      "complexity": 5,
+      "lines": 74,
+      "functionLines": 13,
+      "complexity": 6,
       "cognitive": 4,
       "depth": 2,
       "params": 2,
-      "statements": 6
+      "statements": 8
     },
     "apps/api/src/importer/importer.location.ts": {
       "lines": 191,
@@ -1277,12 +1284,12 @@
       "statements": 7
     },
     "apps/api/src/importer/importer.recorder.ts": {
-      "lines": 151,
-      "functionLines": 55,
-      "complexity": 8,
+      "lines": 165,
+      "functionLines": 63,
+      "complexity": 12,
       "cognitive": 7,
       "depth": 3,
-      "params": 4,
+      "params": 5,
       "statements": 18
     },
     "apps/api/src/importer/importer.service.ts": {
@@ -1874,19 +1881,19 @@
       "statements": 3
     },
     "apps/api/src/player/player.failures.ts": {
-      "lines": 192,
-      "functionLines": 21,
-      "complexity": 6,
-      "cognitive": 5,
-      "depth": 1,
+      "lines": 272,
+      "functionLines": 27,
+      "complexity": 9,
+      "cognitive": 8,
+      "depth": 2,
       "params": 4,
       "statements": 11
     },
     "apps/api/src/player/player.library.ts": {
-      "lines": 153,
-      "functionLines": 31,
-      "complexity": 7,
-      "cognitive": 5,
+      "lines": 155,
+      "functionLines": 33,
+      "complexity": 8,
+      "cognitive": 7,
       "depth": 2,
       "params": 3,
       "statements": 10
@@ -1901,7 +1908,7 @@
       "statements": 0
     },
     "apps/api/src/player/player.port.ts": {
-      "lines": 228,
+      "lines": 233,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -1910,13 +1917,13 @@
       "statements": 0
     },
     "apps/api/src/player/player.probes.ts": {
-      "lines": 175,
+      "lines": 269,
       "functionLines": 26,
-      "complexity": 7,
-      "cognitive": 8,
+      "complexity": 13,
+      "cognitive": 11,
       "depth": 3,
       "params": 3,
-      "statements": 13
+      "statements": 18
     },
     "apps/api/src/player/player.proxy.spec.ts": {
       "complexity": 6,
@@ -1942,7 +1949,7 @@
       "statements": 19
     },
     "apps/api/src/player/player.resolver.ts": {
-      "lines": 291,
+      "lines": 294,
       "functionLines": 40,
       "complexity": 10,
       "cognitive": 8,
@@ -3376,7 +3383,7 @@
       "statements": 0
     },
     "apps/api/src/series/series.episode.build.ts": {
-      "lines": 287,
+      "lines": 291,
       "functionLines": 43,
       "complexity": 10,
       "cognitive": 5,
@@ -3394,7 +3401,7 @@
       "statements": 6
     },
     "apps/api/src/series/series.episode.dto.ts": {
-      "lines": 124,
+      "lines": 130,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -3428,13 +3435,13 @@
       "statements": 15
     },
     "apps/api/src/series/series.episode.status.ts": {
-      "lines": 95,
-      "functionLines": 12,
+      "lines": 97,
+      "functionLines": 13,
       "complexity": 9,
       "cognitive": 5,
-      "depth": 1,
+      "depth": 2,
       "params": 4,
-      "statements": 5
+      "statements": 6
     },
     "apps/api/src/series/series.episode.types.ts": {
       "lines": 67,
@@ -3570,10 +3577,10 @@
       "statements": 3
     },
     "apps/api/src/series/series.read.ts": {
-      "lines": 139,
-      "functionLines": 30,
-      "complexity": 7,
-      "cognitive": 6,
+      "lines": 133,
+      "functionLines": 31,
+      "complexity": 5,
+      "cognitive": 5,
       "depth": 2,
       "params": 3,
       "statements": 9
@@ -4461,7 +4468,7 @@
       "statements": 0
     },
     "apps/web/src/api/types/episode.ts": {
-      "lines": 162,
+      "lines": 165,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -8069,10 +8076,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.249,
+    "percentage": 0.248,
     "clones": 16,
-    "lines": 77951,
-    "tokens": 443088,
+    "lines": 78295,
+    "tokens": 444677,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -8086,7 +8093,7 @@
         "tokens": 103,
         "lines": 16,
         "instances": 2,
-        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:361-376"
+        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:363-378"
       },
       {
         "key": "0aeede65f13d13a4",

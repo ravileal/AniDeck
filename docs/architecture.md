@@ -17,7 +17,7 @@ are frozen in [`contracts.md`](contracts.md).
 | event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch, scheduled activities. |
 | executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` (`download.queued`) asks the api (`GET /api/v1/queue/:id`, `ANIME_API_URL`) before adding a torrent and treats a `cancelled` row as a no-op (exit 0, no add, torrent removed if a retry brought it back); `transmission-remove` (`file.removed`) is the other AniDeck command and honours `torrent_action`, deselecting a file from a pack (`keep`) and only dropping the torrent on the last one (`remove`). |
 | Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
-| SQLite | `infra/sandbox/data/api/anideck.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
+| SQLite | `infra/sandbox/data/api/anideck.db` | Series, episodes, files, playback verdicts (per file identity), releases, queue rows, transition audit, blocklist. |
 | sandbox | `infra/sandbox` | Isolated compose project, 12-topic topology, host ports 8481/8491/8495. |
 
 ## Diagram
@@ -114,7 +114,11 @@ This is the complete completion path — torrent → hook → hub → api → li
    download location inside `DOWNLOADS_PATH` (reported `dir`, its `<name>` child, the
    conventional `downloads/anime/<name>`, then a bounded directory search), lists video files,
    maps filenames to episodes, copies/hardlinks atomically and verifies size + sha256, then
-   writes `episode_files` and `episodes.has_file=1`.
+   writes `episode_files` and `episodes.has_file=1`. The same import asks the player to open each
+   placed file and persists the verdict (state/reason + path/size/mtime identity) in that file row:
+   a failed probe still imports and is stored as `player_unavailable`; a legacy or unprobed file
+   stays `unverified`; only a verified same-identity file is `ready`, and a replaced file
+   invalidates the old verdict.
 7. On success the row becomes `imported` and the api publishes `media.imported` once per file, with
    key `import:<download_id>:<episode>` — the episode is part of the key so a pack does not collapse
    into its first event. On failure the row becomes `failed` with a machine-readable

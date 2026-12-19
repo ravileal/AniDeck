@@ -89,7 +89,7 @@ export class LibraryPlayback {
     // otherwise never plays from a path left on disk, and the verdict/probe of that path is dropped
     // so a later import cannot inherit it.
     if (!episode.hasFile) {
-      this.deps.probes.forgetFiles(candidates);
+      await this.deps.probes.forgetFiles(candidates);
       return null;
     }
 
@@ -99,7 +99,7 @@ export class LibraryPlayback {
     }
     // The recorded file is gone: its cached probe (and any failure verdict) is a fact about a file
     // that no longer exists, so it goes away with it.
-    this.deps.probes.forgetFiles(candidates);
+    await this.deps.probes.forgetFiles(candidates);
     return null;
   }
 
@@ -130,10 +130,12 @@ export class LibraryPlayback {
     const subtitle = await this.deps.probes.probeLibrarySubtitle(path, ref, notes);
 
     // The verdict of that probe (or of the remembered one for a cached probe): `ok` only when the
-    // player answered about this file.
+    // player answered about this file. Without a public URL there is nothing to play even when the
+    // player is reachable, so the missing-URL note is enough (spec 58 keeps it unverified).
     const verdict = this.deps.probes.verdictFor(path);
-    if (verdict === null) notes.push('player_unverified');
-    else if (!verdict.ok && verdict.reason !== null) notes.push(verdict.reason);
+    if (verdict === null) {
+      if (hls !== null) notes.push('player_unverified');
+    } else if (!verdict.ok && verdict.reason !== null) notes.push(verdict.reason);
 
     return {
       // T47/T52: a file the player could not confirm it can serve is not "enabled".

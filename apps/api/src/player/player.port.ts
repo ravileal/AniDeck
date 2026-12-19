@@ -104,11 +104,16 @@ export interface LiveTranslation {
  * longer exists must not survive the removal.
  */
 export interface PlayerFileVerdictPort {
-  verifyLibraryFile(path: string): Promise<PlayerFileVerdict>;
+  /**
+   * Probes a library file and returns its verdict, or `null` when no judgment was possible (the
+   * stack has no player / no public playback URL). The caller owns persisting it where needed;
+   * `file_missing` is a verdict about the file, not a player failure.
+   */
+  verifyLibraryFile(path: string): Promise<PlayerFileVerdict | null>;
   /** The remembered verdict of a path, or `null` when it was never probed / the file changed. */
   verdictFor(path: string): PlayerFileVerdict | null;
   /** Drops the verdict and the cached probe of the paths a delete just removed. */
-  forgetFiles(paths: readonly (string | null | undefined)[]): void;
+  forgetFiles(paths: readonly (string | null | undefined)[]): Promise<void>;
 }
 
 export interface PlayerPort {

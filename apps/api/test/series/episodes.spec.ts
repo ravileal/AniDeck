@@ -1,3 +1,5 @@
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ParsedReleaseData } from '../../src/db/types.js';
@@ -317,11 +319,23 @@ describe('GET /api/v1/series/:id/episodes — status and air dates (T9.17)', () 
     const rows = await app.db.episodes.listBySeries(1);
     const first = rows.find((row) => row.number === 1);
     if (first === undefined) throw new Error('episode 1 was not materialised');
+    const directory = join(app.libraryPath, YAGATE.titleRomaji);
+    mkdirSync(directory, { recursive: true });
+    const path = join(directory, 'E01.mkv');
+    writeFileSync(path, 'video');
+    const metadata = statSync(path);
     const file = await app.db.episodes.saveFile({
       episodeId: first.id,
-      path: '/library/Yagate/E01.mkv',
-      size: 1_500_000_000,
+      path,
+      size: metadata.size,
       quality: '1080p',
+      playback: {
+        state: 'ready',
+        reason: null,
+        path,
+        size: metadata.size,
+        mtimeMs: metadata.mtimeMs,
+      },
     });
     await app.db.episodes.setHasFile(first.id, true);
 
@@ -355,7 +369,7 @@ describe('GET /api/v1/series/:id/episodes — status and air dates (T9.17)', () 
         publishedAt: '2025-07-26T20:18:52.000Z',
         verdict: 'accepted',
       },
-      file: { id: file.id, path: '/library/Yagate/E01.mkv', size: 1_500_000_000 },
+      file: { id: file.id, path, size: metadata.size },
     });
     expect(download.body.transitions).toHaveLength(1);
     expect(download.body.transitions[0]).toMatchObject({ from: null, to: 'imported' });
