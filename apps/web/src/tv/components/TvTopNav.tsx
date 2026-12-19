@@ -455,17 +455,16 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
       {/* The right column of the grid: it exists only so the group is centred on the bar itself. */}
       <div className="tv-topnav-tail">
-        {isLogs ? (
-          <button
-            type="button"
-            className="tv-topnav-round tv-topnav-settings"
-            aria-label="Configurações"
-            aria-pressed="true"
-            data-active="true"
-          >
-            <GearIcon />
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className="tv-topnav-round tv-topnav-settings"
+          aria-label="Configurações"
+          aria-current={isLogs ? 'page' : undefined}
+          data-active={String(isLogs)}
+          onClick={() => navigate({ pathname: '/logs', search })}
+        >
+          <GearIcon />
+        </button>
       </div>
     </nav>
   );

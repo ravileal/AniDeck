@@ -16,6 +16,11 @@ const json = (body: unknown): Response =>
     text: async () => JSON.stringify(body),
   }) as unknown as Response;
 
+const LocationProbe = (): ReactElement => {
+  const location = useLocation();
+  return <span data-testid="tv-location">{`${location.pathname}${location.search}`}</span>;
+};
+
 beforeEach(() => {
   resetFakeEventSource();
   vi.stubGlobal(
@@ -76,14 +81,14 @@ describe('/logs route inside the TV shell', () => {
     await screen.findByRole('heading', { level: 1, name: 'Logs do Sistema' });
     expect(document.querySelector('.tv-shell')!.classList.contains('tv-shell--logs')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Voltar' })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Configurações' })).not.toBeNull();
+    const settings = screen.getByRole('button', { name: 'Configurações' });
+    expect([settings.getAttribute('aria-current'), settings.getAttribute('data-active')]).toEqual([
+      'page',
+      'true',
+    ]);
   });
 
-  it('keeps /logs-only controls out of the other routes and sends Voltar home', async () => {
-    const LocationProbe = (): ReactElement => {
-      const location = useLocation();
-      return <span data-testid="tv-location">{location.pathname}</span>;
-    };
+  it('keeps /logs-only Voltar out of the other routes and sends Voltar home', async () => {
     render(
       <MemoryRouter initialEntries={['/logs']}>
         <TvStageProvider>
@@ -96,15 +101,56 @@ describe('/logs route inside the TV shell', () => {
     );
     const back = screen.getByRole('button', { name: 'Voltar' });
     const settings = screen.getByRole('button', { name: 'Configurações' });
-    expect([settings.getAttribute('aria-pressed'), settings.getAttribute('data-active')]).toEqual([
-      'true',
+    expect([settings.getAttribute('aria-current'), settings.getAttribute('data-active')]).toEqual([
+      'page',
       'true',
     ]);
     fireEvent.click(back);
     await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/'));
-    expect([
-      screen.queryByRole('button', { name: 'Voltar' }),
-      screen.queryByRole('button', { name: 'Configurações' }),
-    ]).toEqual([null, null]);
+    expect(screen.queryByRole('button', { name: 'Voltar' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Configurações' })).toBeTruthy();
+  });
+
+  it.each(['/', '/season?tv=1', '/series/2', '/anilist/16498'])(
+    'shows Configurações inactive on %s without Voltar',
+    (route) => {
+      render(
+        <MemoryRouter initialEntries={[route]}>
+          <TvStageProvider>
+            <TvSearchProvider>
+              <TvTopNav onPick={() => undefined} />
+              <LocationProbe />
+            </TvSearchProvider>
+          </TvStageProvider>
+        </MemoryRouter>,
+      );
+      const settings = screen.getByRole('button', { name: 'Configurações' });
+      expect(settings.getAttribute('aria-current')).toBeNull();
+      expect(settings.getAttribute('data-active')).toBe('false');
+      expect(screen.queryByRole('button', { name: 'Voltar' })).toBeNull();
+    },
+  );
+
+  it('opens /logs from another route preserving the query string and becomes active', async () => {
+    render(
+      <MemoryRouter initialEntries={['/season?tv=1&x=2']}>
+        <TvStageProvider>
+          <TvSearchProvider>
+            <TvTopNav onPick={() => undefined} />
+            <LocationProbe />
+          </TvSearchProvider>
+        </TvStageProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Configurações' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('tv-location').textContent).toBe('/logs?tv=1&x=2'),
+    );
+    const settings = screen.getByRole('button', { name: 'Configurações' });
+    expect([settings.getAttribute('aria-current'), settings.getAttribute('data-active')]).toEqual([
+      'page',
+      'true',
+    ]);
+    expect(screen.getByRole('button', { name: 'Voltar' })).toBeTruthy();
   });
 });
