@@ -71,6 +71,26 @@ export const createMemoryOutboxRepository = (queue: QueueRepository): OutboxRepo
         .sort((left, right) => left.nextAttemptAt.localeCompare(right.nextAttemptAt))
         .map(clone);
     },
+    async refreshPendingPayload(
+      queueItemId: string,
+      payload: object,
+      at: string,
+    ): Promise<OutboxItem | null> {
+      const row = byQueue(queueItemId);
+      if (row === undefined || row.state !== 'pending') return null;
+      return update(row, {
+        payload: { ...(payload as Record<string, unknown>) },
+        updatedAt: at,
+      });
+    },
+    async listLegacyQueuedWithoutOutbox(): Promise<QueueItem[]> {
+      const list = (queue as unknown as { list?: QueueRepository['list'] }).list;
+      if (typeof list !== 'function') return [];
+      const queued = await list.call(queue, { state: 'queued' });
+      return queued.filter(
+        (row) => row.lastError === 'hub_unavailable' && byQueue(row.id) === undefined,
+      );
+    },
     async rearm(input: RearmOutboxInput): Promise<OutboxItem> {
       const existing = byQueue(input.queueItemId);
       if (existing !== undefined) {

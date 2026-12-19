@@ -81,6 +81,41 @@ export class QueueOutboxStore extends QueueStore {
     return rows.map(mapOutboxItem);
   }
 
+  async refreshPendingPayload(
+    queueItemId: string,
+    payload: object,
+    at: string,
+  ): Promise<OutboxItem | null> {
+    const updated = await this.db<QueueOutboxRow>(OUTBOX)
+      .where('queue_item_id', queueItemId)
+      .where('state', 'pending')
+      .update({ payload: JSON.stringify(payload), updated_at: at });
+    if (updated === 0) return null;
+    const row = await this.db<QueueOutboxRow>(OUTBOX)
+      .where('queue_item_id', queueItemId)
+      .where('state', 'pending')
+      .first();
+    if (row === undefined) return null;
+    this.mutated();
+    return mapOutboxItem(row);
+  }
+
+  async listLegacyQueuedWithoutOutbox(): Promise<QueueItem[]> {
+    const queued = await this.db<QueueItemRow>(ITEMS)
+      .where('state', 'queued')
+      .where('last_error', 'hub_unavailable')
+      .orderBy('created_at', 'asc');
+    if (queued.length === 0) return [];
+    const linked = await this.db<QueueOutboxRow>(OUTBOX)
+      .whereIn(
+        'queue_item_id',
+        queued.map((row) => row.id),
+      )
+      .select('queue_item_id');
+    const covered = new Set(linked.map((row) => row.queue_item_id));
+    return queued.filter((row) => !covered.has(row.id)).map(mapQueueItem);
+  }
+
   async rearm(input: RearmOutboxInput): Promise<OutboxItem> {
     const updated = await this.db.transaction(async (trx) => {
       const existing = await trx<QueueOutboxRow>(OUTBOX)

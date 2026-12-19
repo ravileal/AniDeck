@@ -100,6 +100,8 @@ export class QueueLifecycleService {
       lastError: CANCELLED_BY_USER,
     });
     if (cancelled === null) throw new NotFoundException({ error: 'not_found' });
+    // Spec 59: the transition retired the pending outbox atomically; reschedule the single timer.
+    await this.deps.outbox.wake?.();
     // A paused row that is cancelled has no stopped torrent to resume (T43): the marker goes.
     if (cancelled.pausedAt != null) await this.deps.queue.markPaused(id, null);
 

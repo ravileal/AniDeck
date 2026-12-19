@@ -42,6 +42,8 @@ export interface OutboxRetryPort {
     readonly payload: object;
     readonly origin?: 'grab' | 'retry';
   }): Promise<QueueItem | null>;
+  /** Reschedules the single timer after a cancel retired the earliest pending row. */
+  wake?(): Promise<void>;
 }
 
 /** Transition side: the row it moves, the clients it drives and the event it republishes. */

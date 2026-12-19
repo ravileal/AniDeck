@@ -220,6 +220,17 @@ export interface OutboxRepository {
   findByQueueItemId(queueItemId: string): Promise<OutboxItem | null>;
   /** Pending rows ordered by `next_attempt_at` ascending. */
   listPending(): Promise<OutboxItem[]>;
+  /**
+   * Refreshes the frozen payload of a still-pending row (spec 59 extend/watch). A delivered,
+   * failed or cancelled row is never rewritten; returns `null` when no pending row exists.
+   */
+  refreshPendingPayload(
+    queueItemId: string,
+    payload: object,
+    at: string,
+  ): Promise<OutboxItem | null>;
+  /** Legacy `queued`+`hub_unavailable` rows that predate the outbox (no outbox row yet). */
+  listLegacyQueuedWithoutOutbox(): Promise<QueueItem[]>;
   /** Creates or re-arms the row for `queueItemId` as pending, resetting attempts/backoff. */
   rearm(input: RearmOutboxInput): Promise<OutboxItem>;
   recordPendingFailure(input: PendingOutboxFailure): Promise<OutboxItem | null>;

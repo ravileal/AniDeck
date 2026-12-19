@@ -84,10 +84,16 @@ row directly so the rest of the pipeline is real.
 2. A fresh row is inserted as `queued` with a uuid. That uuid is the `download_id` of every
    later event. The release infohash becomes `magnet:?xt=urn:btih:<hash>`; when the feed has
    no infohash (TokyoTosho), the feed `guid` becomes `torrent_url` instead.
-3. `download.queued` is published (key = `download_id`). Success records the hub event id and
-   moves the row to `published`; then `episode.grabbed` is published with key
+3. `download.queued` is written with the row's frozen outbox record in the same SQLite transaction
+   and published (key = `download_id`). Success records the hub event id, marks the outbox
+   `delivered` and moves the row to `published`; then `episode.grabbed` is published with key
    `<download_id>:grabbed` and its event id is appended as a `published → published` audit
-   row (there is no "grabbed" state).
+   row (there is no "grabbed" state). A hub outage leaves the outbox `pending` with exponential
+   persisted backoff (`OUTBOX_RETRY_BASE_MS`..`OUTBOX_RETRY_MAX_MS`, capped by
+   `OUTBOX_MAX_ATTEMPTS`); `OutboxService` drains it on boot and on one unref'd timer with the same
+   idempotency key, never requiring a user request or a host cron. Exhaustion moves both outbox
+   and row to `failed` (`last_error='hub_unavailable'`) for manual retry; cancel retires the
+   pending outbox in the same transaction and delete cascades it.
 4. The hub delivers `download.queued` to `transmission-add` in the executor. The command reads
    `EVENT_HUB_EVENT`, calls `torrent-add` with `download-dir=/downloads/anime`, and exits 0
    when the infohash already exists. A missing magnet/URL is an error exit; the hub records it
@@ -206,11 +212,19 @@ Rules encoded around the table:
   `cancelled` and `swapped`. A cancelled row never retries; the release can be grabbed again because
   `cancelled` is not an active state.
 - `retry` is legal only from `failed`; it bumps `attempts`, clears `last_error`, moves the row
-  to `queued` **before** republishing `download.queued` with the same idempotency key. The hub
+  to `queued` **before** re-arming (or creating) its `download.queued` outbox `pending` with the
+  same idempotency key (`origin='retry'`, attempts/backoff reset) and attempting a publish. The hub
   deduplicates, so a retry does not create a second event row. A second DB-only `queued →
-  queued` transition records the new event id.
-- A hub outage during grab leaves the row `queued` with `lastError='hub_unavailable'`; the
-  request still answers 202 so the user does not create a duplicate grab.
+  queued` transition records the new event id; a hub outage keeps the row `queued` with
+  `lastError='hub_unavailable'` and the outbox pending for the automatic retry.
+- A hub outage during grab leaves the row `queued` with `lastError='hub_unavailable'` and its
+  outbox `pending` with a persisted backoff; the request still answers 202 so the user does not
+  create a duplicate grab. While the outbox is pending, a second grab/watch of the same release
+  reuses the row and `extend` refreshes the pending payload (`episodes`/`active_episodes`) instead
+  of creating a second key; cancel marks the pending outbox `cancelled` in the same transaction,
+  dismiss/delete cascades it, and `queue.reconcile` never marks such a row `torrent_missing`. On
+  boot, legacy `queued`+`hub_unavailable` rows without an outbox are rebuilt as `pending` or fail
+  with `hub_unavailable` when unrecoverable (never silently dropped).
 - Deleting a library file purges the settled queue row that imported it (a multi-episode pack row
   is trimmed to its remaining episodes) with its transition history, clears the episode's
   `removedEpisodes` stamps and drops the blocklist refusals of that torrent's hash plus the series'
@@ -323,19 +337,24 @@ The api treats the hub as best-effort and keeps the local truth in SQLite.
   and writes; the healthcheck and deploy gate see the dependency failure instead of a false 200.
 - **Grab:** `EventPublisher` retries once on a transport error, then returns
   `{eventId:null,status:0}` instead of throwing. The queue row stays `queued` with
-  `lastError='hub_unavailable'`; the endpoint answers 202. Once the hub is back, cancel the
-  row (`queued → cancelled`) and grab the release again; cancelling frees the release and
-  re-grabbing republishes `download.queued` under the same key, so the hub never sees a
-  duplicate. (`retry` only accepts a `failed` row, and a cancelled row cannot be retried.)
+  `lastError='hub_unavailable'` and its durable `download.queued` outbox stays `pending`; the
+  endpoint answers 202. `OutboxService` retries automatically with the same idempotency key and
+  persisted exponential backoff (`OUTBOX_RETRY_BASE_MS`..`OUTBOX_RETRY_MAX_MS`), on boot for due
+  rows and on its single unref'd timer, single-flight per item. Success moves the grab row to
+  `published` and publishes `episode.grabbed` (retry only audits `queued → queued`). At
+  `OUTBOX_MAX_ATTEMPTS` the outbox and row become `failed` with `lastError='hub_unavailable'`;
+  `POST /queue/:id/retry` re-arms the same key. Cancel marks a pending outbox `cancelled` in the
+  transition transaction; dismiss of a `failed`/`cancelled` row cascades the outbox row.
 - **Import:** the files and DB rows are written first. Publishing `media.imported` is
-  best-effort: a failure is logged and lost (there is no local outbox in v1). The import itself
-  still answers 200 and the queue row stays `imported`.
-- **No local event queue:** events published while the hub is down are not buffered. The only
-  durable retry handles are the queue row (`queued` + `lastError`) and the hub's own delivery
-  retries for deliveries it already accepted.
-- **Recovery:** start the hub, then retry the affected queue item (or re-grab). The
-  `transmission-add` executor and the importer are both idempotent, so a repeated delivery is
-  safe.
+  best-effort: a failure is logged and lost (the outbox is dedicated to `download.queued`; the
+  other topics remain best-effort). The import itself still answers 200 and the queue row stays
+  `imported`.
+- **Legacy rows:** on boot, pre-outbox `queued` rows with `last_error='hub_unavailable'` and no
+  `queue_outbox` row get a `pending` outbox with payload rebuilt from the row (or become
+  `failed` with the same visible reason when unrecoverable), so nothing stays silently stuck.
+- **Recovery:** start the hub; due pending outboxes are drained automatically on boot or on the
+  next backoff expiry (or retry a `failed` row explicitly). The `transmission-add` executor and
+  the importer are both idempotent, so a repeated delivery is safe.
 
 ## Failure modes
 

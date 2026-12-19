@@ -636,7 +636,7 @@
       "statements": 0
     },
     "apps/api/src/db/ports.queue.ts": {
-      "lines": 253,
+      "lines": 264,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -715,7 +715,7 @@
       "statements": 19
     },
     "apps/api/src/db/repositories/queue.repository.ts": {
-      "lines": 331,
+      "lines": 343,
       "functionLines": 14,
       "complexity": 3,
       "cognitive": 1,
@@ -751,8 +751,8 @@
       "statements": 5
     },
     "apps/api/src/db/repositories/queue/queue-items.write.ts": {
-      "lines": 301,
-      "functionLines": 30,
+      "lines": 309,
+      "functionLines": 38,
       "complexity": 6,
       "cognitive": 4,
       "depth": 1,
@@ -760,7 +760,7 @@
       "statements": 11
     },
     "apps/api/src/db/repositories/queue/queue-outbox.store.ts": {
-      "lines": 269,
+      "lines": 304,
       "functionLines": 46,
       "complexity": 7,
       "cognitive": 4,
@@ -2326,13 +2326,13 @@
       "statements": 0
     },
     "apps/api/src/queue/grab.extend.ts": {
-      "lines": 117,
-      "functionLines": 44,
-      "complexity": 10,
+      "lines": 123,
+      "functionLines": 46,
+      "complexity": 11,
       "cognitive": 7,
       "depth": 1,
       "params": 6,
-      "statements": 17
+      "statements": 19
     },
     "apps/api/src/queue/grab.helpers.ts": {
       "lines": 147,
@@ -2369,7 +2369,7 @@
       "statements": 13
     },
     "apps/api/src/queue/grab.service.ts": {
-      "lines": 241,
+      "lines": 246,
       "functionLines": 46,
       "complexity": 8,
       "cognitive": 4,
@@ -2396,12 +2396,12 @@
       "statements": 12
     },
     "apps/api/src/queue/outbox.module.ts": {
-      "lines": 35,
-      "functionLines": 7,
+      "lines": 63,
+      "functionLines": 17,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
-      "params": 5,
+      "params": 7,
       "statements": 0
     },
     "apps/api/src/queue/outbox.policy.ts": {
@@ -2421,11 +2421,11 @@
       "statements": 33
     },
     "apps/api/src/queue/outbox.service.ts": {
-      "lines": 210,
-      "functionLines": 19,
+      "lines": 292,
+      "functionLines": 47,
       "complexity": 6,
-      "cognitive": 5,
-      "depth": 2,
+      "cognitive": 8,
+      "depth": 4,
       "params": 2,
       "statements": 13
     },
@@ -2583,7 +2583,7 @@
       "statements": 15
     },
     "apps/api/src/queue/queue.lifecycle.ts": {
-      "lines": 436,
+      "lines": 438,
       "functionLines": 37,
       "complexity": 9,
       "cognitive": 7,
@@ -2601,7 +2601,7 @@
       "statements": 3
     },
     "apps/api/src/queue/queue.ports.ts": {
-      "lines": 62,
+      "lines": 64,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -2632,16 +2632,16 @@
       "cognitive": 3,
       "depth": 2,
       "params": 3,
-      "statements": 8
+      "statements": 9
     },
     "apps/api/src/queue/queue.reconcile.ts": {
-      "lines": 151,
-      "functionLines": 23,
-      "complexity": 7,
-      "cognitive": 7,
+      "lines": 163,
+      "functionLines": 24,
+      "complexity": 8,
+      "cognitive": 9,
       "depth": 2,
       "params": 4,
-      "statements": 13
+      "statements": 14
     },
     "apps/api/src/queue/queue.service.spec.ts": {
       "complexity": 7,
@@ -2797,7 +2797,7 @@
       "statements": 25
     },
     "apps/api/src/queue/torrent-watchdog.service.ts": {
-      "lines": 313,
+      "lines": 323,
       "functionLines": 51,
       "complexity": 11,
       "cognitive": 9,

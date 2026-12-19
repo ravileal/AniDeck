@@ -3,9 +3,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
+import type { ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { NewQueueItem, OutboxOrigin, QueueItem } from '../db/types.js';
 import type { OutboxRepository, QueueRepository } from '../db/ports.js';
+import { activeEpisodesForHash } from './active-episodes.js';
+import { HUB_UNAVAILABLE } from './grab.helpers.js';
 import { OutboxDelivery } from './outbox.delivery.js';
+import { buildQueuedPayload } from './queue.payload.js';
 
 /** Injectable clock/timer seam so tests can drive backoff and the single timer deterministically. */
 export interface OutboxClock {
@@ -30,12 +34,19 @@ export const SYSTEM_OUTBOX_CLOCK: OutboxClock = {
 
 export const OUTBOX_CLOCK = 'ANIDECK_OUTBOX_CLOCK';
 
+/** Repositories the boot legacy reconciliation reads to rebuild a missing `download.queued`. */
+export interface OutboxLegacyDeps {
+  readonly releases: ReleaseRepository;
+  readonly series: SeriesRepository;
+}
+
 export interface OutboxServiceDeps {
   readonly outbox: OutboxRepository;
   readonly queue: QueueRepository;
   readonly publisher: EventPublisherPort;
   readonly config: AppConfig;
   readonly clock?: OutboxClock;
+  readonly legacy?: OutboxLegacyDeps;
 }
 
 export interface EnqueueGrabInput {
@@ -78,11 +89,82 @@ export class OutboxService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async onApplicationBootstrap(): Promise<void> {
     try {
+      await this.reconcileLegacyQueued();
       await this.runDrain();
       await this.scheduleNext();
     } catch (error) {
       this.logger.error(`outbox boot drain failed: ${describe(error)}`);
     }
+  }
+
+  /**
+   * Spec 59 legacy reconciliation: a `queued` row left with `hub_unavailable` before the outbox
+   * existed gets a pending outbox with a payload rebuilt from the row. A row whose series or
+   * download handle cannot be recovered becomes `failed` with the same visible reason and retry.
+   */
+  private async reconcileLegacyQueued(): Promise<void> {
+    const rows = await this.deps.outbox.listLegacyQueuedWithoutOutbox();
+    for (const row of rows) {
+      try {
+        const payload = await this.buildLegacyPayload(row);
+        const at = new Date(this.clock.now()).toISOString();
+        if (payload === null) {
+          const failed = await this.deps.queue.transition(row.id, 'failed', {
+            lastError: HUB_UNAVAILABLE,
+          });
+          if (failed !== null) {
+            this.logger.warn(
+              JSON.stringify({
+                event: 'outbox_legacy_unrecoverable',
+                download_id: row.id,
+                attempt: 0,
+                status: null,
+                next_attempt_at: null,
+                error: HUB_UNAVAILABLE,
+              }),
+            );
+          }
+          continue;
+        }
+        const rearmed = await this.deps.outbox.rearm({
+          outboxId: randomUUID(),
+          queueItemId: row.id,
+          payload,
+          origin: 'grab',
+          at,
+        });
+        this.logger.warn(
+          JSON.stringify({
+            event: 'outbox_legacy_rearmed',
+            download_id: rearmed.idempotencyKey,
+            attempt: rearmed.attempts,
+            status: null,
+            next_attempt_at: rearmed.nextAttemptAt,
+          }),
+        );
+      } catch (error) {
+        this.logger.error(
+          `outbox legacy reconcile failed for download ${row.id}: ${describe(error)}`,
+        );
+      }
+    }
+  }
+
+  private async buildLegacyPayload(row: QueueItem): Promise<object | null> {
+    if (this.deps.legacy === undefined) return null;
+    if (row.magnet === null && row.torrentUrl === null) return null;
+    const series = await this.deps.legacy.series.findById(row.seriesId);
+    if (series === null) return null;
+    const release =
+      row.releaseId === null ? null : await this.deps.legacy.releases.findById(row.releaseId);
+    const activeEpisodes = await activeEpisodesForHash(this.deps.queue, row.infoHash, row.season);
+    return buildQueuedPayload(this.deps.config, row, release, series.titleRomaji, activeEpisodes);
+  }
+
+  /** Spec 59 extend/watch: refresh the frozen payload of a still-pending outbox row. */
+  async refreshPendingPayload(queueItemId: string, payload: object): Promise<void> {
+    const at = new Date(this.clock.now()).toISOString();
+    await this.deps.outbox.refreshPendingPayload(queueItemId, payload, at);
   }
 
   onModuleDestroy(): void {

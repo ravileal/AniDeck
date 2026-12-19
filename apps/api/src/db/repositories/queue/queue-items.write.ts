@@ -12,7 +12,7 @@ import type {
   QueueTransitionOptions,
 } from '../../types.js';
 import { isPrepareState, isQueueState } from '../../types.js';
-import { ITEMS, TRANSITIONS } from './queue-schema.js';
+import { ITEMS, OUTBOX, TRANSITIONS } from './queue-schema.js';
 import { QueueStore } from './queue-store.js';
 
 /**
@@ -106,6 +106,14 @@ export class QueueItemWrites extends QueueStore {
         event_id: options.eventId ?? null,
         at: timestamp,
       });
+      // Spec 59: cancelling a row retires its pending outbox in the same transaction, so a
+      // concurrent worker can never publish the cancelled download afterwards.
+      if (to === 'cancelled') {
+        await trx(OUTBOX)
+          .where('queue_item_id', id)
+          .where('state', 'pending')
+          .update({ state: 'cancelled', updated_at: timestamp });
+      }
     });
 
     const item = await this.findById(id);

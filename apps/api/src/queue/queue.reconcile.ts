@@ -23,7 +23,7 @@
  */
 import { Logger } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
-import type { QueueRepository } from '../db/ports.js';
+import type { OutboxRepository, QueueRepository } from '../db/ports.js';
 import type { QueueItem, QueueTransition } from '../db/types.js';
 import type { TransmissionPort } from './transmission.port.js';
 
@@ -42,7 +42,16 @@ export interface ReconcileDeps {
   readonly queue: QueueRepository;
   readonly transmission: TransmissionPort;
   readonly config: AppConfig;
+  /** Spec 59: a row with a pending `download.queued` outbox is not an orphan. */
+  readonly outbox?: Pick<OutboxRepository, 'findByQueueItemId'> | null;
 }
+
+/** `true` while the row still has a pending outbox delivery waiting on the hub (spec 59). */
+const hasPendingOutbox = async (deps: ReconcileDeps, queueItemId: string): Promise<boolean> => {
+  if (deps.outbox === undefined || deps.outbox === null) return false;
+  const row = await deps.outbox.findByQueueItemId(queueItemId);
+  return row?.state === 'pending';
+};
 
 /** What one pass did; `ok:false` means the client could not be read and nothing was written. */
 export interface ReconcileReport {
@@ -112,11 +121,13 @@ const dueRows = (
  * Fails one row, but only while it is still in flight: a pass that races an import, a cancel or a
  * retry writes nothing, so a verdict about a torrent can never overwrite a fact about the row.
  */
-const fail = async (queue: QueueRepository, id: string): Promise<boolean> => {
-  const current = await queue.findById(id);
+const fail = async (deps: ReconcileDeps, id: string): Promise<boolean> => {
+  const current = await deps.queue.findById(id);
   if (current === null) return false;
   if (!(RECONCILE_STATES as readonly string[]).includes(current.state)) return false;
-  const failed = await queue.transition(id, 'failed', { lastError: TORRENT_MISSING });
+  // Re-check right before the write: a retry can arm a fresh outbox between the list and here.
+  if (await hasPendingOutbox(deps, id)) return false;
+  const failed = await deps.queue.transition(id, 'failed', { lastError: TORRENT_MISSING });
   return failed !== null;
 };
 
@@ -142,7 +153,8 @@ export async function reconcileMissingTorrents(
   let failed = 0;
   for (const row of due) {
     if (held.has(hashOf(row))) continue;
-    if (!(await fail(deps.queue, row.id))) continue;
+    if (await hasPendingOutbox(deps, row.id)) continue;
+    if (!(await fail(deps, row.id))) continue;
     failed += 1;
     logger.warn(`download ${row.id} failed with ${TORRENT_MISSING}: the client does not hold it`);
   }

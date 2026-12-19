@@ -303,6 +303,18 @@ export class KnexQueueRepository implements QueueRepository, OutboxRepository {
     return this.outboxStore.listPending();
   }
 
+  refreshPendingPayload(
+    queueItemId: string,
+    payload: object,
+    at: string,
+  ): Promise<OutboxItem | null> {
+    return this.outboxStore.refreshPendingPayload(queueItemId, payload, at);
+  }
+
+  listLegacyQueuedWithoutOutbox(): Promise<QueueItem[]> {
+    return this.outboxStore.listLegacyQueuedWithoutOutbox();
+  }
+
   rearm(input: RearmOutboxInput): Promise<OutboxItem> {
     return this.outboxStore.rearm(input);
   }

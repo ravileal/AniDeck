@@ -140,6 +140,11 @@ export class GrabService {
       {
         queue: this.deps.database.queue,
         publish: (topic, payload, key) => this.publish(topic, payload, key),
+        refreshOutbox: (item, activeEpisodes) =>
+          this.deps.outbox.refreshPendingPayload(
+            item.id,
+            buildGrabQueuedPayload(this.deps.config, item, release, seriesTitle, activeEpisodes),
+          ),
         outcome: (item, row, title, created) => this.outcome(item, row, title, created),
       },
       existing,

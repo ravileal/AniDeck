@@ -141,7 +141,12 @@ mas hoje o evento se perde quando o hub esta fora.
   single-flight/ack/esgotamento/config) + enqueue atomico e fast path do grab + config knobs;
   testes RED->GREEN de casos 1–5; commit local. Medido: RED 7/7 falhas; GREEN API 176 passed |
   1 skipped arquivos, 2114 passed | 1 skipped testes; `GATE: PASS` (8/10); quality PASS.
-- [pending] Task 2 (integracao): retry/cancel/delete/extend/watch/reconcile/legado + docs/contrato
+- [done] Task 2 (integracao): retry/cancel/delete/extend/watch/reconcile/legado + docs/contrato
   + testes casos 6–7 + suites/gate/contract-drift/quality; commit local.
+  - [done] RED->GREEN casos 6–7 antes de integrar cancel/delete/reconcile/extend/watch/legado.
+    Medido: RED 6/24 falhas (cancel pending, reconcile pending, extend/watch payload, legado
+    pendente/irrecuperavel, reconcile unit); GREEN 24/24; API 177 passed | 1 skipped arquivos,
+    2122 passed | 1 skipped testes; foco 7 arquivos 71/71; `GATE: PASS` (8/10); `contract-drift
+    --strict` 0 new; quality PASS; disco 24.70M KiB livres (piso 11.01M).
 - [pending] Reviewer separado read-only + correcoes/re-review; gate do gestor; merge/push/deploy
   so com ok do operador.
