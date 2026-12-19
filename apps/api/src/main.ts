@@ -9,6 +9,8 @@ import { traceMiddleware } from './common/trace.middleware.js';
 import { createValidationPipe } from './common/validation.js';
 import { APP_CONFIG } from './config/config.module.js';
 import type { AppConfig } from './config/config.js';
+import { HubLogEmitter } from './logs/hub-log-emitter.js';
+import { HubLogsLogger } from './logs/hub-logs.logger.js';
 import { resolveWebDist } from './static.js';
 
 /**
@@ -25,8 +27,17 @@ import { resolveWebDist } from './static.js';
 async function bootstrap(): Promise<void> {
   // `rawBody` keeps the exact bytes the hub signed: without it every HMAC-verified delivery would
   // re-serialize the parsed JSON and fail with 401 (T4.3 base, wired here for the T6.2 sandbox).
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, rawBodyOptions);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    ...rawBodyOptions,
+    bufferLogs: true,
+  });
   const config = app.get<AppConfig>(APP_CONFIG);
+  const hubLogs = new HubLogEmitter({
+    hubUrl: config.hubUrl,
+    token: config.hubLogsToken ?? '',
+  });
+  app.useLogger(new HubLogsLogger(hubLogs));
+  app.flushLogs();
   const logger = new Logger('Bootstrap');
 
   app.use(traceMiddleware);
@@ -38,6 +49,9 @@ async function bootstrap(): Promise<void> {
   enableCors(app, config);
   // SIGTERM (docker stop) must close the knex pool, so let Nest run the shutdown hooks.
   app.enableShutdownHooks();
+  process.once('beforeExit', () => {
+    void hubLogs.flush();
+  });
 
   await app.listen(config.apiPort, config.apiHost);
   logger.log(

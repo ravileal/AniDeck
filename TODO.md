@@ -184,3 +184,18 @@ Spec: `spec/56-logs-ui.md`; contrato de produto `~/projects/nervature/docs/LOGS.
 - Focados web (4 arquivos: TvLogsPage/route/logsModel/logsStream): 36 testes verdes; Playwright `logs.spec.ts`: 9 passed + 3 skipped; baseline `/tv`: 4 passed nos 4 viewports; prints `docs/evidence/logs-{live,empty,error}-1920x1080.png` + `logs-live-{1280x800,1440x900}.png` regenerados.
 - Gate: `GATE: PASS` (8/10 steps green; web completo 101 arquivos / 1495 testes). `quality-baseline.json` atualizado com `--update --force` para novos `LogsPanels/LogsIcons` e crescimento justificado de `TvTopNav/TvShellPage` (controles logs-only).
 - Bloqueio residual nomeado: `node scripts/design-system/test-no-hardcoded-colors.mjs` sai 1 por 64 literais pré-existentes em `apps/web/src/tv/tv.css` e `tvSeries.css` (não tocados nesta frente); arquivos novos/alterados da frente têm 0 literais de cor.
+
+# Frente hub log forwarding (spec 58 — branch `feat/hub-log-forwarding`)
+
+- [x] HLF-1 — `HubLogEmitter`: registro estruturado `{ts,service:'anideck',module,level,message,attrs?}`, lote assíncrono/best-effort via `POST ${HUB_URL}/logs` + `x-log-token`, timeout curto, fila limitada com backpressure/drop, `flush()`, token vazio desliga sem fetch, sem token em URL/log/body, escape de falhas sem recursão
+- [x] HLF-2 — `HubLogsLogger` (`ConsoleLogger` estendido): mapeamento nível/módulo canônico (`GrabService`/Queue/Download/Torrent→downloader; Importer/Library→importer; Release/Airing/scoring→tracker; Player/Playback/subtitle→player; Bootstrap/rotas/health→system; Hub→hub), filtro de ruído de bootstrap, stdout preservado via super
+- [x] HLF-3 — Wiring em `main.ts`: `bufferLogs: true`, `app.useLogger(new HubLogsLogger(...))`/emitter, `flushLogs()` no shutdown e flush final best-effort; `flush` controlável
+- [x] HLF-4 — Testes unitários emitter/logger + integração foco API (batch/header, token vazio, falha/500/timeout, fila limitada, flush, níveis/módulos, `GrabService`→downloader, ruído filtrado, stdout preservado)
+- [x] HLF-5 — Docs (`docs/contracts.md`, `README.md`, `docs/architecture.md` se aplicável), `TODO.md`/spec com medições reais; rodar testes focados API + typecheck/lint/quality/format/diff-check; commit local explícito na branch
+
+
+## Resultado spec 58 (medido)
+- Novos arquivos: `apps/api/src/logs/hub-log-emitter.ts` (`HubLogEmitter`: lote `POST ${HUB_URL}/logs`, `x-log-token`, fila limitada 500 com descarte do mais antigo/`droppedCount`, batch 50, timeout 2 s, truncamento 16 KiB, scrub do token em mensagem/attrs, `flush()` e timer `unref`), `hub-logs.logger.ts` (`HubLogsLogger extends ConsoleLogger`, mapeamento puro de nível/módulo, filtro de bootstrap `RoutesResolver`/`RouterExplorer`/`InstanceLoader` etc, stdout preservado) e wiring em `main.ts` (`bufferLogs: true`, `new HubLogsLogger(...)`, `app.flushLogs()`, flush no `beforeExit`).
+- Testes focados: `vitest run --root apps/api src/logs` → 3 arquivos / 18 testes verdes (2 novos specs: emitter 6, logger 10 + client 2); `test/logs` existente não alterado.
+- `tsc --noEmit -p apps/api/tsconfig.json --rootDir ..` sem erros; eslint dos arquivos novos/main sem erros; `pnpm -s quality` → `QUALITY: PASS` (`quality-baseline.json` atualizado com `--update --force` para o wiring de `main.ts` e os novos arquivos, justificado no commit); `pnpm -s format:check` ok; `git diff --check` EXIT=0.
+- Docs: `docs/contracts.md` nova seção `### API log forwarding (outbound)` e linha `HUB_LOGS_TOKEN`; `README.md` e `docs/architecture.md` atualizados; proxy/front não tocados.

@@ -1496,6 +1496,38 @@
       "params": 2,
       "statements": 6
     },
+    "apps/api/src/logs/hub-log-emitter.spec.ts": {
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 2,
+      "statements": 18
+    },
+    "apps/api/src/logs/hub-log-emitter.ts": {
+      "lines": 190,
+      "functionLines": 20,
+      "complexity": 6,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 2,
+      "statements": 11
+    },
+    "apps/api/src/logs/hub-logs.logger.spec.ts": {
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 1,
+      "params": 2,
+      "statements": 25
+    },
+    "apps/api/src/logs/hub-logs.logger.ts": {
+      "lines": 145,
+      "functionLines": 23,
+      "complexity": 9,
+      "cognitive": 9,
+      "depth": 3,
+      "params": 3,
+      "statements": 8
+    },
     "apps/api/src/logs/logs.client.spec.ts": {
       "complexity": 2,
       "cognitive": 1,
@@ -1558,13 +1590,13 @@
       "statements": 0
     },
     "apps/api/src/main.ts": {
-      "lines": 54,
-      "functionLines": 24,
-      "complexity": 2,
+      "lines": 68,
+      "functionLines": 36,
+      "complexity": 3,
       "cognitive": 1,
       "depth": 0,
       "params": 1,
-      "statements": 9
+      "statements": 13
     },
     "apps/api/src/metadata/cache.ts": {
       "lines": 129,
@@ -5075,8 +5107,8 @@
       "statements": 59
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 472,
-      "functionLines": 365,
+      "lines": 471,
+      "functionLines": 364,
       "complexity": 5,
       "cognitive": 4,
       "depth": 1,
@@ -8069,10 +8101,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.249,
+    "percentage": 0.248,
     "clones": 16,
-    "lines": 77951,
-    "tokens": 443088,
+    "lines": 78301,
+    "tokens": 445241,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -8086,7 +8118,7 @@
         "tokens": 103,
         "lines": 16,
         "instances": 2,
-        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:361-376"
+        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:363-378"
       },
       {
         "key": "0aeede65f13d13a4",
