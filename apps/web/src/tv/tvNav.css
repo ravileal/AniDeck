@@ -92,10 +92,7 @@
 .tv-topnav-settings[data-active='true'] {
   border-color: color-mix(in srgb, var(--tv-brand-to) 60%, transparent);
   color: var(--tv-brand-to);
-  box-shadow:
-    0 0 22px color-mix(in srgb, var(--tv-brand-to) 35%, transparent),
-    0 12px 30px var(--tv-black-45),
-    inset 0 1px 0 var(--tv-light-14);
+  box-shadow: inset 0 1px 0 var(--tv-light-14);
 }
 
 .tv-topnav-brand-img {

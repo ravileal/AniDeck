@@ -103,7 +103,9 @@
   padding: 12px 14px;
   border: 1px solid var(--tv-light-12);
   border-radius: 14px;
-  background-color: color-mix(in srgb, var(--surface) 40%, transparent);
+  background-color: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -116,15 +118,13 @@
   border-color: transparent;
   background:
     linear-gradient(
-        color-mix(in srgb, var(--surface) 66%, transparent),
-        color-mix(in srgb, var(--surface) 52%, transparent)
+        135deg,
+        color-mix(in srgb, var(--tv-brand-from) 16%, var(--surface)),
+        color-mix(in srgb, var(--tv-brand-to) 14%, var(--surface))
       )
       padding-box,
     var(--tv-brand-grad) border-box;
-  box-shadow:
-    0 0 22px color-mix(in srgb, var(--tv-brand-from) 30%, transparent),
-    0 0 32px color-mix(in srgb, var(--tv-brand-to) 18%, transparent),
-    inset 0 1px 0 var(--tv-light-14);
+  box-shadow: none;
 }
 
 .tv-logs-sidebar-item-icon {
