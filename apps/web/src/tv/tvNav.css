@@ -85,8 +85,8 @@
 }
 
 .tv-topnav-settings {
-  -webkit-backdrop-filter: blur(6px) saturate(1.25);
-  backdrop-filter: blur(6px) saturate(1.25);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .tv-topnav-settings[data-active='true'] {
