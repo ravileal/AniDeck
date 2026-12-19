@@ -97,26 +97,30 @@ const TEST_NOW = Date.parse('2026-11-14T12:00:00.000Z');
 /** A whole number of days from the suite's pinned instant: `Em breve`/`Próximo` cannot drift. */
 const inDays = (days: number): string => new Date(TEST_NOW + days * 86_400_000).toISOString();
 
-const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
-  id: 14,
-  seriesId: 2,
-  season: 4,
-  number: 1,
-  title: null,
-  airDate: '2026-10-02T16:53:00.000Z',
-  monitored: true,
-  hasFile: true,
-  watched: false,
-  aired: true,
-  file: null,
-  status: 'imported',
-  download: null,
-  pack: null,
-  synthetic: false,
-  progress: null,
-  thumbUrl: null,
-  ...overrides,
-});
+const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => {
+  const hasFile = overrides.hasFile ?? true;
+  return {
+    id: 14,
+    seriesId: 2,
+    season: 4,
+    number: 1,
+    title: null,
+    airDate: '2026-10-02T16:53:00.000Z',
+    monitored: true,
+    hasFile,
+    watched: false,
+    aired: true,
+    file: null,
+    status: 'imported',
+    download: null,
+    pack: null,
+    synthetic: false,
+    progress: null,
+    thumbUrl: null,
+    playback: hasFile ? { state: 'ready', reason: null } : { state: 'no_file', reason: null },
+    ...overrides,
+  };
+};
 
 const detail = (overrides: Partial<TvSeriesDetail> = {}): TvSeriesDetail => ({
   id: 2,
@@ -1208,8 +1212,16 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(thumbs).toHaveLength(4);
     expect(thumbs[0]?.getAttribute('src')).toContain(`/thumb/${HASH}/0`);
 
-    // T46 §2: every still has a file, so every still says the library state — even E03, whose
-    // subtitle verdict is `live`; a downloaded episode is not "ao vivo". T87: spoken, not painted.
+    // T46 §2 + spec 58: every still has a file and the player answered enabled:true, so after the
+    // reads land every still says the library state — even E03, whose subtitle verdict is `live`;
+    // a downloaded episode is not "ao vivo". T87: spoken, not painted.
+    await waitFor(() =>
+      expect(
+        [...region.querySelectorAll<HTMLElement>('[data-card-id]')]
+          .map((card) => card.getAttribute('aria-label'))
+          .filter((label) => label?.includes('pronto para assistir')),
+      ).toHaveLength(4),
+    );
     const labels = [...region.querySelectorAll<HTMLElement>('[data-card-id]')].map((card) =>
       card.getAttribute('aria-label'),
     );
@@ -1252,6 +1264,13 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     const region = await episodesRegion();
     await waitFor(() => expect(region.querySelectorAll('[data-tv-orb]')).toHaveLength(4));
+    await waitFor(() =>
+      expect(
+        [...region.querySelectorAll<HTMLElement>('[data-tv-orb]')].map((orb) =>
+          orb.getAttribute('data-tv-orb'),
+        ),
+      ).toEqual(['watched', 'progress', 'pending', 'soon']),
+    );
 
     const orbs = [...region.querySelectorAll<HTMLElement>('[data-tv-orb]')];
     expect(orbs.map((orb) => orb.getAttribute('data-tv-orb'))).toEqual([
@@ -5174,8 +5193,22 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
       'unanswered',
       'unanswered',
     ]);
-    expect(rows.every((row) => row.getAttribute('data-playable') === 'true')).toBe(true);
-    // The file's own verbs are still there, and no sentence accuses the player.
+    // Spec 58: a read that has not answered is neutral — no play, no success badge/selo.
+    expect(rows.every((row) => row.getAttribute('data-playable') === 'false')).toBe(true);
+    expect(
+      rows.every(
+        (row) =>
+          row.querySelector('[data-status-tag]')?.getAttribute('data-status-tag') ===
+          'não verificado',
+      ),
+    ).toBe(true);
+    expect(rows.some((row) => (row.getAttribute('aria-label') ?? '').includes('baixado'))).toBe(
+      false,
+    );
+    expect(
+      rows.some((row) => (row.getAttribute('aria-label') ?? '').includes('pronto para assistir')),
+    ).toBe(false);
+    // The file's own verbs (retry + delete) are still there, and no sentence accuses the player.
     expect(nodeOf('[data-delete-id="4:1"]')).not.toBeNull();
     expect(
       seen.filter((text) => /Falhou|player_unavailable|não conseguiu abrir/.test(text)),
@@ -6377,6 +6410,8 @@ describe('<TvSeriesPage /> — re-leitura da temporada no fim do download', () =
               ...row,
               hasFile: true,
               status: 'imported',
+              // Spec 58: the api's fresh DTO carries the persisted verdict ready.
+              playback: { state: 'ready', reason: null },
               download: {
                 ...(row.download as NonNullable<TvEpisode['download']>),
                 state: 'imported',

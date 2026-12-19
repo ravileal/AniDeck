@@ -30,6 +30,11 @@ const CANCEL: EpisodeCardActionSet = Object.freeze(['cancel'] as EpisodeCardActi
 const MONITOR: EpisodeCardActionSet = Object.freeze(['monitor'] as EpisodeCardAction[]);
 const PLAY_CANCEL: EpisodeCardActionSet = Object.freeze(['play', 'cancel'] as EpisodeCardAction[]);
 const PLAY_DELETE: EpisodeCardActionSet = Object.freeze(['play', 'delete'] as EpisodeCardAction[]);
+/** Spec 58: an unverified file is neutral — re-verify (retry), or delete from disk. No play. */
+const RETRY_DELETE: EpisodeCardActionSet = Object.freeze([
+  'retry',
+  'delete',
+] as EpisodeCardAction[]);
 /** A failure offers **two** controls: the card's own OK is the retry, the corner is the info. */
 const INFO_RETRY: EpisodeCardActionSet = Object.freeze(['info', 'retry'] as EpisodeCardAction[]);
 /**
@@ -57,11 +62,11 @@ export const EPISODE_CARD_ACTIONS: Readonly<
   // The one action that leaves this state.
   missing: () => DOWNLOAD,
   /**
-   * A file nobody answered for yet (T83 §1): the file's own verbs, and no failure. `play` is honest
-   * the moment the answer lands (the screen re-asks `/playback` when it is pressed before that), and
-   * the trash is the approved rule for a file on disk.
+   * Spec 58: a file on disk not yet proven playable (`unverified`, or a failed/pending `/playback`
+   * read). Neutral, never success: retry re-verifies playback and refreshes the verdict; delete
+   * stays available for the file on disk. No play until ready + enabled:true.
    */
-  unanswered: () => PLAY_DELETE,
+  unanswered: () => RETRY_DELETE,
   // Queued and not yet accepted by the player: it can still be called off, and it can be watched
   // while it lands when the player already serves it (`playable`, T64).
   preparing: (state) =>

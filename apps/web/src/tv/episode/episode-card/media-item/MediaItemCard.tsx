@@ -118,7 +118,11 @@ export const MediaItemCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
           <StatusTag display={display} />
         </span>
 
-        <EpisodeOrbView display={display} playBusy={playBusy} retry={state.kind === 'failed'} />
+        <EpisodeOrbView
+          display={display}
+          playBusy={playBusy}
+          retry={state.kind === 'failed' || state.kind === 'unanswered'}
+        />
 
         <DoubleButton state={actionState} handlers={handlers} />
       </div>

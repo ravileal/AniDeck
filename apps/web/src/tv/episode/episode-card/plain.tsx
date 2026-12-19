@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { isMoving, transferSentence } from '../../../api/transfer';
-import { failureCopy } from '../copy';
+import { failureCopy, UNVERIFIED_COPY } from '../copy';
 import type { EpisodeCardAction } from '../actions';
 import { actionsFor } from '../actions';
 import type { EpisodeProgress, EpisodeCardState } from '../state';
@@ -85,8 +85,8 @@ const explanationOf = (state: EpisodeCardState): string => {
     case 'missing':
       return 'Sem arquivo';
     case 'unanswered':
-      // The file is there and nobody answered for it yet: no failure to report.
-      return 'Pronto para assistir';
+      // Spec 58: neutral verification/retry row — never "pronto"/success without ready+enabled.
+      return UNVERIFIED_COPY;
     case 'preparing':
       return state.note ?? 'Aguardando o download começar…';
     case 'downloading':

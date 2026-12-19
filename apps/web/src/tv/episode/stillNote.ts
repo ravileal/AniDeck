@@ -51,7 +51,9 @@ export function stillNote(
       return state.note;
     case 'downloaded':
     case 'removing':
+      return null;
     case 'unanswered':
+      // Spec 58: neutral verification/retry row — the status tag speaks, no invented failure.
       return null;
     case 'unavailable':
     case 'missing':

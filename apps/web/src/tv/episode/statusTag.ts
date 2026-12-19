@@ -1,3 +1,4 @@
+import { PLAYER_UNAVAILABLE_TAG, UNVERIFIED_TAG, VERIFYING_TAG } from './copy';
 import type { TvEpisodeRow } from './row';
 import type { EpisodeCardState } from './state';
 
@@ -42,14 +43,18 @@ const settledTag = (row: TvEpisodeRow, state: EpisodeCardState): EpisodeStatusTa
     case 'removing':
       return { text: 'removendo', tone: 'danger' };
     case 'failed':
-      return { text: 'falhou', tone: 'danger' };
+      // Spec 58: a file row whose player is unavailable is an alert in words, never success.
+      return state.hasFile === true
+        ? { text: PLAYER_UNAVAILABLE_TAG, tone: 'danger' }
+        : { text: 'falhou', tone: 'danger' };
     case 'upcoming':
       return row.monitored
         ? { text: 'aguardando lançamento', tone: 'soon' }
         : { text: 'pronto para agendar', tone: 'soon' };
     case 'downloaded':
-    case 'unanswered':
       return { text: 'baixado', tone: 'success' };
+    case 'unanswered':
+      return { text: UNVERIFIED_TAG, tone: 'neutral' };
     default:
       return { text: 'pronto para baixar', tone: 'neutral' };
   }
@@ -81,6 +86,14 @@ export function statusTagOf(
   const downloadPending =
     pending !== null && pending.action === 'download' && pending.phase !== 'error';
   if (downloadPending) return { text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' };
+
+  // Spec 58: retrying playback verification shows a neutral in-progress word, never success.
+  const verifying =
+    pending !== null &&
+    pending.action === 'watch' &&
+    pending.phase !== 'error' &&
+    (row.card.kind === 'unanswered' || (row.card.kind === 'failed' && row.card.hasFile === true));
+  if (verifying) return { text: VERIFYING_TAG, tone: 'neutral' };
 
   return inFlight ?? settledTag(row, row.card);
 }

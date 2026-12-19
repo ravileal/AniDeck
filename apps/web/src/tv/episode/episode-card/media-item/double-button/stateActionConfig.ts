@@ -1,4 +1,5 @@
 import type { EpisodeCardAction } from '../../../actions';
+import { PLAYER_UNAVAILABLE_TAG, UNVERIFIED_TAG } from '../../../copy';
 import { INICIANDO_DOWNLOAD_COPY, type EpisodeStatusTag } from '../../../statusTag';
 import type { EpisodeActionStateName } from '../../service/state';
 
@@ -132,7 +133,16 @@ export const STATE_ACTION_CONFIG: Readonly<
     orb: 'download',
   },
   downloaded: downloadedEntry(),
-  unanswered: downloadedEntry(),
+  /**
+   * Spec 58: a file not yet proven playable is neutral, never the downloaded entry. Primary is the
+   * verification retry (the card's own OK), the corner is the file's delete; no play, no success.
+   */
+  unanswered: {
+    primary: liberado('retry'),
+    secondary: liberado('delete'),
+    tag: tag(UNVERIFIED_TAG, 'neutral'),
+    orb: 'pending',
+  },
   'delete-armed': {
     primary: liberado('play'),
     secondary: liberado('delete', 'armed'),
@@ -153,13 +163,13 @@ export const STATE_ACTION_CONFIG: Readonly<
   'failed-with-file': {
     primary: liberado('retry'),
     secondary: liberado('delete'),
-    tag: tag('falhou', 'danger'),
+    tag: tag(PLAYER_UNAVAILABLE_TAG, 'danger'),
     orb: 'retry',
   },
   'failed-delete-armed': {
     primary: liberado('retry'),
     secondary: liberado('delete', 'armed'),
-    tag: tag('falhou', 'danger'),
+    tag: tag(PLAYER_UNAVAILABLE_TAG, 'danger'),
     orb: 'retry',
   },
   removing: {

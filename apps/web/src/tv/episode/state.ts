@@ -5,7 +5,16 @@ import {
 import type { TransferVerdict } from '../../api/transfer';
 import type { QueuePhase, QueueState } from '../../api/types';
 import { upcomingNote } from './copy';
+import { filePlaybackStep } from './filePlayback';
+import type { EpisodeFilePlayback, EpisodePlaybackAnswer, EpisodeProgress } from './filePlayback';
 import { sampledDownloadStep } from './sampledDownloadStep';
+
+export type {
+  EpisodeFilePlayback,
+  EpisodeFilePlaybackState,
+  EpisodePlaybackAnswer,
+  EpisodeProgress,
+} from './filePlayback';
 
 /**
  * The one state union the episode card renders (`docs/plans/episode-item-refactor.md` §2.1).
@@ -18,13 +27,6 @@ import { sampledDownloadStep } from './sampledDownloadStep';
  *
  * The module is pure: no React, no fetch, no DOM, no clock but the `now` the caller passes.
  */
-
-/** Where playback stopped, as the api derives it (never recomputed here). */
-export interface EpisodeProgress {
-  positionSeconds: number;
-  durationSeconds: number;
-  watched: boolean;
-}
 
 /** `upcoming` — not aired; `unavailable` — aired, nothing to fetch; the rest speak for themselves. */
 export { EPISODE_CARD_KINDS, type EpisodeCardKind } from './episodeKinds';
@@ -40,12 +42,13 @@ export type EpisodeCardState =
   /** Aired, no file, nothing in flight: the only thing to do is download. */
   | { kind: 'missing' }
   /**
-   * A file on disk nobody has asked the player about yet (T83 §1).
+   * A file on disk whose playback readiness is not proven yet (spec 58, legacy `unanswered`).
    *
-   * The absence of an answer is not a refusal: the reviewed bundle painted
-   * `Falhou: player_unavailable` on every file row of a season while its reads were on the wire
-   * (160 of 160 rows, 26–75 ms), and for as long as a failed read went unanswered (87 rows). This
-   * member is the neutral row: the file's own verbs, and no sentence about the player at all.
+   * `EpisodeDTO.playback` says `unverified`, or it says `ready`/is absent while the `/playback`
+   * answer has not arrived or failed (502/timeout). Neither is success: the row is neutral with a
+   * retry (re-verifies playback and refreshes the verdict) and the file's own delete, never
+   * `baixado`, a success seal or play. Absence of an answer is not a refusal either (T83 §1), so no
+   * failure sentence is invented.
    */
   | { kind: 'unanswered' }
   /**
@@ -77,8 +80,9 @@ export type EpisodeCardState =
    * Something broke. `retryable` says whether another download can change the outcome.
    *
    * `hasFile` is the episode's own file presence, carried here so a failure can offer the file's
-   * verbs (the trash) without the card re-reading the episode. `true` is only set by `fileStep`,
-   * where a file on disk met an explicit negative playback answer; a queue failure sets `false`.
+   * verbs (the trash) without the card re-reading the episode. `true` is only set by
+   * `filePlaybackStep`, where a file on disk met an explicit negative playback answer; a queue
+   * failure sets `false`.
    * Optional so a hand-built state from an older caller stays a valid fileless failure.
    */
   | { kind: 'failed'; reason: string; retryable: boolean; hasFile?: boolean };
@@ -97,6 +101,11 @@ export interface EpisodeCardEpisode {
   /** The queue row covering this episode, when there is one (`EpisodeDownloadRefDTO`). */
   download?: EpisodeDownloadRef | null;
   progress?: EpisodeProgress | null;
+  /**
+   * Spec 58: `EpisodeDTO.playback` — the persisted readiness truth. Absence is `unverified`, never
+   * `ready`; only `ready` plus a playable `/playback` answer (`enabled:true`) paints success/play.
+   */
+  playback?: EpisodeFilePlayback | null;
 }
 
 /** The queue row as the card needs it: the derived phase plus the api's own failure sentences. */
@@ -109,16 +118,6 @@ export interface EpisodeDownloadRef {
   prepareError?: string | null;
   /** Why the download ended (T40), when the api carries it on the episode row. */
   lastError?: string | null;
-}
-
-/** The api's playback answer, reduced to the two facts that decide playability. */
-export interface EpisodePlaybackAnswer {
-  /** `false` is the api saying it cannot serve this at all. */
-  enabled: boolean;
-  /** `file` needs the library file on disk; `live` is playable while the torrent still downloads. */
-  mode: 'live' | 'file' | 'none';
-  /** Why there is nothing to play (`no_release`, `player_refused`, `file_missing`, …). */
-  reason?: string | null;
 }
 
 /** The removal the screen currently owns for a card (T70). */
@@ -209,36 +208,6 @@ const calendarStep = (episode: EpisodeCardEpisode, now: number): EpisodeCardStat
 };
 
 /**
- * 3–5. Everything a **file on disk** decides, together, because the three answers only make sense
- * as a set: `downloaded` needs the file *and* a playable answer (a cached "yes" that outlived the
- * file is not playable); a file nobody answered for is **not** a failure (T83 §1) — that is a fact
- * about the screen, never a verdict about the player; and a file with a **negative** answer is the
- * failure, with the backend's own reason and no retry (another download cannot fix a player that
- * refuses the file on disk).
- */
-const fileStep = (
-  input: EpisodeCardInput,
-  answer: EpisodePlaybackAnswer | null,
-): EpisodeCardState | null => {
-  const { episode, playback } = input;
-  if (episode.hasFile !== true) return null;
-  if (answer !== null) {
-    return episode.progress === null || episode.progress === undefined
-      ? { kind: 'downloaded' }
-      : { kind: 'downloaded', progress: episode.progress };
-  }
-  if (playback === null) return { kind: 'unanswered' };
-  const reason = playback.reason?.trim();
-  return {
-    kind: 'failed',
-    reason: reason === undefined || reason === '' ? 'player_unavailable' : reason,
-    retryable: false,
-    // The file is on disk: this failure is the one that can offer the trash (S8.1).
-    hasFile: true,
-  };
-};
-
-/**
  * 6–7. What the queue row says, in the phase's own order: a row that gave up says why and offers
  * the attempt again; bytes moving are cancelable; `importing` is a full bar the queue would refuse
  * to cancel; `queued`/`preparing` carry the api's sentence when it has one.
@@ -305,7 +274,7 @@ export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardStat
   return (
     removalStep(input.removal) ??
     calendarStep(episode, input.now) ??
-    fileStep(input, answer) ??
+    filePlaybackStep(episode, playback, answer) ??
     queueStep(input, isWatchableNow(episode.hasFile === true, answer)) ??
     nothingToGrabStep(episode, playback) ?? { kind: 'missing' }
   );

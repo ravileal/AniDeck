@@ -65,6 +65,7 @@ const setup = (series: unknown = null) => {
   const setPending = vi.fn();
   const setFlash = vi.fn();
   const invalidate = vi.fn();
+  const reverify = vi.fn().mockResolvedValue(undefined);
   const reload = vi.fn();
   const refreshDetail = vi.fn().mockResolvedValue(null);
   const playbackOf = vi.fn().mockReturnValue(null);
@@ -82,6 +83,7 @@ const setup = (series: unknown = null) => {
       removingRef,
       noticeKeyRef,
       invalidate,
+      reverify,
       reload,
       refreshDetail,
       playbackOf,
@@ -94,6 +96,7 @@ const setup = (series: unknown = null) => {
     setPending,
     setFlash,
     invalidate,
+    reverify,
     reload,
     refreshDetail,
     playbackOf,
@@ -388,9 +391,15 @@ describe('useEpisodeActions', () => {
     );
   });
 
-  it('forgets the answer on a retry of a refused file, and does nothing while the row is leaving', () => {
+  it('spec 58: retry of a refused/unverified file re-verifies playback with a visible wait', async () => {
+    let settle!: () => void;
+    const held = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
     const screen = setup();
+    screen.reverify.mockReturnValueOnce(held);
 
+    // ANTES: neutro/falho com arquivo, sem play; o retry dispara a re-verificação.
     act(() =>
       screen.result.current.retryRow(
         row({
@@ -399,21 +408,40 @@ describe('useEpisodeActions', () => {
         }),
       ),
     );
-    expect(screen.setPending).toHaveBeenCalledWith(null);
-    expect(screen.invalidate).toHaveBeenCalledWith(14);
+    expect(screen.reverify).toHaveBeenCalledWith(14);
+    expect(screen.setPending).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'S01E01', phase: 'waiting', action: 'watch' }),
+    );
     expect(spies.startWatch).not.toHaveBeenCalled();
 
-    screen.invalidate.mockClear();
-    screen.removingRef.current = 'S01E01';
+    // DURANTE: a verificação em voo não abre play nem limpa a linha antes de responder.
+    expect(screen.setPending).not.toHaveBeenCalledWith(null);
+    await act(async () => {
+      settle();
+      await held;
+    });
+    // DEPOIS: a linha de espera fecha; a UI pinta o verdict que o refresh trouxe.
+    expect(screen.setPending).toHaveBeenLastCalledWith(null);
+
+    // Um retry duplicado em voo não gera segunda verificação.
+    const again = setup();
+    again.reverify.mockReturnValueOnce(new Promise<void>(() => {}));
+    act(() => {
+      const target = row({
+        hasFile: true,
+        card: { kind: 'unanswered' },
+      });
+      again.result.current.retryRow(target);
+      again.result.current.retryRow(target);
+    });
+    expect(again.reverify).toHaveBeenCalledTimes(1);
+
+    const leaving = setup();
+    leaving.removingRef.current = 'S01E01';
     act(() =>
-      screen.result.current.retryRow(
-        row({
-          hasFile: true,
-          card: { kind: 'failed', reason: 'player_refused', retryable: false },
-        }),
-      ),
+      leaving.result.current.retryRow(row({ hasFile: true, card: { kind: 'unanswered' } })),
     );
-    expect(screen.invalidate).not.toHaveBeenCalled();
+    expect(leaving.reverify).not.toHaveBeenCalled();
   });
 
   it('retries a failed download through the download path, not the player (B1)', async () => {
@@ -436,13 +464,22 @@ describe('useEpisodeActions', () => {
     );
   });
 
-  it('opens the player through an answer that grants play, else asks the api', () => {
+  it('opens the player only through a playable answer; neutral/unverified retries instead', () => {
     const screen = setup();
 
+    // Spec 58: downloaded (ready + enabled) is the play state.
+    act(() =>
+      screen.result.current.activateRow(row({ card: { kind: 'downloaded' }, answer: {} as never })),
+    );
+    expect(spies.openPlayer).toHaveBeenCalledTimes(1);
+    expect(spies.startWatch).not.toHaveBeenCalled();
+
+    // unanswered is neutral: its OK re-verifies playback, never starts a watch/download.
     act(() =>
       screen.result.current.activateRow(row({ card: { kind: 'unanswered' }, answer: {} as never })),
     );
     expect(spies.openPlayer).toHaveBeenCalledTimes(1);
+    expect(screen.reverify).toHaveBeenCalledWith(14);
     expect(spies.startWatch).not.toHaveBeenCalled();
 
     act(() => screen.result.current.activateRow(row({ card: { kind: 'missing' } })));

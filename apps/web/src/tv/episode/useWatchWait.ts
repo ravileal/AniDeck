@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { PlaybackDTO, TorrentProgressDTO } from '../../api/types';
 import { indexProgress, openQueueStream } from '../../api/queueStream';
-import { playbackTarget } from '../../player/playbackTarget';
 import {
   WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
   WATCH_STALL_MESSAGE,
+  isPlaybackReadyForWatch,
   watchFailureReason,
   watchPollVerdict,
   watchProgressSample,
@@ -180,7 +180,9 @@ export function useWatchWait({ seriesId, alive, onFailure }: UseWatchWaitOptions
         // started is the one that said there was nothing to open.
         const playback = await fetchEpisodePlayback(target.episodeId);
         if (!stillWatching()) return;
-        if (playback !== null && playbackTarget(playback) !== null) {
+        // Spec 58: `imported`/`has_file=true` only earns the `/playback` read; the player opens
+        // only on a ready answer (enabled:true, mountable target, no unverified/refused reason).
+        if (isPlaybackReadyForWatch(playback)) {
           stop();
           onPlayable(playback);
           return;

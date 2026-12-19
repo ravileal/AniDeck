@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { RefObject } from 'react';
-import { isPlayablePlayback } from '../seriesNavigation';
+import { isPlaybackReadyForWatch } from '../focus/series/watch';
 import { PREPARING_PLAYER_COPY } from '../episode/episode-card/service/copy';
 import type { TvEpisodeRow } from '../episode/row';
 import type { WatchWait } from '../episode/useWatchWait';
@@ -72,7 +72,7 @@ export function useStartWatch(options: StartWatchOptions): (row: TvEpisodeRow) =
         const answer = await watchEpisode(seriesId, row.season, row.number);
         if (!alive.current) return;
         if (blocked(row.key) || !tokenIs(row.key, token)) return;
-        if (isPlayablePlayback(answer.playback)) {
+        if (isPlaybackReadyForWatch(answer.playback)) {
           openPlayer({ ...row, answer: answer.playback });
           return;
         }

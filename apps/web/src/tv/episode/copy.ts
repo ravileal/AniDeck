@@ -17,6 +17,12 @@
 /** The generic sentence for a failure nobody mapped: still a sentence, never a code. */
 export const FALLBACK_FAILURE_COPY = 'Não foi possível concluir esta ação.';
 
+/** Spec 58: neutral copy for a file whose playback readiness is not proven yet. */
+export const UNVERIFIED_COPY = 'Ainda não verificado';
+export const UNVERIFIED_TAG = 'não verificado';
+export const VERIFYING_TAG = 'verificando';
+export const PLAYER_UNAVAILABLE_TAG = 'player indisponível';
+
 /**
  * One sentence per reason the api can send.
  *
@@ -27,6 +33,7 @@ export const FALLBACK_FAILURE_COPY = 'Não foi possível concluir esta ação.';
 const FAILURE_COPY: Readonly<Record<string, string>> = Object.freeze({
   // The player could not be reached or could not open the file (T47 probes and T71 preparation).
   player_unavailable: 'O player não conseguiu abrir este episódio.',
+  player_unverified: 'Este episódio ainda não foi verificado pelo player.',
   player_unreachable: 'O player não respondeu.',
   player_refused: 'O player recusou este arquivo.',
   player_not_ready: 'O player ainda está preparando este arquivo.',

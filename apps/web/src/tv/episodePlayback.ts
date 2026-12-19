@@ -40,25 +40,39 @@ export function hasLiveDownload(episode: Pick<TvEpisode, 'download'>): boolean {
 }
 
 /**
+ * The persisted playback verdict, as the cache identity sees it (spec 58).
+ *
+ * The DTO state/reason is part of the identity on purpose: retrying a probe changes the verdict
+ * while the episode id, file and queue row stay the same, and a cached `/playback` answer read
+ * before the verdict must be dropped instead of painting the old (or invented) readiness.
+ */
+const playbackVerdictOf = (episode: Pick<TvEpisode, 'playback'>): string => {
+  const state = episode.playback?.state ?? 'unverified';
+  const reason = episode.playback?.reason ?? null;
+  return reason === null ? state : `${state}:${reason}`;
+};
+
+/**
  * What identifies the playback answer of one episode.
  *
  * `null` means the question is not worth asking (no persisted row, or neither a file nor a queue row
- * behind it). Otherwise: `id:file|live:<queue state>|<phase>` — every fact a mutation changes while
- * the screen is open, so a delete, an import or a queued grab is a *different* answer.
+ * behind it). Otherwise: `id:file|live:<queue state>|<phase>:<verdict>` — every fact a mutation
+ * changes while the screen is open, so a delete, an import, a queued grab or a new playback verdict
+ * is a *different* answer.
  */
 export function episodePlaybackKey(
-  episode: Pick<TvEpisode, 'id' | 'hasFile' | 'download'>,
+  episode: Pick<TvEpisode, 'id' | 'hasFile' | 'download' | 'playback'>,
 ): string | null {
   if (episode.id === null) return null;
   const download = episode.download ?? null;
   if (episode.hasFile !== true && download === null) return null;
   const queue = download === null ? 'none' : `${download.state}|${download.phase ?? ''}`;
-  return `${episode.id}:${episode.hasFile === true ? 'file' : 'live'}:${queue}`;
+  return `${episode.id}:${episode.hasFile === true ? 'file' : 'live'}:${queue}:${playbackVerdictOf(episode)}`;
 }
 
 /** The identities of a season, in the order the list shows it. */
 export function playbackIdentities(
-  episodes: readonly Pick<TvEpisode, 'id' | 'hasFile' | 'download'>[],
+  episodes: readonly Pick<TvEpisode, 'id' | 'hasFile' | 'download' | 'playback'>[],
 ): ReadonlyMap<number, string> {
   const identities = new Map<number, string>();
   for (const episode of episodes) {
@@ -103,7 +117,7 @@ export function mergePlaybackAnswers(
  */
 export function playbackFor(
   entries: Readonly<Record<number, PlaybackEntry>>,
-  episode: Pick<TvEpisode, 'id' | 'hasFile' | 'download'>,
+  episode: Pick<TvEpisode, 'id' | 'hasFile' | 'download' | 'playback'>,
 ): PlaybackDTO | null {
   const { id } = episode;
   if (id === null) return null;

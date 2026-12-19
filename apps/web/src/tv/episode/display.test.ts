@@ -18,26 +18,30 @@ const PAST = '2026-10-02T16:53:00.000Z';
 /** 27/11 on the device's calendar, at local noon. */
 const SOON = new Date(2026, 10, 27, 12, 0, 0).toISOString();
 
-const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
-  id: 14,
-  seriesId: 2,
-  season: 4,
-  number: 1,
-  title: null,
-  airDate: PAST,
-  monitored: true,
-  hasFile: true,
-  watched: false,
-  aired: true,
-  file: null,
-  status: 'imported',
-  download: null,
-  pack: null,
-  synthetic: false,
-  progress: null,
-  thumbUrl: 'http://player.local:8498/thumb/hash/0?t=144',
-  ...overrides,
-});
+const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => {
+  const hasFile = overrides.hasFile ?? true;
+  return {
+    id: 14,
+    seriesId: 2,
+    season: 4,
+    number: 1,
+    title: null,
+    airDate: PAST,
+    monitored: true,
+    hasFile,
+    watched: false,
+    aired: true,
+    file: null,
+    status: 'imported',
+    download: null,
+    pack: null,
+    synthetic: false,
+    progress: null,
+    thumbUrl: 'http://player.local:8498/thumb/hash/0?t=144',
+    playback: hasFile ? { state: 'ready', reason: null } : { state: 'no_file', reason: null },
+    ...overrides,
+  };
+};
 
 const playing = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   enabled: true,
@@ -214,10 +218,17 @@ describe('the success badge is part of the resolved state (T84 §1)', () => {
     expect(display.seal).toBeNull();
   });
 
-  it('keeps the badge for a file nobody has answered for yet (unanswered is not a failure)', () => {
+  it('spec 58: unverified/no-answer file is neutral — no success badge, no play, delete remains', () => {
     const display = displayOf({ hasFile: true }, null);
     expect(display.note).toBeNull();
-    expect(display.seal).toEqual({ label: 'pronto para assistir', tone: 'success' });
+    expect(display.seal).toBeNull();
+    expect(display.tag).toEqual({ text: 'não verificado', tone: 'neutral' });
+    expect(display.label).not.toContain('pronto para assistir');
+    expect(display.label).not.toContain('baixado');
+    const row = episodeRow(episode({ hasFile: true }), null, NOW);
+    expect(row.playable).toBe(false);
+    expect(row.controls).toContain('delete');
+    expect(row.controls).not.toContain('play');
   });
 
   it('keeps the badge for a file the player proved it can open', () => {
@@ -384,11 +395,14 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     'removendo',
     'cancelando',
     'falhou',
+    'player indisponível',
+    'verificando',
     'baixando',
     'Iniciando download',
     'aguardando lançamento',
     'pronto para agendar',
     'baixado',
+    'não verificado',
     'pronto para baixar',
   ] as const;
 
@@ -462,7 +476,7 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
       'Iniciando download',
     ],
     ['downloaded', displayOf(), 'baixado'],
-    ['unanswered', displayOf({}, null), 'baixado'],
+    ['unanswered', displayOf({}, null), 'não verificado'],
     [
       'removing',
       displayOf({}, playing(), { removal: { active: true, undoOpen: false, busy: false } }),

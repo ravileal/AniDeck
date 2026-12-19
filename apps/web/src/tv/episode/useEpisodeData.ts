@@ -4,7 +4,12 @@ import type { PlaybackDTO } from '../../api/types';
 import { useApi } from '../../state/useApi';
 import { fetchEpisodePlayback, fetchTvSeries } from '../tvSeriesApi';
 import type { TvEpisode, TvSeriesDetail } from '../tvSeriesApi';
-import { mergePlaybackAnswers, playbackFor, playbackIdentities } from '../episodePlayback';
+import {
+  episodePlaybackKey,
+  mergePlaybackAnswers,
+  playbackFor,
+  playbackIdentities,
+} from '../episodePlayback';
 import type { PlaybackAnswer, PlaybackEntry } from '../episodePlayback';
 
 /**
@@ -83,6 +88,12 @@ export interface EpisodeData {
   playbackOf: (episode: Pick<TvEpisode, 'id' | 'hasFile' | 'download'>) => PlaybackDTO | null;
   /** Forget one episode's answer (a mutation changed it) and read that one again. */
   invalidate: (episodeId: number | null) => void;
+  /**
+   * Spec 58: re-verify playback for one file. Reads `/playback` first (the api probes the file and
+   * persists the verdict), then re-reads the season so `EpisodeDTO.playback` carries the fresh
+   * verdict, and stores the answer under the new identity (state/verdict included in the key).
+   */
+  reverify: (episodeId: number | null) => Promise<void>;
 }
 
 /**
@@ -138,6 +149,7 @@ export function useEpisodeData(
    * retry. The retry loop below belongs to `/playback` only and is never used for the season.
    */
   const detail = useApi((signal) => fetchTvSeries(seriesId, { signal }), [seriesId]);
+  const { refresh: refreshSeason } = detail;
   const series = detail.data;
 
   const episodes = useMemo<TvEpisode[]>(() => sortedEpisodes(series?.episodes ?? []), [series]);
@@ -233,6 +245,43 @@ export function useEpisodeData(
     setGeneration((current) => current + 1);
   }, []);
 
+  /**
+   * Spec 58 retry: first the fresh `/playback` read (which makes the api probe/persist the verdict),
+   * then the season read, then the cache entry is keyed by the refreshed episode identity (which
+   * includes playback state/reason). The UI moves to ready as soon as the verdict makes both halves
+   * agree; a failed read leaves the row unanswered and schedules the normal retry.
+   */
+  const reverify = useCallback(
+    async (episodeId: number | null): Promise<void> => {
+      if (episodeId === null) return;
+      const key = identitiesRef.current.get(episodeId);
+      if (key === undefined) return;
+      // Drop the stale answer before the probe so nothing from before the retry can paint.
+      setPlaybacks((current) => {
+        if (current[episodeId] === undefined) return current;
+        const next = { ...current };
+        delete next[episodeId];
+        return next;
+      });
+      const answer = await readPlayback(episodeId, key, readTimeoutMs);
+      const fresh = await refreshSeason();
+      const freshEpisode =
+        fresh === null ? undefined : fresh.episodes.find((episode) => episode.id === episodeId);
+      const nextKey = freshEpisode === undefined ? null : episodePlaybackKey(freshEpisode);
+      failedRounds.current = 0;
+      setPlaybacks((current) => {
+        const next = { ...current };
+        if (next[episodeId]?.key !== nextKey) delete next[episodeId];
+        if (answer.playback !== null && nextKey !== null) {
+          next[episodeId] = { key: nextKey, playback: answer.playback };
+        }
+        return next;
+      });
+      if (answer.playback === null) setGeneration((current) => current + 1);
+    },
+    [readTimeoutMs, refreshSeason],
+  );
+
   return {
     series,
     episodes,
@@ -245,5 +294,6 @@ export function useEpisodeData(
     refresh: detail.refresh,
     playbackOf,
     invalidate,
+    reverify,
   };
 }

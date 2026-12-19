@@ -64,6 +64,8 @@ export interface EpisodeActionOptions {
   noticeKeyRef: RefObject<string | null>;
   /** Forgets one episode's answer, because the write just changed it. */
   invalidate: (episodeId: number | null) => void;
+  /** Spec 58: re-verifies playback (fresh `/playback` probe + season verdict refresh). */
+  reverify: (episodeId: number | null) => Promise<void>;
   /** Re-reads the season: the row then paints the download that really exists. */
   reload: () => void;
   /** The same read, answered: the answer a cancel waits for before it unblocks. */
@@ -106,6 +108,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     removingRef,
     noticeKeyRef,
     invalidate,
+    reverify,
     reload,
     refreshDetail,
     playbackOf,
@@ -358,12 +361,16 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     ],
   );
 
-  /** `Tentar de novo`: a failed download refaz o `POST …/watch`; um arquivo recusado só relê. */
+  /**
+   * `Tentar de novo`: a failed download refaz o `POST …/watch`; a file whose readiness is neutral or
+   * was refused re-verifies playback (spec 58: fresh `/playback` probe + season verdict refresh,
+   * clearing the cached answer keyed by the old verdict). The wait is visible while it runs.
+   */
   const retryRow = useCallback(
     (row: TvEpisodeRow): void => {
       if (removingRef.current === row.key) return;
+      if (retryInFlight.current.has(row.key)) return;
       if (row.card.kind === 'failed' && row.card.retryable === true) {
-        if (retryInFlight.current.has(row.key)) return;
         retryInFlight.current.add(row.key);
         const deps = {
           performWatch: async () => {
@@ -376,22 +383,37 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
         });
         return;
       }
-      setPending(null);
-      invalidate(row.episodeId);
+      retryInFlight.current.add(row.key);
+      setPending({
+        key: row.key,
+        phase: 'waiting',
+        action: 'watch',
+        message: 'Verificando o player…',
+      });
+      void reverify(row.episodeId)
+        .catch(() => undefined)
+        .finally(() => {
+          retryInFlight.current.delete(row.key);
+          if (alive.current === true) setPending(null);
+        });
     },
-    [context, downloadOnly, invalidate, removingRef, setPending],
+    [alive, context, downloadOnly, removingRef, reverify, setPending],
   );
-  /** The OK of a row (T83 §1, T87): play through the answer it has, else ask the api for it. */
+  /** The OK of a row (T83 §1, T87, spec 58): play only when ready; retry a neutral/refused file. */
   const activateRow = useCallback(
     (row: TvEpisodeRow): void => {
       if (cancelOwns(row.key)) return;
+      if (allows(row.card, 'retry') && !allows(row.card, 'play')) {
+        retryRow(row);
+        return;
+      }
       if (allows(row.card, 'play') && row.answer !== null) {
         openPlayer(row);
         return;
       }
       void startWatch(row);
     },
-    [cancelOwns, openPlayer, startWatch],
+    [cancelOwns, openPlayer, retryRow, startWatch],
   );
 
   // The future episode's toggle: one PATCH, the row's corner shows the write, the season re-reads.

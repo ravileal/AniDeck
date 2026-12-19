@@ -146,11 +146,14 @@ describe('what each kind puts on the card', () => {
     expect(explanation(card)).toBe('Sem arquivo');
   });
 
-  it('unanswered: a file nobody answered for yet is not a failure', () => {
+  it('unanswered: spec 58 neutral verification row — retry + delete, no play, no pronto', () => {
     const card = renderCard(state('unanswered'));
-    // The file's own verbs, and no sentence about the player refusing anything (T83 §1).
-    expect(actionsRendered(card)).toEqual(['play', 'delete']);
-    expect(explanation(card)).toBe('Pronto para assistir');
+    // Positivo: retry da verificação e exclusão do arquivo em disco.
+    expect(actionsRendered(card)).toEqual(['retry', 'delete']);
+    expect(explanation(card)).toBe('Ainda não verificado');
+    // Negativo: sem play, sem sucesso, sem inventar falha do player.
+    expect(actionsRendered(card)).not.toContain('play');
+    expect(card.textContent).not.toContain('Pronto para assistir');
     expect(card.textContent).not.toMatch(/Falhou|player_unavailable/);
     expect(card.getAttribute('data-reason')).toBeNull();
   });
@@ -515,16 +518,19 @@ describe('the still skin', () => {
   });
 
   /**
-   * T83 §1 on the still: the file's own verbs while nobody has answered for it, and no sentence
-   * about a player that was never asked.
+   * Spec 58 on the still: a file with no proven readiness is neutral — retry + trash, never play
+   * or success, and no invented player failure.
    */
-  it('unanswered: play and the trash, and not one word about a failure', () => {
+  it('unanswered: neutral retry and the trash, no play and no success', () => {
     const node = renderStill(state('unanswered'));
     expect(node.getAttribute('data-episode-state')).toBe('unanswered');
-    expect(node.getAttribute('data-playable')).toBe('true');
+    expect(node.getAttribute('data-playable')).toBe('false');
     expect(corner(node, 'delete')).not.toBeNull();
     expect(corner(node, 'download')).toBeNull();
+    expect(corner(node, 'play')).toBeNull();
+    expect(node.querySelector('[data-tv-orb]')?.getAttribute('data-tv-orb')).toBe('retry');
     expect(node.textContent).not.toMatch(/Falhou|player_unavailable/);
+    expect(node.textContent).not.toContain('baixado');
     expect(node.hasAttribute('data-reason')).toBe(false);
   });
 

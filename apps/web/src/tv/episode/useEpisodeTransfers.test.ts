@@ -120,6 +120,7 @@ const episode: TvEpisode = {
   synthetic: false,
   progress: null,
   thumbUrl: null,
+  playback: { state: 'no_file', reason: null },
 };
 
 interface StreamRecord {
@@ -226,12 +227,19 @@ describe('useEpisodeTransfers — the terminal transition keeps the last proven 
     jumpedAt: null,
   });
 
-  const inFlight = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
-    ...episode,
-    status: 'downloading',
-    download: downloadRef(),
-    ...overrides,
-  });
+  const inFlight = (overrides: Partial<TvEpisode> = {}): TvEpisode => {
+    const hasFile = overrides.hasFile === true;
+    return {
+      ...episode,
+      status: 'downloading',
+      download: downloadRef(),
+      ...overrides,
+      playback: overrides.playback ?? {
+        state: hasFile ? 'ready' : 'no_file',
+        reason: null,
+      },
+    };
+  };
 
   const file = (number: number) => ({
     episode: number,
@@ -409,12 +417,19 @@ describe('useEpisodeTransfers — the arrived frame keeps the terminal proof (S3
     jumpedAt: null,
   });
 
-  const inFlight = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
-    ...episode,
-    status: 'downloading',
-    download: downloadRef(),
-    ...overrides,
-  });
+  const inFlight = (overrides: Partial<TvEpisode> = {}): TvEpisode => {
+    const hasFile = overrides.hasFile === true;
+    return {
+      ...episode,
+      status: 'downloading',
+      download: downloadRef(),
+      ...overrides,
+      playback: overrides.playback ?? {
+        state: hasFile ? 'ready' : 'no_file',
+        reason: null,
+      },
+    };
+  };
 
   const file = (number: number) => ({
     episode: number,

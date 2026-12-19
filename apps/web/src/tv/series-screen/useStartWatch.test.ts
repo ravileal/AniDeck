@@ -213,6 +213,27 @@ describe('useStartWatch — cancel/removal against a late POST answer (A1/A5)', 
 });
 
 describe('useStartWatch — failure and identity guards', () => {
+  it('spec 58: a watch answer whose playback is not ready never opens the player', async () => {
+    // enabled:true but the reason still names an unready file: not ready to open.
+    watch.mockResolvedValueOnce({
+      status: 200,
+      queueItemId: null,
+      state: null,
+      timedOut: false,
+      playback: { ...playable(), reason: 'library_file,player_unverified' },
+    } as never);
+    const screen = setup();
+
+    await act(async () => {
+      await screen.hook.result.current(row());
+    });
+    expect(screen.openPlayer).not.toHaveBeenCalled();
+    expect(screen.beginWait).toHaveBeenCalledTimes(1);
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({ key: 'S01E01', phase: 'waiting', action: 'watch' }),
+    );
+  });
+
   it('a failed POST names the reason only while the row is still owned', async () => {
     watch.mockRejectedValueOnce(new Error('api fora'));
     const screen = setup();

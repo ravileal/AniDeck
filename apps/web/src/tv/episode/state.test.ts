@@ -29,16 +29,20 @@ const PAST = '2026-10-02T16:53:00.000Z';
 /** Still ahead of {@link NOW}. */
 const FUTURE = '2026-12-01T09:00:00.000Z';
 
-const episode = (overrides: Partial<EpisodeCardEpisode> = {}): EpisodeCardEpisode => ({
-  id: 14,
-  aired: true,
-  airDate: PAST,
-  monitored: false,
-  hasFile: false,
-  download: null,
-  progress: null,
-  ...overrides,
-});
+const episode = (overrides: Partial<EpisodeCardEpisode> = {}): EpisodeCardEpisode => {
+  const hasFile = overrides.hasFile === true;
+  return {
+    id: 14,
+    aired: true,
+    airDate: PAST,
+    monitored: false,
+    hasFile,
+    download: null,
+    progress: null,
+    playback: hasFile ? { state: 'ready', reason: null } : { state: 'no_file', reason: null },
+    ...overrides,
+  };
+};
 
 /** The player proved it can open the file. */
 const playing = (overrides: Partial<EpisodePlaybackAnswer> = {}): EpisodePlaybackAnswer => ({
@@ -184,9 +188,9 @@ describe('failed — a file the player refuses, a wait that broke', () => {
   it('is not failed when the file is on disk and nobody asked the player yet', () => {
     const state = derive({ episode: episode({ hasFile: true }), playback: null });
     expect(state).toEqual({ kind: 'unanswered' });
-    // The neutral row: the file is there, so the verbs of the file are there, and no sentence says
-    // the player refused anything.
-    expect(actionsFor(state)).toEqual(['play', 'delete']);
+    // Spec 58: the neutral row offers verification retry + delete, never play/success.
+    expect(actionsFor(state)).toEqual(['retry', 'delete']);
+    expect(actionsFor(state)).not.toContain('play');
   });
 
   it('is not failed when the read itself failed — the answer never arrived', () => {

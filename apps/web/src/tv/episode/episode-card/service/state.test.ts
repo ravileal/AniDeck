@@ -194,9 +194,9 @@ describe('deriveActionState — dados', () => {
     expect(derive(failed)).toMatchObject({ reason: 'player_unavailable', playable: false });
   });
 
-  it('downloaded/unanswered são playable; missing não é', () => {
+  it('downloaded é playable; unanswered (spec 58) e missing não são', () => {
     expect(derive(downloaded).playable).toBe(true);
-    expect(derive(unanswered).playable).toBe(true);
+    expect(derive(unanswered).playable).toBe(false);
     expect(derive(missing)).toMatchObject({ playable: false, cancelable: false, percent: null });
   });
 

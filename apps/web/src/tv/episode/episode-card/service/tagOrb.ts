@@ -1,3 +1,4 @@
+import { UNVERIFIED_TAG } from '../../copy';
 import { INICIANDO_DOWNLOAD_COPY, type EpisodeStatusTag } from '../../statusTag';
 import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
 import type { EpisodeActionState } from './state';
@@ -38,8 +39,9 @@ function inheritedTag(state: EpisodeActionState): EpisodeStatusTag | null {
     case 'preparing':
       return { text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' };
     case 'downloaded':
-    case 'unanswered':
       return { text: 'baixado', tone: 'success' };
+    case 'unanswered':
+      return { text: UNVERIFIED_TAG, tone: 'neutral' };
     case 'upcoming':
       return soonTag(state);
     case 'failed':
@@ -72,8 +74,9 @@ export function orbOf(state: EpisodeActionState): string {
       case 'downloading':
         return 'download';
       case 'downloaded':
-      case 'unanswered':
         return 'play';
+      case 'unanswered':
+        return 'pending';
       default:
         break;
     }
