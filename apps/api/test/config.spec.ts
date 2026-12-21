@@ -21,6 +21,25 @@ describe('loadConfig', () => {
     });
     expect(config.version).toMatch(/^\d+\.\d+\.\d+/);
     expect(config).toEqual(expect.objectContaining({ ...CONFIG_DEFAULTS }));
+    expect(config.hubLogsToken).toBe('');
+  });
+
+  it('reads HUB_LOGS_TOKEN, keeping a blank value unset and never leaking it in /config', () => {
+    expect(loadConfig({ HUB_LOGS_TOKEN: '  logs-secret  ' }).hubLogsToken).toBe('logs-secret');
+    expect(loadConfig({ HUB_LOGS_TOKEN: '   ' }).hubLogsToken).toBe('');
+  });
+
+  it('reads APP_VERSION as the canonical version and normalizes a v-prefixed tag', () => {
+    expect(loadConfig({ APP_VERSION: 'v1.12.4' }).version).toBe('1.12.4');
+    expect(loadConfig({ APP_VERSION: '1.12.4-beta.1' }).version).toBe('1.12.4-beta.1');
+    // blank/empty stays unset, so compose ${APP_VERSION:-} falls back to package.json
+    expect(loadConfig({ APP_VERSION: '  ' }).version).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it('fails the boot naming APP_VERSION when it is not a semantic version', () => {
+    expect(() => loadConfig({ APP_VERSION: 'latest' })).toThrow(
+      /APP_VERSION must be a semantic version/,
+    );
   });
 
   it('coerces numbers and keeps explicit values', () => {

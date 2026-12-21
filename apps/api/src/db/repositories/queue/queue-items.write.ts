@@ -12,7 +12,7 @@ import type {
   QueueTransitionOptions,
 } from '../../types.js';
 import { isPrepareState, isQueueState } from '../../types.js';
-import { ITEMS, TRANSITIONS } from './queue-schema.js';
+import { ITEMS, OUTBOX, TRANSITIONS } from './queue-schema.js';
 import { QueueStore } from './queue-store.js';
 
 /**
@@ -25,6 +25,26 @@ import { QueueStore } from './queue-store.js';
 export interface QueueItemLookup {
   findById(id: string): Promise<QueueItem | null>;
 }
+
+/**
+ * Writes the queue row plus its creation transition inside an existing transaction; shared with
+ * the durable outbox's atomic enqueue so both tables commit or roll back together.
+ */
+export const insertQueueItemWithCreationTransition = async (
+  trx: Knex.Transaction,
+  row: QueueItemRow,
+  state: QueueState,
+  timestamp: string,
+): Promise<void> => {
+  await trx(ITEMS).insert(row);
+  await trx(TRANSITIONS).insert({
+    queue_item_id: row.id,
+    from_state: null,
+    to_state: state,
+    event_id: null,
+    at: timestamp,
+  });
+};
 
 /**
  * The write side of `queue_items`: every state is validated against the plan's enum before a row is
@@ -47,14 +67,7 @@ export class QueueItemWrites extends QueueStore {
     const row = buildQueueItemRow(input, state, timestamp);
 
     await this.db.transaction(async (trx) => {
-      await trx(ITEMS).insert(row);
-      await trx(TRANSITIONS).insert({
-        queue_item_id: row.id,
-        from_state: null,
-        to_state: state,
-        event_id: null,
-        at: timestamp,
-      });
+      await insertQueueItemWithCreationTransition(trx, row, state, timestamp);
     });
 
     const created = await this.readBack(row.id);
@@ -93,7 +106,61 @@ export class QueueItemWrites extends QueueStore {
         event_id: options.eventId ?? null,
         at: timestamp,
       });
+      // Spec 59: cancelling a row retires its pending outbox in the same transaction, so a
+      // concurrent worker can never publish the cancelled download afterwards.
+      if (to === 'cancelled') {
+        await trx(OUTBOX)
+          .where('queue_item_id', id)
+          .where('state', 'pending')
+          .update({ state: 'cancelled', updated_at: timestamp });
+      }
     });
+
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
+  }
+
+  /**
+   * Spec 59 conditional transition: moves the row only while it is still in `expected`, so an
+   * audit written after a publish can never resurrect a row another request cancelled meanwhile.
+   * Returns `null` when the id is unknown or the state already moved.
+   */
+  async transitionFrom(
+    id: string,
+    expected: QueueState,
+    to: QueueState,
+    options: QueueTransitionOptions = {},
+  ): Promise<QueueItem | null> {
+    if (!isQueueState(to)) throw new InvalidQueueStateError(to);
+
+    const timestamp = nowIso();
+    const changed = await this.db.transaction(async (trx) => {
+      const current = await trx<QueueItemRow>(ITEMS).where('id', id).first();
+      if (current === undefined || current.state !== expected) return false;
+
+      const changes: Partial<QueueItemRow> = { state: to, updated_at: timestamp };
+      if (options.lastError !== undefined) changes.last_error = options.lastError;
+      if (options.bumpAttempts === true) changes.attempts = current.attempts + 1;
+
+      const updated = await trx(ITEMS).where('id', id).where('state', expected).update(changes);
+      if (updated === 0) return false;
+      await trx(TRANSITIONS).insert({
+        queue_item_id: id,
+        from_state: expected,
+        to_state: to,
+        event_id: options.eventId ?? null,
+        at: timestamp,
+      });
+      if (to === 'cancelled') {
+        await trx(OUTBOX)
+          .where('queue_item_id', id)
+          .where('state', 'pending')
+          .update({ state: 'cancelled', updated_at: timestamp });
+      }
+      return true;
+    });
+    if (!changed) return null;
 
     const item = await this.findById(id);
     this.mutated();

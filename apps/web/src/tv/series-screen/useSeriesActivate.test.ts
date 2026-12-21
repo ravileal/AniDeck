@@ -96,7 +96,7 @@ describe('useSeriesActivate', () => {
 
   it('downloads from an entered download corner instead of opening the player', () => {
     const screen = setup({
-      rows: [row({ card: { kind: 'unanswered' }, answer: { enabled: true } as never })],
+      rows: [row()],
       entry: { key: 'S04E01', verb: 'download' },
     });
     screen.activate({ row: EPISODE_ROW, index: 0 }, 'key');
@@ -104,10 +104,20 @@ describe('useSeriesActivate', () => {
     expect(screen.activateRow).not.toHaveBeenCalled();
   });
 
-  it('plays through the answer the card grants play for', () => {
-    const screen = setup({ rows: [row({ card: { kind: 'unanswered' } })] });
+  it('plays through the answer the downloaded card grants play for', () => {
+    const screen = setup({ rows: [row({ card: { kind: 'downloaded' } })] });
     screen.activate({ row: EPISODE_ROW, index: 0 });
     expect(screen.activateRow).toHaveBeenCalledTimes(1);
+    expect(screen.startWatch).not.toHaveBeenCalled();
+  });
+
+  it('spec 58: a neutral unanswered file retries verification, never play/watch by has_file', () => {
+    const screen = setup({
+      rows: [row({ card: { kind: 'unanswered' }, answer: { enabled: true } as never })],
+    });
+    screen.activate({ row: EPISODE_ROW, index: 0 });
+    expect(screen.retryRow).toHaveBeenCalledTimes(1);
+    expect(screen.activateRow).not.toHaveBeenCalled();
     expect(screen.startWatch).not.toHaveBeenCalled();
   });
 

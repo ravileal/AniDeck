@@ -1,8 +1,13 @@
 import type {
+  AcknowledgeOutboxInput,
   DownloadSwap,
+  EnqueueOutboxMeta,
+  FailedOutboxInput,
   ImportedFileEpisode,
   NewDownloadSwap,
   NewQueueItem,
+  OutboxItem,
+  PendingOutboxFailure,
   PrepareState,
   QueueFileInfo,
   QueueHealthUpdate,
@@ -14,6 +19,7 @@ import type {
   QueueSwapSummary,
   QueueTransition,
   QueueTransitionOptions,
+  RearmOutboxInput,
 } from './types.js';
 
 /**
@@ -97,6 +103,17 @@ export interface QueueRepository {
    */
   transition(
     id: string,
+    to: QueueState,
+    options?: QueueTransitionOptions,
+  ): Promise<QueueItem | null>;
+  /**
+   * Conditional `transition` (spec 59): writes only while the row is still in `expected`, so a
+   * post-publish audit cannot overwrite a row another request cancelled meanwhile. Returns `null`
+   * when the id is unknown or the state already moved.
+   */
+  transitionFrom(
+    id: string,
+    expected: QueueState,
     to: QueueState,
     options?: QueueTransitionOptions,
   ): Promise<QueueItem | null>;
@@ -196,6 +213,50 @@ export interface QueueRepository {
    * never before. A second call replaces the first: one app, one listener.
    */
   onMutation(listener: () => void): void;
+}
+
+/**
+ * Durable outbox dedicated to `download.queued` (spec 59). `enqueueWithQueueItem` writes the
+ * queue row, its creation transition and the frozen outbox row in one SQLite transaction;
+ * `acknowledge` marks the delivery and its queue effect in one transaction too, so a crash can
+ * only leave both pending and replay the same idempotency key.
+ */
+export interface OutboxRepository {
+  enqueueWithQueueItem(
+    input: NewQueueItem,
+    payloadFor: (item: QueueItem) => object,
+    meta: EnqueueOutboxMeta,
+  ): Promise<{ item: QueueItem; outbox: OutboxItem }>;
+  findOutboxById(id: string): Promise<OutboxItem | null>;
+  findByQueueItemId(queueItemId: string): Promise<OutboxItem | null>;
+  /** Pending rows ordered by `next_attempt_at` ascending. */
+  listPending(): Promise<OutboxItem[]>;
+  /**
+   * Refreshes the frozen payload of a still-pending row (spec 59 extend/watch). A delivered,
+   * failed or cancelled row is never rewritten; returns `null` when no pending row exists.
+   */
+  refreshPendingPayload(
+    queueItemId: string,
+    payload: object,
+    at: string,
+  ): Promise<OutboxItem | null>;
+  /** Legacy `queued`+`hub_unavailable` rows that predate the outbox (no outbox row yet). */
+  listQueuedWithoutActiveOutbox(): Promise<QueueItem[]>;
+  /** Creates or re-arms the row for `queueItemId` as pending, resetting attempts/backoff. */
+  rearm(input: RearmOutboxInput): Promise<OutboxItem>;
+  /**
+   * Atomic retry (spec 59): `failed → queued` (attempts + 1, visible error cleared) and the
+   * pending re-arm of the same outbox row commit or roll back together. Returns `null` when the
+   * row is no longer `failed` (or unknown).
+   */
+  rearmRetry(input: RearmOutboxInput): Promise<{ item: QueueItem; outbox: OutboxItem } | null>;
+  recordPendingFailure(input: PendingOutboxFailure): Promise<OutboxItem | null>;
+  failExhausted(input: FailedOutboxInput): Promise<OutboxItem | null>;
+  failPermanent(input: FailedOutboxInput): Promise<OutboxItem | null>;
+  acknowledge(
+    input: AcknowledgeOutboxInput,
+  ): Promise<{ item: QueueItem; outbox: OutboxItem } | null>;
+  markCancelled(id: string, at: string): Promise<OutboxItem | null>;
 }
 
 /**

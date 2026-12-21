@@ -65,7 +65,7 @@ const renderField = (
   onDismiss: () => void = () => undefined,
 ): void => {
   render(
-    <MemoryRouter initialEntries={['/tv']}>
+    <MemoryRouter initialEntries={['/']}>
       <TvStageProvider>
         <TvSearchProvider>
           <TvRailSearch
@@ -92,7 +92,7 @@ function OpenProbe(): ReactElement {
 
 const renderFieldWithProbe = (): void => {
   render(
-    <MemoryRouter initialEntries={['/tv']}>
+    <MemoryRouter initialEntries={['/']}>
       <TvStageProvider>
         <TvSearchProvider>
           <TvRailSearch autoFocus onAutoFocus={() => undefined} onBack={() => undefined} />

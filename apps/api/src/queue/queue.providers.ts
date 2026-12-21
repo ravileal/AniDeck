@@ -14,6 +14,7 @@ import { CANCEL_REMOVAL, cancelRemovalProvider } from './queue.cancel.providers.
 import type { CancelRemoval } from './queue.cancel.providers.js';
 import { QueueEventService } from './queue.events.js';
 import { QueueLifecycleService } from './queue.lifecycle.js';
+import { OutboxService } from './outbox.service.js';
 import { QueueReadService } from './queue.reads.js';
 import { QueueService } from './queue.service.js';
 import type { DownloadControl, QueueRows } from './queue.ports.js';
@@ -59,15 +60,23 @@ export const queueProviders: Provider[] = [
   },
   {
     provide: QueueLifecycleService,
-    inject: [QUEUE_ROWS, DOWNLOAD_CONTROL, EVENT_PUBLISHER, APP_CONFIG, QueueReadService],
+    inject: [
+      QUEUE_ROWS,
+      DOWNLOAD_CONTROL,
+      EVENT_PUBLISHER,
+      APP_CONFIG,
+      QueueReadService,
+      OutboxService,
+    ],
     useFactory: (
       rows: QueueRows,
       control: DownloadControl,
       publisher: EventPublisherPort,
       config: AppConfig,
       reads: QueueReadService,
+      outbox: OutboxService,
     ): QueueLifecycleService =>
-      new QueueLifecycleService({ ...rows, ...control, publisher, config }, (id) =>
+      new QueueLifecycleService({ ...rows, ...control, publisher, config, outbox }, (id) =>
         reads.detail(id),
       ),
   },

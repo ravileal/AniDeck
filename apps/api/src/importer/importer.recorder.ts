@@ -1,7 +1,12 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type { Episode, ParsedReleaseData, QueueItem, Release, Series } from '../db/types.js';
+import { settleFilePlayback } from '../player/player.failures.js';
+import type { PlayerFileVerdict } from '../player/player.failures.js';
+import { fileIdentityOf } from '../player/player.probes.js';
 import type { PlacedFile } from './copy.js';
 import { ImportBlocklist } from './importer.blocklist.js';
 import { ImportFailure, IMPORT_ERRORS } from './importer.errors.js';
@@ -31,6 +36,7 @@ export class ImportRecorder {
     @Inject(EPISODE_REPOSITORY) private readonly episodes: EpisodeRepository,
     @Inject(ImportPublisher) private readonly events: ImportPublisher,
     @Inject(ImportBlocklist) private readonly refusals: ImportBlocklist,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     /**
      * T52: the removal stamp of the rows that imported this episode. Optional because an importer
      * with no queue repository simply has no stamp to clear, and the file is still placed.
@@ -51,6 +57,7 @@ export class ImportRecorder {
     placed: readonly PlacedFile[],
     plan: ImportPlan,
     release: Release | null,
+    verdicts: ReadonlyMap<string, PlayerFileVerdict | null> = new Map(),
   ): Promise<ImportedFile[]> {
     const known = new Map<number, Episode>();
     for (const episode of await this.episodes.listBySeries(item.seriesId, {
@@ -91,6 +98,13 @@ export class ImportRecorder {
         size: file.size,
         quality,
         releaseGroup,
+        // Spec 58: the verdict (or its absence = unverified) is stored with the file row, against
+        // the file identity the player was asked about; a failed probe never blocks the import.
+        playback: settleFilePlayback(
+          episode.file?.playback ?? null,
+          fileIdentityOf(this.config.libraryPath, file.targetPath),
+          verdicts.get(file.targetPath) ?? null,
+        ),
       });
       await this.episodes.setHasFile(episode.id, true);
       // T52: the episode has a file again, so the removal stamp of the rows that imported it is no

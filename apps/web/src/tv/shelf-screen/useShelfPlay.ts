@@ -51,7 +51,7 @@ function openPlayerOn(
   episodeId: number,
   playback: PlaybackDTO,
 ): void {
-  navigate('/tv/play', {
+  navigate('/play', {
     state: tvPlayState({
       playback,
       title: playerLabel(card.season ?? 0, card.number ?? 0, card.title),
@@ -60,7 +60,7 @@ function openPlayerOn(
       // The play was born on the home: Voltar returns here, not to the series page
       // (run anime-tracker-ui-v6, defeito 10). The card is already remembered by the caller,
       // so the ring lands back on it.
-      returnTo: '/tv',
+      returnTo: '/',
     }),
   });
 }

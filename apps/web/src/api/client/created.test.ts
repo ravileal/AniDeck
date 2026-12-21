@@ -6,7 +6,7 @@ import type { SeriesDTO } from '../types';
 /**
  * `POST /api/v1/series` answers the row it created, and that row's `id` is the route the previews
  * open. The guard is the client's, so every caller gets the same answer for an answer it cannot
- * use: a rejection the screen paints instead of `/tv/series/undefined`.
+ * use: a rejection the screen paints instead of `/series/undefined`.
  */
 
 const created = (overrides: Partial<SeriesDTO> = {}): SeriesDTO =>

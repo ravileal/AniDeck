@@ -18,6 +18,6 @@ export function usePreviewLeave(): () => void {
   const history = useTvPageHistory();
 
   return useCallback((): void => {
-    navigate(history.popReturn(`/tv${search}`), { state: returnStateOf(state) });
+    navigate(history.popReturn(`/${search}`), { state: returnStateOf(state) });
   }, [history, navigate, search, state]);
 }

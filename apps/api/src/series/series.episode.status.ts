@@ -23,22 +23,24 @@ export const isUpcoming = (airDate: string | null, now: Date): boolean => {
 };
 
 /**
- * The T47 state of one episode: `no_file` (nothing on disk), `player_unavailable` (the file is in
- * place but the last probe says the player could not open it) or `ready` (in place and either
- * verified or never judged).
+ * The T47/spec 58 state of one episode: `no_file` (nothing on disk), `unverified` (a file row with
+ * no durable verdict / a replaced identity), `player_unavailable` (the file is in place but the
+ * last probe says the player could not open it) or `ready` (verified).
  *
  * `file_missing` is the one reason that describes the *file*, not the player: the probe proved the
- * path is not a regular file any more, so the row is `no_file` and not a player problem.
+ * path is not a regular file any more, so the row is `no_file` and not a player problem. Absence of
+ * a verdict is never readiness (spec 58).
  */
 export const playerStateOf = (
   hasFile: boolean,
   verdict: PlayerFileVerdict | null | undefined,
+  hasFileRow = true,
 ): EpisodePlayerDto => {
-  if (!hasFile) return { state: 'no_file', reason: null };
-  if (verdict !== null && verdict !== undefined && !verdict.ok) {
-    return verdict.reason === 'file_missing'
-      ? { state: 'no_file', reason: 'file_missing' }
-      : { state: 'player_unavailable', reason: verdict.reason };
+  if (!hasFile || !hasFileRow) return { state: 'no_file', reason: null };
+  if (verdict === null || verdict === undefined) return { state: 'unverified', reason: null };
+  if (!verdict.ok) {
+    if (verdict.reason === 'file_missing') return { state: 'no_file', reason: 'file_missing' };
+    return { state: 'player_unavailable', reason: verdict.reason ?? 'player_unreachable' };
   }
   return { state: 'ready', reason: null };
 };
@@ -82,13 +84,13 @@ export interface EpisodeStatusFacts {
  * at all: a schedule that ran out is not an episode that already aired, so the deadline branch
  * belongs to the episodes whose air date is genuinely unknown.
  *
- * `player` is the T47 verdict: a file in place whose player probe failed is a **preparation
- * failure**, not `imported`, so the row can never be painted "pronto" over a file the player cannot
- * open.
+ * `player` is the T47/spec 58 verdict: a file in place that is not `ready` (unverified or a failed
+ * player probe) is a **preparation/readiness failure**, not `imported`, so the row can never be
+ * painted "pronto" over a file nobody proved playable.
  */
 export const episodeStatusOf = (facts: EpisodeStatusFacts): EpisodeStatus => {
   const { hasFile, monitored, match, airDate, now, unaired = false, player = null } = facts;
-  if (hasFile) return player?.state === 'player_unavailable' ? 'failed' : 'imported';
+  if (hasFile) return player?.state === 'ready' ? 'imported' : 'failed';
   if (match?.active === true) return 'downloading';
   if (isFailedDownload(match)) return 'failed';
   return pendingStatus(monitored, airDate, now, unaired);

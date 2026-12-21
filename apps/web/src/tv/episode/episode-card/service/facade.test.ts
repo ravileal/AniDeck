@@ -46,6 +46,23 @@ const handState = (overrides: Partial<EpisodeActionState>): EpisodeActionState =
 describe('getCardConfig — labels, rings e data-*', () => {
   const service = new EpisodeActionService();
 
+  it('spec 58 M-1: failed-with-file tags file_missing/no_file by reason, never player indisponível', () => {
+    for (const reason of ['file_missing', 'no_file']) {
+      const card = { kind: 'failed', reason, retryable: false, hasFile: true } as const;
+      expect(service.getCardConfig(derive(card)).tag).toEqual({
+        text: 'arquivo ausente',
+        tone: 'danger',
+      });
+      const armed = service.getCardConfig(derive(card, { armed: true }));
+      expect(armed.tag).toEqual({ text: 'arquivo ausente', tone: 'danger' });
+      expect(armed.tag?.text).not.toBe('player indisponível');
+    }
+    const unavailable = service.getCardConfig(
+      derive({ kind: 'failed', reason: 'player_unavailable', retryable: false, hasFile: true }),
+    );
+    expect(unavailable.tag).toEqual({ text: 'player indisponível', tone: 'danger' });
+  });
+
   it('downloading com amostra: play e cancel interpolados, ring de progresso, tag baixando N%', () => {
     const config = service.getCardConfig(derive(downloading));
     expect(config.primary.label).toBe('Assistir enquanto baixa Episódio um · 42%');

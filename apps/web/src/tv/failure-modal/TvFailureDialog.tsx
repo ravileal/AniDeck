@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
-import { failureSentence } from '../../pages/components/failureReason';
+import { failureSentence } from '../failure/tvFailureReason';
 import { useDialogRing } from '../focus/useDialogRing';
 import { TV_DIALOG_ATTRIBUTE } from '../focus/tvDialog';
 

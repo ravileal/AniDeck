@@ -19,17 +19,19 @@ export type EpisodeStatus =
   'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
 
 /**
- * T47 — "sem arquivo" · "arquivo no lugar, player não respondeu" · "pronto".
+ * T47 + spec 58 — "sem arquivo" · "sem verdict" · "arquivo no lugar, player não respondeu" ·
+ * "pronto".
  *
- * The api derives it per row from the file in the library and the last player verdict of that file;
- * only `ready` means the player proved it can open it.
+ * The api persists the player verdict per file (path/size/mtime identity) and derives it per row;
+ * absence of a verdict, a replaced file or a failed probe is never `ready`. Only `ready` means the
+ * player proved it can open the file.
  */
-export type EpisodePlayerState = 'no_file' | 'player_unavailable' | 'ready';
+export type EpisodePlayerState = 'no_file' | 'unverified' | 'player_unavailable' | 'ready';
 
 /** Why the player could not open the file (`EpisodeDTO.playback.reason`). */
 export type EpisodePlayerProbeReason = 'player_unreachable' | 'player_refused' | 'file_missing';
 
-/** `EpisodeDTO.playback` (T47). */
+/** `EpisodeDTO.playback` (T47 + spec 58). */
 export interface EpisodePlayerDTO {
   state: EpisodePlayerState;
   reason: EpisodePlayerProbeReason | null;
@@ -100,8 +102,9 @@ export interface EpisodeDTO {
   /** `true` when the api derived this row from releases; such a row has no id and is read-only. */
   synthetic: boolean;
   /**
-   * T47: file × player. `player_unavailable` means the bytes are in the library but the player
-   * could not open them — a preparation failure, never "pronto". Optional so a row stored by an
+   * T47 + spec 58: file × player. `unverified` means there is a file row but no durable verdict
+   * (legacy/scan/unprobed or a replaced identity); `player_unavailable` means the player could not
+   * open the file. Neither is ready/downloaded — only `ready` is. Optional so a row stored by an
    * older api (or a fixture) still type-checks; the api always sends it.
    */
   playback?: EpisodePlayerDTO;

@@ -146,9 +146,8 @@ const controlsOf = (state: EpisodeCardState): EpisodeControl[] => {
  * for. A badge is a statement about what the row offers, so it comes from the same union the
  * sentence does:
  *
- * - `downloaded` — the file is on disk *and* the player proved it opens it: the success badge.
- * - `unanswered` — the file is on disk and nobody has answered yet. That is not a failure (T83 §1),
- *   so the row keeps the badge it always had; the absence of an answer is not a denial.
+ * - `downloaded` — the file is on disk *and* `ready` + enabled:true: the success badge.
+ * - `unanswered` — spec 58: neutral verification/retry, never success — no seal at all.
  * - `preparing`/`downloading` — no file of its own yet: only a stream that really plays carries a
  *   seal (`ao vivo`).
  * - every other kind (a negative answer, a removal, a date, nothing to watch) carries none: the
@@ -161,7 +160,6 @@ const sealOf = (
 ): { label: string; tone: 'success' | 'warning' | 'neutral' } | null => {
   switch (state.kind) {
     case 'downloaded':
-    case 'unanswered':
       return LIBRARY_SEAL;
     case 'preparing':
     case 'downloading':

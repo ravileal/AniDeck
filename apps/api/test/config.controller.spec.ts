@@ -24,6 +24,7 @@ describe('GET /config', () => {
         DOWNLOADS_PATH: '/downloads',
         IMPORT_MODE: 'auto',
         HUB_SUBSCRIBER_SECRET: 'super-secret-value',
+        APP_VERSION: 'v1.12.4',
       },
     });
     openApps.push(app);
@@ -35,7 +36,7 @@ describe('GET /config', () => {
       downloadsPath: '/downloads',
       hubUrl: 'http://hub:8095',
       importMode: 'auto',
-      version: expect.stringMatching(/^\d+\.\d+\.\d+/) as unknown as string,
+      version: '1.12.4',
       indexers: ['nyaa', 'tokyotosho'],
     });
   });
@@ -58,13 +59,20 @@ describe('GET /config', () => {
     ).rejects.toThrow(/ANIME_INDEXERS/);
   });
 
-  it('never leaks the subscriber secret, the database path or any key outside the contract', async () => {
+  it('never leaks the subscriber secret, the logs token, the database path or any key outside the contract', async () => {
     const { app } = await createTestApp({
-      env: { WEB_DIST: missingWebDist(), HUB_SUBSCRIBER_SECRET: 'super-secret-value' },
+      env: {
+        WEB_DIST: missingWebDist(),
+        HUB_SUBSCRIBER_SECRET: 'super-secret-value',
+        HUB_LOGS_TOKEN: 'logs-secret-value',
+      },
     });
     openApps.push(app);
 
     const response = await request(app.getHttpServer()).get('/config').expect(200);
+
+    expect(response.text).not.toContain('logs-secret-value');
+    expect(response.text).not.toContain('hubLogsToken');
 
     expect(Object.keys(response.body).sort()).toEqual([
       'downloadsPath',

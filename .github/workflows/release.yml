@@ -1,4 +1,8 @@
-name: Release
+name: Release (reference only)
+
+# Reference workflow only. GitHub Actions is disabled_manually and this is NOT the release/publish
+# path: release inputs, image publish, smoke and promotion are separate stages owned by the hub pipeline
+# (see docs/contracts.md and docs/runbook.md). It never builds or pushes an image.
 
 on:
   workflow_dispatch:

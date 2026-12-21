@@ -13,6 +13,7 @@ import {
 } from './player.errors.js';
 import type { PlaybackAnswers } from './player.answers.js';
 import type { PlayerPort, PlayerTorrent } from './player.port.js';
+import { resolveStoredFileVerdict } from './player.probes.js';
 import type { PlayerProbes } from './player.probes.js';
 import type { PlayerSessions } from './player.sessions.js';
 import type { SubtitleDecision } from './player.subtitle-decision.js';
@@ -272,10 +273,12 @@ export class PlaybackResolver {
    * file that already passed, which would cost a probe per click for no answer.
    */
   private async reverifyFailedFile(episode: Episode): Promise<void> {
-    const path = episode.file?.path;
-    if (!episode.hasFile || path === undefined || path === null) return;
-    if (this.deps.probes.verdictFor(path)?.ok !== false) return;
-    await this.deps.probes.verifyLibraryFile(path);
+    const file = episode.file;
+    if (!episode.hasFile || file === null || file === undefined) return;
+    // Spec 58: read the persisted verdict against the current file identity, not process memory.
+    const verdict = resolveStoredFileVerdict(file, this.deps.config);
+    if (verdict === null || verdict.ok || verdict.reason === 'file_missing') return;
+    await this.deps.probes.verifyLibraryFile(file.path);
   }
 
   /**

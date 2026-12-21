@@ -10,12 +10,10 @@
  */
 import { BadGatewayException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { CANCELLED_BY_USER, normaliseInfoHash } from '@ravileal/anideck-domain';
-import type { PublishResult } from '@ravileal/anideck-event-hub';
-import type { QueueItem, Release } from '../db/types.js';
+import type { QueueItem } from '../db/types.js';
 import { isActiveQueueState, isDismissableQueueState, isTerminalQueueState } from '../db/types.js';
 import type { PlayerPort } from '../player/player.port.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
-import { HUB_UNAVAILABLE } from './grab.service.js';
 import { PLAYER_SIDE_DOWNLOAD } from './queue.contracts.js';
 import type { DetailReader, QueueLifecycleDeps } from './queue.ports.js';
 import { buildQueuedPayload } from './queue.payload.js';
@@ -56,19 +54,24 @@ export class QueueLifecycleService {
     const series = await this.deps.series.findById(item.seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
-    const queued = await this.deps.queue.transition(id, 'queued', {
-      bumpAttempts: true,
-      lastError: null,
+    const activeEpisodes = await activeEpisodesForHash(this.deps.queue, item.infoHash, item.season);
+    const payload = buildQueuedPayload(
+      this.deps.config,
+      item,
+      release,
+      series.titleRomaji,
+      activeEpisodes,
+    );
+    // Spec 59/I-2: `failed → queued` and the pending outbox re-arm commit in one transaction, so
+    // a crash or write failure can never leave a `queued` row without its outbox.
+    const delivered = await this.deps.outbox.rearmAndAttempt({
+      item,
+      payload,
+      origin: 'retry',
     });
-    if (queued === null) throw new NotFoundException({ error: 'not_found' });
-
-    const published = await this.publishQueued(queued, release, series.titleRomaji);
-    await this.deps.queue.transition(id, 'queued', {
-      eventId: published.eventId,
-      lastError: published.eventId === null ? HUB_UNAVAILABLE : null,
-    });
+    if (delivered === null) throw new ConflictException({ error: 'not_failed' });
     // A retried row is a download in flight again, and the watchdog's clock may be paused (T28.5).
-    if (published.eventId !== null) void this.deps.clock.wake();
+    if (delivered.lastError === null) void this.deps.clock.wake();
 
     return this.detail(id);
   }
@@ -90,6 +93,8 @@ export class QueueLifecycleService {
       lastError: CANCELLED_BY_USER,
     });
     if (cancelled === null) throw new NotFoundException({ error: 'not_found' });
+    // Spec 59: the transition retired the pending outbox atomically; reschedule the single timer.
+    await this.deps.outbox.wake?.();
     // A paused row that is cancelled has no stopped torrent to resume (T43): the marker goes.
     if (cancelled.pausedAt != null) await this.deps.queue.markPaused(id, null);
 
@@ -422,32 +427,5 @@ export class QueueLifecycleService {
     const wanted = normaliseInfoHash(infoHash);
     const carried = torrents.some((torrent) => normaliseInfoHash(torrent.hash) === wanted);
     if (carried) throw new ConflictException({ error: PLAYER_SIDE_DOWNLOAD });
-  }
-
-  /**
-   * Best-effort republish: the queue row is already durable, so a hub outage becomes `eventId:null`
-   * (and `lastError` on the audit row) instead of a 5xx that would leave the retry half-applied.
-   */
-  private async publishQueued(
-    item: QueueItem,
-    release: Release | null,
-    seriesTitle: string,
-  ): Promise<PublishResult> {
-    try {
-      const activeEpisodes = await activeEpisodesForHash(
-        this.deps.queue,
-        item.infoHash,
-        item.season,
-      );
-      return await this.deps.publisher.publish(
-        'download.queued',
-        buildQueuedPayload(this.deps.config, item, release, seriesTitle, activeEpisodes),
-        { idempotencyKey: item.id },
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`could not republish download.queued for ${item.id}: ${message}`);
-      return { eventId: null, status: 0 };
-    }
   }
 }

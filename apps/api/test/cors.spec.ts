@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { CORS_ALLOWED_HEADERS, CORS_METHODS, corsOptions } from '../src/common/cors.js';
 import { ConfigError, loadConfig } from '../src/config/config.js';
-import { createTestApp, missingWebDist } from './helpers.js';
+import { createTestApp, missingWebDist, startStubHub } from './helpers.js';
 
 /**
  * The player→api CORS fix, asserted at both ends of the wire.
@@ -198,20 +198,30 @@ describe('the POST that follows the preflight', () => {
 
 describe('nothing regresses for same-origin traffic or the SSE feed', () => {
   it('a same-origin request (no Origin header) keeps its plain answer and gains no CORS headers', async () => {
-    const { server } = await boot();
+    const hub = await startStubHub();
+    try {
+      const { server } = await boot({ HUB_URL: hub.url });
 
-    const response = await request(server).get('/health').expect(200);
+      const response = await request(server).get('/health').expect(200);
 
-    expect(response.headers['access-control-allow-origin']).toBeUndefined();
-    expect(response.body).toMatchObject({ status: expect.any(String) });
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+      expect(response.body).toMatchObject({ status: 'ok' });
+    } finally {
+      await hub.close();
+    }
   });
 
   it('a cross-origin GET is served, not blocked: CORS is a browser gate, not authorization', async () => {
-    const { server } = await boot({ CORS_ORIGINS: PLAYER_ORIGIN });
+    const hub = await startStubHub();
+    try {
+      const { server } = await boot({ CORS_ORIGINS: PLAYER_ORIGIN, HUB_URL: hub.url });
 
-    const response = await request(server).get('/health').set('Origin', OTHER_ORIGIN).expect(200);
+      const response = await request(server).get('/health').set('Origin', OTHER_ORIGIN).expect(200);
 
-    expect(response.headers['access-control-allow-origin']).toBeUndefined();
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+    } finally {
+      await hub.close();
+    }
   });
 
   it('the SSE route keeps its own headers and gains the origin echo', async () => {

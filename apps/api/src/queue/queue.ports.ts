@@ -33,10 +33,24 @@ export interface DownloadControl {
 /** `GET` side: the documents and the rows they are built from. */
 export type QueueReadDeps = QueueRows;
 
+import type { QueueItem } from '../db/types.js';
+
+/** Spec 59: retry re-arms/creates the outbox row and runs its immediate fast-path attempt. */
+export interface OutboxRetryPort {
+  rearmAndAttempt(input: {
+    readonly item: QueueItem;
+    readonly payload: object;
+    readonly origin?: 'grab' | 'retry';
+  }): Promise<QueueItem | null>;
+  /** Reschedules the single timer after a cancel retired the earliest pending row. */
+  wake?(): Promise<void>;
+}
+
 /** Transition side: the row it moves, the clients it drives and the event it republishes. */
 export interface QueueLifecycleDeps extends QueueRows, DownloadControl {
   readonly publisher: EventPublisherPort;
   readonly config: AppConfig;
+  readonly outbox: OutboxRetryPort;
 }
 
 /** Subscriber side: the row a delivery lands on, the importer and the hub the tick talks to. */

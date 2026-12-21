@@ -94,14 +94,14 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const { pathname, search } = useLocation();
   const pickSection = useCallback(
     (_id: string): void => {
-      /* On `/tv` the pick is the screen itself: no navigation, no scroll (S54 items 3/5). */
-      if (pathname !== '/tv') navigate({ pathname: '/tv', search });
+      /* On `/` the pick is the screen itself: no navigation, no scroll (S54 items 3/5). */
+      if (pathname !== '/') navigate({ pathname: '/', search });
     },
     [navigate, pathname, search],
   );
 
   return (
-    <div className="tv-shell" data-tv-shell>
+    <div className={`tv-shell${pathname === '/logs' ? ' tv-shell--logs' : ''}`} data-tv-shell>
       {/*
         The splash is the **first** node of the shell: before the rail, before the shelf, and
         therefore before any status text the shelf paints. It is a fixed overlay in CSS, so DOM

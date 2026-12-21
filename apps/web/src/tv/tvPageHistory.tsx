@@ -48,10 +48,23 @@ export function useTvPageHistory(): TvPageHistory {
 }
 
 /**
- * Records every `/tv` location change in visit order, above the routes. A back navigation
+ * Records every TV location change in visit order, above the routes. A back navigation
  * lands on the new stack top, so the recording effect sees a consecutive duplicate and does
  * not push it again — the pop and the landing stay one entry, never two.
+ *
+ * The player (`/play`) is deliberately not a page in this walk: it is a view over the screen
+ * that opened it. Recording it would leave `/play` on top of the stack when the viewer left it
+ * through the browser's own back, and the next Voltar on the screen underneath would try to
+ * reopen the player. Skipping it keeps the opener as the current page; leaving the player
+ * navigates straight to its carried origin (`TvPlayPage.leave`) instead of popping the stack.
  */
+const PLAYER_PATH = '/play';
+
+/** `true` for the player route (and any sub-route it could grow), never recorded as a visit. */
+export function isPlayerPath(pathname: string): boolean {
+  return pathname === PLAYER_PATH || pathname.startsWith(`${PLAYER_PATH}/`);
+}
+
 export function TvPageHistoryProvider({ children }: { children: ReactNode }): ReactElement {
   const { pathname, search } = useLocation();
   const here = `${pathname}${search}`;
@@ -59,7 +72,8 @@ export function TvPageHistoryProvider({ children }: { children: ReactNode }): Re
   const current = useRef<string>('');
 
   useEffect(() => {
-    if (!pathname.startsWith('/tv')) return;
+    if (!pathname.startsWith('/')) return;
+    if (isPlayerPath(pathname)) return;
     current.current = here;
     const pages = stack.current;
     if (pages[pages.length - 1] !== here) pages.push(here);

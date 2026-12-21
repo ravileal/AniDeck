@@ -19,6 +19,7 @@ export * from './types/episode';
 export * from './types/release';
 export * from './types/queue';
 export * from './types/playback';
+export * from './types/logs';
 
 // The playback CLIENT (`./playback`, task T36) is deliberately not re-exported here: a type module
 // that also re-exports a value module which imports the HTTP client closes a cycle

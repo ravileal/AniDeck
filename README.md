@@ -17,6 +17,12 @@ state and the E2E seeds a release row directly. The full divergence list is belo
 - Operations, reset, E2E and troubleshooting: [`docs/runbook.md`](docs/runbook.md)
 - Plan and what landed: [`docs/plans/2026-10-27-anime-tracker-v1.md`](docs/plans/2026-10-27-anime-tracker-v1.md)
 
+Deploy and publish for this ecosystem go through the hub pipeline, under the central rule in
+`/home/ravi/AGENTS.md` (`## Deploy e publicação (ban global)`). Commands below are sandbox/dev
+commands for development and proof, not the deploy path; the only documented exceptions are
+explicit operator authorization and the hub self-deploy (`hub-deploy.sh` with gate, snapshot and
+rollback).
+
 ## What it is
 
 A pnpm + Nx monorepo with one HTTP process and one worker path:
@@ -40,9 +46,9 @@ A pnpm + Nx monorepo with one HTTP process and one worker path:
    done hook, and it is a one-line notification (curl → hub), not business logic. Import,
    retry, blocklisting and naming all live in the api or in the executor image built from
    media-stack.
-3. **Everything runs through compose and `setup.sh`-style scripts.** No host daemon, no
-   package install, no sudo, no prod port. State lives under `infra/sandbox/data` and
-   `/mnt/hdd/anime-tracker-sandbox`.
+3. **The sandbox/dev stack runs through compose and `setup.sh`-style scripts.** No host daemon,
+   no package install, no sudo, no prod port. State lives under `infra/sandbox/data` and
+   `/mnt/hdd/anime-tracker-sandbox`. Production deploy is the hub pipeline, never compose by hand.
 
 ## Architecture
 
@@ -64,11 +70,12 @@ flowchart LR
 The full diagram, data flow and failure modes are in
 [`docs/architecture.md`](docs/architecture.md).
 
-## Boot in five commands
+## Boot in five commands (sandbox dev/test)
 
 Prerequisites: Node ≥ 22, pnpm ≥ 10, Docker + Compose v2, and the media-stack checkout at
 `~/projects/media-stack` for the executor image (boot works without it; only the
-`transmission-add` delivery needs the image).
+`transmission-add` delivery needs the image). This boots the isolated sandbox only; it is not a
+deploy.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -107,23 +114,27 @@ import → `media.imported` → web, and removes its fixture at the end. `--keep
 fixture for inspection; `--reset` wipes the sandbox first. See
 [`docs/runbook.md`](docs/runbook.md) §6.
 
-## CI and the published image
+## Deploy, CI and the image release policy
 
-Three workflows: `.github/workflows/ci.yml` runs the gate on pull requests and pushes to `main`,
-`release.yml` cuts the release commit, and `image.yml` builds `apps/api/Dockerfile` and pushes it
-to the GitHub Container Registry on every push to `main` (and on manual dispatch). The tags are
-`ghcr.io/ravileal/anime-tracker-api:latest` and the same name with the seven-character commit sha;
-`latest` therefore tracks `main` within one push. The build uses the repository root as context,
-the workflow's own `GITHUB_TOKEN` (`packages: write`) and the Actions build cache (`type=gha`),
-and it is self-contained: the Dockerfile installs the workspace, compiles the three packages, the
-api and the web bundle, then prunes to production dependencies, so a clean clone needs no `dist/`
-built beforehand.
+Deploy and publish are owned by the hub pipeline, under the central rule in `/home/ravi/AGENTS.md`;
+exceptions are explicit operator authorization and the hub self-deploy via `hub-deploy.sh`
+(gate, snapshot, rollback). GitHub Actions is `disabled_manually` in this repo and is never an
+active publish/deploy path. The common build is **local only** — `docker build -f
+apps/api/Dockerfile --build-arg APP_VERSION=<semver> .` (image `anideck-api:local`, no registry
+push) is a dev/test build, not a deploy. Publishing is a separate release-only stage owned by the
+hub pipeline: `channel=stable` may publish immutable `vX.Y.Z` tags and, only after a clean smoke
+(`/health` JSON `status=ok`, `db=ok`, `hub=ok`, `version` equal to the release, plus `/config` and
+a functional route), promote `latest`; `channel=prerelease` publishes only the exact immutable tag
+and never moves `latest`. No `latest` + commit-sha push directly from a build.
 
-The media-stack's `e2e-anime` job pulls this image instead of building from source, which is why
-the package must be **public** (GitHub → the package → *Change visibility*): a private package
-needs a credential that runner does not have. If it ever has to be private, the stack repository
-needs a `GHCR_TOKEN` secret holding a token with `read:packages`, and its job must log in with
-`docker login ghcr.io -u <owner> --password-stdin` before pulling.
+`.github/workflows/image.yml` remains a manual **local build reference** (`workflow_dispatch` with
+an explicit semver input): it runs the gate and builds the image locally with `APP_VERSION` and OCI
+labels, without login, push or tags; it is a disabled reference, not a deploy path. `release.yml`
+is a disabled reference too; it never builds or pushes an image, and release/publish/smoke/promotion
+belong to the hub pipeline. The Dockerfile is self-contained (installs the workspace, compiles the
+packages, the api and the web bundle, prunes production dependencies), so a clean clone needs no
+`dist/` built beforehand; without `APP_VERSION` the api falls back to `apps/api/package.json`
+instead of silently assuming `0.0.0`.
 
 ## Runtime configuration
 
@@ -138,6 +149,7 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `DB_PATH` | `./data/anideck.db` | knex/better-sqlite3 file (directory created if missing) |
 | `HUB_URL` | `http://127.0.0.1:8095` | hub client and `/health` probe (sandbox: `http://hub:8095`) |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
+| `HUB_LOGS_TOKEN` | *(empty = logs disabled)* | scoped `x-log-token` for the hub logs proxy and outbound API log forwarding (`service=anideck`); empty answers 503 `logs_unavailable` and disables forwarding; never in `/config` or errors |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
 | `LIBRARY_SCAN_ON_BOOT` | `1` | `0` disables the boot scan that adopts the series and episodes already in `LIBRARY_PATH` |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data root (sandbox: `/downloads`) |
@@ -145,6 +157,12 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `IMPORT_MODE` | `copy` | `copy`, `hardlink` or `auto` (hardlink only on the same device) |
 | `ANIME_INDEXERS` | `nyaa,tokyotosho` | comma-separated enabled indexer ids (registry names); unknown/research-only fails boot naming the valid ones, empty keeps all implemented |
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` |
+| `APP_VERSION` | *(unset → `apps/api/package.json`)* | build/release version in `/health` and `/config` (`vX.Y.Z` normalized to `X.Y.Z`; invalid fails boot) |
+
+The api's Nest `Logger` keeps writing stdout/stderr and also forwards structured application logs
+to the hub in bounded, best-effort batches (`POST ${HUB_URL}/logs`, `x-log-token` from
+`HUB_LOGS_TOKEN`; details in `docs/contracts.md` §API log forwarding). Hub outages never block
+requests or fail startup.
 
 The sandbox's own knobs (`HUB_PORT`, `SANDBOX_DOWNLOADS`, `HUB_EXECUTOR_IMAGE`, …) are in
 `infra/sandbox/.env.example`; `scripts/sandbox-up.sh` copies it to the git-ignored
@@ -158,8 +176,12 @@ Everything is JSON, `camelCase` at the boundary, timestamps are ISO-8601 UTC wit
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | always 200; reports `db` and `hub` as `ok`/`down` |
+| GET | `/health` | 200 healthy / 503 `status:unhealthy`; reports `db`, `hub` and `version` |
 | GET | `/config` | non-secret runtime config, including enabled indexers |
+| GET | `/api/v1/logs` | proxy of the hub logs API, always scoped to `service=anideck` |
+| GET | `/api/v1/logs/export` | same filters, `anideck-logs.log` attachment text (`no-store`) |
+| GET | `/api/v1/logs/stream` | SSE tail proxy (`ready`/`log`), aborts upstream on client close |
+| GET | `/api/v1/logs/status` | short hub health probe (`live`, `uptime_s`, `version`, `checked_at`) |
 | GET | `/api/v1/metadata/search?q=` | AniList search (30 min cache, 700 ms pacing) |
 | GET/POST | `/api/v1/series` | list/add a tracked series |
 | GET/PATCH/DELETE | `/api/v1/series/:id` | detail, monitor/title patch, delete |
@@ -167,7 +189,7 @@ Everything is JSON, `camelCase` at the boundary, timestamps are ISO-8601 UTC wit
 | POST | `/api/v1/queue` | grab a release; 202 fresh, 200 idempotent replay, 409 blocked |
 | GET | `/api/v1/queue` | list, optional `?state=` |
 | GET | `/api/v1/queue/:id` | detail with transitions and hub event ids |
-| POST | `/api/v1/queue/:id/retry` | failed → queued, republishes `download.queued` |
+| POST | `/api/v1/queue/:id/retry` | failed → queued and re-arms its `download.queued` outbox (same key) in one transaction; a hub outage stays pending and is retried automatically |
 | POST | `/api/v1/queue/:id/cancel` | active → cancelled with `cancelled_by_user` |
 | POST | `/api/v1/events/download.completed` | hub webhook; HMAC-verified when configured |
 
@@ -179,6 +201,17 @@ divergence list. The web series page calls it and renders its error state.
 Payloads are `snake_case` on the wire, because the hub and the Sonarr-shaped subscribers read
 them that way. Publishing is idempotent: the hub deduplicates keys globally, so a retry of the
 same action produces no second event.
+
+`download.queued` is durable (spec 59): the grab writes its queue row and a `queue_outbox` row in
+the same SQLite transaction, and a hub outage leaves the outbox `pending` instead of losing the
+event. One `OutboxService` retries due rows on boot and on a single timer with persisted
+exponential backoff and the same idempotency key, single-flight per item; after
+`OUTBOX_MAX_ATTEMPTS` both the outbox and row become `failed` (`lastError='hub_unavailable'`) and
+`POST /api/v1/queue/:id/retry` re-arms them atomically. Cancel retires a pending outbox in the
+transition transaction, and a cancel that lands after the ack wins (the worker re-reads before
+`episode.grabbed` and the audit transition only applies while the row is still `published`). On
+boot, any `queued` row without an active outbox is reconciled to `pending` (or failed visibly when
+unrecoverable). The other topics remain best-effort. Details in `docs/contracts.md`.
 
 ```jsonc
 // download.queued — app -> hub -> transmission-add

@@ -1,4 +1,5 @@
-import { Controller, Get, Inject } from '@nestjs/common';
+import { Controller, Get, Inject, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { APP_CONFIG } from './config/config.module.js';
 import type { AppConfig } from './config/config.js';
 import { DATABASE_CONTEXT } from './db/nest.providers.js';
@@ -6,7 +7,11 @@ import type { DatabaseContext } from './db/index.js';
 import { fetchWithTrace } from './common/trace-fetch.js';
 
 /**
- * `GET /health` (docs/contracts.md): always 200, reports the dependencies instead of failing.
+ * `GET /health` (docs/contracts.md): reports the real dependencies instead of hiding failures.
+ *
+ * Healthy (`db=ok` and `hub=ok`) answers HTTP 200 with `status: 'ok'`. A down database or hub is
+ * observable as HTTP 503 with `status: 'unhealthy'`, so probes and deploy gates cannot accept a
+ * broken api as healthy just because the process answered 200.
  *
  * Budgets: the hub probe is capped at 1500 ms and the database probe at 1000 ms, run concurrently,
  * so the route answers in well under 3 s even when the hub accepts the connection and never replies
@@ -14,13 +19,17 @@ import { fetchWithTrace } from './common/trace-fetch.js';
  */
 
 export type HealthState = 'ok' | 'down';
+export type HealthStatus = 'ok' | 'unhealthy';
 
 export interface HealthResponse {
-  status: 'ok';
+  status: HealthStatus;
   db: HealthState;
   hub: HealthState;
   version: string;
 }
+
+export const HEALTHY_STATUS = 200;
+export const UNHEALTHY_STATUS = 503;
 
 export const DB_PROBE_TIMEOUT_MS = 1000;
 export const HUB_PROBE_TIMEOUT_MS = 1500;
@@ -72,8 +81,8 @@ export class HealthController {
   }
 
   @Get()
-  async check(): Promise<HealthResponse> {
-    const [db, hub] = await Promise.all([
+  async check(@Res({ passthrough: true }) response: Response): Promise<HealthResponse> {
+    const [dbOk, hub] = await Promise.all([
       withDeadline(this.database.ping(), false, DB_PROBE_TIMEOUT_MS),
       withDeadline(
         probeHub(this.config.hubUrl, HUB_PROBE_TIMEOUT_MS),
@@ -81,10 +90,13 @@ export class HealthController {
         HUB_PROBE_TIMEOUT_MS + 250,
       ),
     ]);
+    const db: HealthState = dbOk ? 'ok' : 'down';
+    const status: HealthStatus = db === 'ok' && hub === 'ok' ? 'ok' : 'unhealthy';
+    response.status(status === 'ok' ? HEALTHY_STATUS : UNHEALTHY_STATUS);
 
     return {
-      status: 'ok',
-      db: db ? 'ok' : 'down',
+      status,
+      db,
       hub,
       version: this.config.version,
     };

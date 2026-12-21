@@ -1,9 +1,14 @@
 # Runbook — AniDeck sandbox stack
 
-How to boot, verify, probe, reset and troubleshoot the isolated stack (`infra/sandbox`), and
-what to check before a prod cutover. Everything below was run on this box (CachyOS, Docker
+How to boot, verify, probe, reset and troubleshoot the isolated stack (`infra/sandbox`), plus the
+pipeline deploy preflight notes (§11). Everything below was run on this box (CachyOS, Docker
 29.7.2, Compose 5.5.0) unless a section says otherwise. Commands are written for the
 repository root; the scripts resolve their own directory, so they also work from another cwd.
+
+The sandbox commands in this runbook are **dev/test only**. Deploy and publish of this ecosystem
+go through the hub pipeline, under the central rule in `/home/ravi/AGENTS.md`
+(`## Deploy e publicação (ban global)`); the only documented exceptions are explicit operator
+authorization and the hub self-deploy (`hub-deploy.sh` with gate, snapshot and rollback).
 
 The stack is three real services — event-hub `ghcr.io/ravileal/event-hub:1.4.0`, `lscr.io/linuxserver/transmission`, and the Nest api — on their own ports, network
 and state. There is **no `web` service**: the api is the single HTTP ingress and serves the
@@ -41,7 +46,7 @@ built web bundle itself.
 | topology | `infra/sandbox/events.json` (14 topics, 2 producers, 7 subscribers, 2 activities) |
 | done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (ro) |
 
-## 2. Boot
+## 2. Boot (sandbox dev/test)
 
 ```bash
 pnpm install --frozen-lockfile
@@ -116,12 +121,13 @@ Expected tail of the first run:
   hub db        /…/infra/sandbox/data/hub/event-hub.db
 ```
 
-The api image is built by `docker compose build api`, which uses the versioned
-`apps/api/Dockerfile` (context: the repo root). That file is the single recipe: it compiles
-`packages/{domain,indexers,event-hub}` first and then the api from the repo root
-(`--rootDir ../..`), which is the same override the api's `build` target and `api:typecheck`
+The sandbox api image is built by `docker compose build api` (dev/test only, not a deploy),
+which uses the versioned `apps/api/Dockerfile` (context: the repo root). That file is the single
+recipe: it compiles `packages/{domain,indexers,event-hub}` first and then the api from the repo
+root (`--rootDir ../..`), which is the same override the api's `build` target and `api:typecheck`
 carry. `docker build -f apps/api/Dockerfile .` produces the same image, and the media-stack
 service builds from that same file. First boot may take a few minutes while that image builds.
+Production deploy uses the image produced by the hub pipeline, never this local build.
 
 ## 2.1 The import fan-out (translator + Jellyfin)
 
@@ -272,16 +278,39 @@ Measured:
 }
 ```
 
-`/health` is always 200: `db` (`select 1`, 1 s budget) and `hub` (`GET ${HUB_URL}/health`,
-1.5 s budget) are probed concurrently and reported as `ok`/`down`. The container healthcheck
-asks the same route, so a wedged hub does not mark the api unhealthy.
+`/health` answers 200 with `status: "ok"` only when both dependencies answer: `db` (`select 1`,
+1 s budget) and `hub` (`GET ${HUB_URL}/health`, 1.5 s budget) are probed concurrently and reported
+as `ok`/`down`. Any `down` answers HTTP 503 with `status: "unhealthy"`, so the container
+healthcheck and the deploy gate refuse a wedged hub or database instead of trusting a 200.
+`version` is the canonical semver from `APP_VERSION` (build arg, `v` prefix stripped) or
+`apps/api/package.json`, the same value `/config` returns.
 
 `/` is 200 `text/html` (the SPA shell), `/library/42` is 200 (SPA fallback, no dot in the last
-segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRIBER_SECRET` and
-`DB_PATH` are never in `/config`.
+segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRIBER_SECRET`,
+`HUB_LOGS_TOKEN` and `DB_PATH` are never in `/config`.
+
+The TV `/logs` screen is a read-only contextual view of the hub logs for `service=anideck`. The
+sandbox compose forwards `HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}` to the api and
+`infra/sandbox/.env.example` documents the empty key; set the scoped hub log token in the stack's
+untracked `.env` (never commit a value). Without it the proxy answers
+`503 {"error":"logs_unavailable"}` and the screen shows a pt-BR error with `Tentar novamente`. The api forwards only documented filters (`level,module,q,limit,cursor,order,
+since,until,trace_id,container` plus `after`/`Last-Event-ID` on the stream), always forces
+`service=anideck`, and never echoes the token, upstream URL or raw hub body. The browser never
+talks to the hub directly:
+
+```bash
+curl -fsS http://127.0.0.1:8481/api/v1/logs/status | python3 -m json.tool
+curl -fsS 'http://127.0.0.1:8481/api/v1/logs?level=error&limit=20' | python3 -m json.tool
+curl -fsS 'http://127.0.0.1:8481/api/v1/logs/export?q=episodio' -o anideck-logs.log
+```
+
+“Limpar console” only clears the local table; it never deletes hub logs, and reload/filter brings
+the hub history back. “Copiar Logs” uses `navigator.clipboard` on secure contexts and falls back to
+the legacy `execCommand('copy')` textarea on HTTP/LAN; when both are blocked it opens an accessible
+manual-copy dialog with the exported text selected and a `Fechar` button (Escape also closes it).
 
 When `WEB_DIST` points at a directory that has no build, only the SPA degrades: `/` answers
-404 `{"error":"web_build_missing"}` while `/health` stays 200. The static middle layer is
+404 `{"error":"web_build_missing"}` while `/health` keeps answering (200 when `db`/`hub` are ok). The static middle layer is
 covered by `apps/api/test/static.spec.ts`; this runbook's stack always has a bundle.
 
 ### 3.5 One event in the hub
@@ -590,7 +619,10 @@ reset.
 After any reset, `/topics` must list 14 again. The hub provisions the topology from
 `events.json` on boot, so an empty DB is not an empty hub.
 
-## 9. Rebuild images
+## 9. Rebuild images (sandbox dev/test only)
+
+These commands exist for local development and sandbox proof; they are not a deploy path.
+Production deploy is the hub pipeline (see §11 and `/home/ravi/AGENTS.md`).
 
 Executor (media-stack checkout):
 
@@ -638,38 +670,46 @@ agree. Frontend-only iteration uses the Vite dev server instead:
 | `E2E: FAIL import` | the api rejected the completion | `curl -s 'http://127.0.0.1:8481/api/v1/queue?state=failed'`; `lastError` carries the importer code (`target_exists`, `no_video_files`, `download_dir_missing`, …) |
 | `deliveries` stuck for `transmission-add` | wrong executor image or network name | rebuild the executor; the network comes from the compose default (`SANDBOX_NETWORK`, `anideck-sandbox-net`) and `sandbox-up.sh` removes any stale `HUB_EXECUTOR_NETWORK` line from `.env` |
 | Webhook 401 | `HUB_SUBSCRIBER_SECRET` differs from the `secret` in `events.json` | set both to the same value; the sandbox uses `sandbox-secret` |
-| Queue stuck `queued` with `hub_unavailable` | hub was down during grab | cancel (`queued → cancelled`) then grab the release again; the hub deduplicates the key, and a cancelled row cannot be retried |
+| Queue stuck `queued` with `hub_unavailable` | hub was down during grab; the durable `queue_outbox` row is `pending` (or `failed` after `OUTBOX_MAX_ATTEMPTS`) | inspect `sqlite3 infra/sandbox/data/api/anideck.db "select queue_item_id, state, attempts, last_error, next_attempt_at from queue_outbox order by created_at desc limit 5;"`; start the hub — pending rows drain automatically on boot/backoff, or `POST /api/v1/queue/:id/retry` for a `failed` row (same idempotency key). Do not manually delete the outbox; cancel marks it `cancelled` and dismiss cascades it |
+| Legacy `queued`/`hub_unavailable` row after upgrade | row predates `queue_outbox` (or a crash left a `queued` row without an active outbox) | boot reconciles any `queued` row without a `pending`/`delivered`/`cancelled` outbox to `pending` (a `failed` outbox is re-armed in place) or `failed` with `hub_unavailable` when unrecoverable; check the API log for `outbox_legacy_rearmed`/`outbox_legacy_unrecoverable` and inspect `queue_outbox` |
 | `download_dir_missing` | torrent data not on disk yet | fix the path, then re-send `download.completed` (retry republishes a queued event, not the completion) |
 | `release_blocked` on grab | infohash is on the blocklist | inspect the stored reason; delete the `blocklist` row only after fixing the cause |
 | Stack pointed at a full library shows no series/episodes | the folder is there, the boot scan did not adopt it | `docker logs anideck-sandbox-api \| grep 'library boot scan'` — the line carries scanned/linked/skipped/ambiguous/adopted; `did not run (library_path_missing)` means the container cannot see `LIBRARY_PATH`; `disabled by LIBRARY_SCAN_ON_BOOT=0` means the knob is off. Run `curl -s -X POST -H 'content-type: application/json' -d '{"adopt":true}' http://127.0.0.1:8481/api/v1/library/scan` to adopt without a restart |
 | Series page shows "Não foi possível buscar lançamentos" | `GET /series/:id/releases` is not implemented in v1 | expected; use the api/E2E path, not the series screen, for release work |
 
-## 11. Prod cutover notes
+## 11. Prod cutover notes (hub pipeline)
 
-These are deployment notes, not commands executed by this task. The media-stack side is
-opt-in: `ANIME=1` renders the anime additions (topics, producer route, done hook, executor
-env), and `ANIME=0` must render a byte-identical compose to the pre-anime state. Verify that
-`diff` before applying anything to prod.
+Production deploy is performed by the hub pipeline, under the central rule in `/home/ravi/AGENTS.md`;
+use the pipeline's deploy/gates against the stack fileset and the image digest/tag, never
+`docker compose up`/manual build. The list below is the preflight/verification contract the
+pipeline deploy must satisfy — not a manual deploy procedure. Manual intervention is only an
+explicit operator-authorized exception and must be recorded. The hub self-deploy path is
+`hub-deploy.sh` (gate, snapshot, rollback). The media-stack side is opt-in: `ANIME=1` renders
+the anime additions (topics, producer route, done hook, executor env), and `ANIME=0` must render
+a byte-identical compose to the pre-anime state; the pipeline gate must verify that diff before
+applying anything to prod.
 
-1. **Back up** the prod hub DB, `events.json`, and Transmission settings. This stack never
-   reads or writes `/opt/stacks/plex`.
-2. **Secrets:** set a prod-only `HUB_SUBSCRIBER_SECRET` in `.env` and the same value in the
-   prod `events.json`. Never reuse `sandbox-secret`.
+1. **Back up** the prod hub DB, `events.json`, and Transmission settings before the deploy.
+   This stack never reads or writes `/opt/stacks/plex`.
+2. **Secrets:** set a prod-only `HUB_SUBSCRIBER_SECRET` in the stack `.env` and the same value
+   in the prod `events.json`. Never reuse `sandbox-secret`.
 3. **Ports:** the api needs a free host port (8481 by default). Keep it on loopback and let
    nginx (32560/32561) proxy if the UI must be reachable. Do not expose the Transmission RPC
    without credentials.
 4. **Paths:** point `LIBRARY_PATH` at the prod anime root
    (`/mnt/hdd/animes`, the tree Plex mounts as `/animes`) and `DOWNLOADS_PATH` at the prod
-   download root. Do
-   not point them at the sandbox trees; the importer trusts those roots and will copy across
-   whatever it finds there.
-5. **Executor:** build `hub-executor:local` from media-stack and confirm `transmission-add` is
-   listed; set `HUB_EXECUTOR_NETWORK` to the real prod network name.
-6. **Cut over one series first:** add it, grab one episode, and confirm the library path,
-   sha256, `media.imported` delivery and queue row. Only then stop monitoring that series in
-   Sonarr. Sonarr stays for non-anime.
-7. **Rollback:** set `ANIME=0`, stop the `anime-tracker` services, and re-enable the affected
-   Sonarr series. Imports are additive; the library files are not deleted by a rollback.
+   download root. Do not point them at the sandbox trees; the importer trusts those roots and
+   will copy across whatever it finds there.
+5. **Executor:** the pipeline builds/deploys the executor image; confirm `transmission-add` is
+   listed and the executor network is the real prod network name.
+6. **Verify after deploy:** `/health` (`status=ok`, `db=ok`, `hub=ok`, `version` equal to the
+   deployed release), `/config`, and a functional route/import; cut over one series first and
+   confirm the library path, sha256, `media.imported` delivery and queue row before stopping
+   monitoring that series in Sonarr. Sonarr stays for non-anime.
+7. **Rollback:** the pipeline rolls back the service to the previous digest/tag and re-checks
+   health. If reverting the stack feature is required, set `ANIME=0` through the authorized
+   stack pipeline/exception and re-enable the affected Sonarr series; imports are additive and
+   library files are not deleted by a rollback.
 8. **Never run the sandbox scripts against prod:** they are hard-wired to the
    `anideck-sandbox` project, its ports and its storage paths.
 
@@ -680,7 +720,7 @@ env), and `ANIME=0` must render a byte-identical compose to the pre-anime state.
 | compose file | `infra/sandbox/docker-compose.yml` (project `anideck-sandbox`, network `anideck-sandbox-net`) |
 | topology | `infra/sandbox/events.json` (14 topics, 2 producers, 7 subscribers, 2 activities) |
 | hub image | `event-hub:local` in `.env` (the 15 s `interval_seconds` is not in a released tag; default is `ghcr.io/ravileal/event-hub:1.4.0`) |
-| api image | `anideck-api:local` (inline recipe, `docker compose build api`) |
+| api image | `anideck-api:local` (sandbox dev/test only, `docker compose build api`; prod deploy by hub pipeline) |
 | executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |
 | hub DB | `infra/sandbox/data/hub/event-hub.db` |
 | api DB | `infra/sandbox/data/api/anideck.db` |

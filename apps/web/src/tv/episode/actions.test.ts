@@ -16,7 +16,7 @@ const states: Record<string, EpisodeCardState> = {
   upcoming: { kind: 'upcoming', airDate: null, note: 'Em breve', monitored: false },
   unavailable: { kind: 'unavailable', reason: 'no_release' },
   missing: { kind: 'missing' },
-  /** T83 §1: a file nobody answered for yet — the file's own verbs, and no failure. */
+  /** Spec 58: a file whose playback is not proven ready — retry verification + delete, no play. */
   unanswered: { kind: 'unanswered' },
   preparing: { kind: 'preparing', playable: false },
   'preparing with a note': { kind: 'preparing', note: 'Preparando o player…', playable: false },
@@ -87,7 +87,7 @@ describe('the table', () => {
 
   it.each([
     ['upcoming', ['monitor']],
-    ['unanswered', ['play', 'delete']],
+    ['unanswered', ['retry', 'delete']],
     ['unavailable', []],
     ['missing', ['download']],
     ['preparing', ['cancel']],

@@ -178,6 +178,38 @@ class FakeEpisodes {
   async findById(id: number): Promise<Episode | null> {
     return this.episodes.get(id) ?? null;
   }
+
+  async findFileByPath(path: string): Promise<EpisodeFile | null> {
+    for (const episode of this.episodes.values()) {
+      if (episode.file?.path === path) return episode.file;
+    }
+    return null;
+  }
+
+  async saveFilePlaybackByPath(path: string, playback: EpisodeFile['playback']): Promise<number> {
+    let updated = 0;
+    for (const episode of this.episodes.values()) {
+      if (episode.file?.path !== path) continue;
+      episode.file = {
+        ...episode.file,
+        playback: playback ?? {
+          state: 'unverified',
+          reason: null,
+          path: null,
+          size: null,
+          mtimeMs: null,
+        },
+      };
+      updated += 1;
+    }
+    return updated;
+  }
+
+  async clearFilePlaybackByPaths(paths: readonly string[]): Promise<number> {
+    let updated = 0;
+    for (const path of paths) updated += await this.saveFilePlaybackByPath(path, undefined);
+    return updated;
+  }
 }
 
 const enabledConfig = (overrides: Record<string, string> = {}): AppConfig =>
@@ -1674,14 +1706,16 @@ describe('PlayerService — a deleted file never plays, a failed probe is a verd
     expect(player.localSubtitleCalls).toEqual([]);
   });
 
-  it('does not judge a file on a stack with no player', async () => {
+  it('does not judge a file on a stack with no player (stays unverified, never ready)', async () => {
     const path = stored('no-player');
     const { service, player } = build({
       config: loadConfig({ LIBRARY_PATH: root }),
       rows: [],
     });
 
-    expect(await service.verifyLibraryFile(path)).toEqual({ ok: true, reason: null });
+    // Spec 58: no probe means no verdict; silence is `unverified`, never a fabricated `ready`.
+    expect(await service.verifyLibraryFile(path)).toBeNull();
+    expect(service.verdictFor(path)).toBeNull();
     expect(player.localSubtitleCalls).toEqual([]);
   });
 

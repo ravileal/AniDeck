@@ -1,7 +1,9 @@
 import type { Logger } from '@nestjs/common';
+import type { AppConfig } from '../config/config.js';
 import type { Episode, Series } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
-import type { PlayerFileVerdict, PlayerFileVerdictPort } from '../player/player.port.js';
+import type { PlayerFileVerdict } from '../player/player.port.js';
+import { resolveStoredFileVerdict } from '../player/player.probes.js';
 import type { SeriesDeps } from './series.deps.js';
 import { describe } from './series.errors.js';
 import { isPendingAnilistId } from './series.identity.js';
@@ -23,13 +25,7 @@ import type { AniListPort } from './series.providers.js';
 
 export type SeriesReadDeps = Pick<
   SeriesDeps,
-  | 'seriesRepo'
-  | 'episodeRepo'
-  | 'releaseRepo'
-  | 'queueRepo'
-  | 'aniList'
-  | 'playerVerdicts'
-  | 'logger'
+  'seriesRepo' | 'episodeRepo' | 'releaseRepo' | 'queueRepo' | 'aniList' | 'config' | 'logger'
 >;
 
 /**
@@ -65,8 +61,9 @@ export const completeEpisodeList = async (
     nextEpisodeNumber: series.nextEpisodeNumber,
     // T20.1: the screen's clock, read here so the builder stays pure.
     now: new Date().toISOString(),
-    // T47: what the player said about each file on its last probe (empty on a player-less stack).
-    playerVerdicts: playerVerdictsOf(deps.playerVerdicts, rows),
+    // T47 + spec 58: the persisted verdict resolved against each file's current identity (empty
+    // when no file was verified; a legacy row without verdict stays `unverified`, never `ready`).
+    playerVerdicts: playerVerdictsOf(deps.config, rows),
   });
 };
 
@@ -99,20 +96,18 @@ export const resolveRelations = async (
 };
 
 /**
- * The last player verdict of every persisted row's library file (T47), read once per list so a
- * row costs no probe. A row without a file, or a stack without a player, contributes nothing —
- * "never judged" must stay distinct from "judged and failed".
+ * The persisted player verdict of every file row, resolved against the file's current identity
+ * (spec 58), read once per list so a row costs no probe. A row without a file or without a valid
+ * verdict contributes nothing — `unverified` must stay distinct from both `ready` and a failure.
  */
 const playerVerdictsOf = (
-  port: PlayerFileVerdictPort | null,
+  config: Pick<AppConfig, 'libraryPath' | 'playerEnabled' | 'playerUrl'>,
   rows: readonly Episode[],
 ): Map<number, PlayerFileVerdict> => {
   const verdicts = new Map<number, PlayerFileVerdict>();
-  if (port === null) return verdicts;
   for (const row of rows) {
-    const path = row.file?.path;
-    if (path === undefined || path === null) continue;
-    const verdict = port.verdictFor(path);
+    if (!row.hasFile || row.file === null) continue;
+    const verdict = resolveStoredFileVerdict(row.file, config);
     if (verdict !== null) verdicts.set(row.number, verdict);
   }
   return verdicts;

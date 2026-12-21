@@ -184,6 +184,7 @@ const build = (
     clock: clock as unknown as TorrentWatchdogClock,
     player: player === null ? null : (player as unknown as PlayerPort),
     removal: async () => 0,
+    outbox: { rearmAndAttempt: async () => null },
   });
   return {
     service,

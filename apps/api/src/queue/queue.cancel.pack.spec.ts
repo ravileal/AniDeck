@@ -128,6 +128,7 @@ const lifecycle = (): QueueLifecycleService => {
       removal: (item) => removeQueueImportedFiles(cancelDeps(), item),
       publisher,
       config,
+      outbox: { rearmAndAttempt: async () => null },
     },
     (id) => reads.detail(id),
   );

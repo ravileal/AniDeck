@@ -40,7 +40,7 @@ export class LibraryPlayback {
     if (path === null || path.trim() === '') return null;
     const file = this.file(path);
     if (file === null) return null;
-    return this.filePlayback(file, title, origin);
+    return this.filePlayback(file, title, origin, path);
   }
 
   /**
@@ -89,17 +89,19 @@ export class LibraryPlayback {
     // otherwise never plays from a path left on disk, and the verdict/probe of that path is dropped
     // so a later import cannot inherit it.
     if (!episode.hasFile) {
-      this.deps.probes.forgetFiles(candidates);
+      await this.deps.probes.forgetFiles(candidates);
       return null;
     }
 
     for (const candidate of candidates) {
       const file = this.file(candidate);
-      if (file !== null) return this.filePlayback(file, title ?? '', origin);
+      if (file !== null) {
+        return this.filePlayback(file, title ?? '', origin, episode.file?.path ?? candidate);
+      }
     }
     // The recorded file is gone: its cached probe (and any failure verdict) is a fact about a file
     // that no longer exists, so it goes away with it.
-    this.deps.probes.forgetFiles(candidates);
+    await this.deps.probes.forgetFiles(candidates);
     return null;
   }
 
@@ -119,7 +121,12 @@ export class LibraryPlayback {
    * `enabled:false` with the reason, so the screen never opens a player over a file the player just
    * said it cannot serve.
    */
-  private async filePlayback(path: string, title: string, origin?: string): Promise<PlaybackDto> {
+  private async filePlayback(
+    path: string,
+    title: string,
+    origin?: string,
+    recordedPath: string = path,
+  ): Promise<PlaybackDto> {
     const ref = libraryRef(path);
     const notes = ['library_file'];
     const hls = this.deps.urls.localHls(ref, origin);
@@ -127,13 +134,15 @@ export class LibraryPlayback {
 
     // T41: the library file gets the same probe the torrent pair gets. The answer used to be a
     // blind `{state:"none"}`, so the screen painted "sem legenda" over a file carrying PT-BR.
-    const subtitle = await this.deps.probes.probeLibrarySubtitle(path, ref, notes);
+    const subtitle = await this.deps.probes.probeLibrarySubtitle(path, ref, notes, recordedPath);
 
     // The verdict of that probe (or of the remembered one for a cached probe): `ok` only when the
-    // player answered about this file.
+    // player answered about this file. Without a public URL there is nothing to play even when the
+    // player is reachable, so the missing-URL note is enough (spec 58 keeps it unverified).
     const verdict = this.deps.probes.verdictFor(path);
-    if (verdict === null) notes.push('player_unverified');
-    else if (!verdict.ok && verdict.reason !== null) notes.push(verdict.reason);
+    if (verdict === null) {
+      if (hls !== null) notes.push('player_unverified');
+    } else if (!verdict.ok && verdict.reason !== null) notes.push(verdict.reason);
 
     return {
       // T47/T52: a file the player could not confirm it can serve is not "enabled".

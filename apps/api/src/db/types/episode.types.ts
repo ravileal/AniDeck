@@ -6,6 +6,31 @@
  */
 export type EpisodeFileMethod = 'copy' | 'hardlink' | 'none';
 
+/**
+ * The playback truth of one library file (spec 58). `no_file` is derived from the file row/disk,
+ * never stored; `unverified` is the absence of a successful/failed probe (legacy rows, scan, import
+ * before the player answered). Only `ready` means the player verified the file can be opened.
+ */
+export type EpisodePlaybackState = 'no_file' | 'unverified' | 'player_unavailable' | 'ready';
+
+/** Why a library file's playback is not ready (or why the file row points at nothing). */
+export type EpisodePlaybackReason = 'player_unreachable' | 'player_refused' | 'file_missing';
+
+/** Persisted states of `episode_files.playback_state`; `no_file` never reaches the column. */
+export type EpisodeFilePlaybackState = Exclude<EpisodePlaybackState, 'no_file'>;
+
+/** The persisted verdict plus the identity snapshot it was recorded against (spec 58). */
+export interface EpisodeFilePlayback {
+  state: EpisodeFilePlaybackState;
+  reason: EpisodePlaybackReason | null;
+  /** Canonical path of the file the verdict belongs to; null when never verified. */
+  path: string | null;
+  /** File size in bytes at probe time; null when never verified. */
+  size: number | null;
+  /** `mtimeMs` at probe time; null when never verified. */
+  mtimeMs: number | null;
+}
+
 export interface EpisodeFile {
   id: number;
   episodeId: number;
@@ -20,6 +45,11 @@ export interface EpisodeFile {
   quality: string | null;
   releaseGroup: string | null;
   importedAt: string;
+  /**
+   * Persisted playback verdict (spec 58). Optional in the domain type only so fixtures built
+   * before the column stay valid; the repository always answers the record (unverified default).
+   */
+  playback?: EpisodeFilePlayback;
 }
 
 export interface NewEpisodeFile {
@@ -35,6 +65,8 @@ export interface NewEpisodeFile {
   quality?: string | null;
   releaseGroup?: string | null;
   importedAt?: string;
+  /** Verdict recorded with the import/replacement (spec 58); omitted stores `unverified`. */
+  playback?: EpisodeFilePlayback | null;
 }
 
 export interface Episode {

@@ -5,9 +5,9 @@ change this file in the same branch and say so in the commit body — never dive
 
 ## Runtime configuration
 
-The names below are what `apps/api` reads: `config.ts` turns 25 of them into `AppConfig`, and four are
-read at their use site (`SEASON_CACHE_PATH`, `TRANSMISSION_USER`/`TRANSMISSION_PASS`,
-`WATCHED_REMAINING_RATIO`). A deployment is allowed to expose them under a different name — check
+The names below are what `apps/api` reads: `config.ts` turns 28 of them into `AppConfig`, and seven are
+read at their use site (`APP_VERSION`, `DB_CLIENT`, `DB_URL`, `SEASON_CACHE_PATH`,
+`TRANSMISSION_USER`/`TRANSMISSION_PASS`, `WATCHED_REMAINING_RATIO`). A deployment is allowed to expose them under a different name — check
 [Deployment aliases](#deployment-aliases) before writing a runbook line, because the container key
 is not always the knob an operator sets.
 
@@ -22,6 +22,7 @@ is not always the knob an operator sets.
 | `TRANSMISSION_USER` | *(empty = no auth)* | Basic-auth user for that RPC; ignored unless `TRANSMISSION_PASS` is also set. Production sets both from the stack `.env` (the same pair the hub hands its executor); the sandbox sets neither, and its RPC has no credentials |
 | `TRANSMISSION_PASS` | *(empty = no auth)* | the password of that pair |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
+| `HUB_LOGS_TOKEN` | *(empty = logs disabled, 503 `logs_unavailable`)* | scoped service token sent as `x-log-token` to the hub logs API (`service=anideck`) by both the read proxy and outbound API log forwarding; empty disables forwarding/proxy; never exposed by `/config`, logs, URLs or errors. The sandbox compose forwards `${HUB_LOGS_TOKEN:-}` and `.env.example` documents the empty key; production reads it from the stack env; no token value is committed |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data dir root (sandbox: `/downloads`) |
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
@@ -38,12 +39,39 @@ is not always the knob an operator sets.
 | `TORRENT_WATCHDOG_STRIKES` | `2` | consecutive bad verdicts before a swap |
 | `TORRENT_WATCHDOG_MAX_SWAPS` | `2` | swaps allowed per chain; past it the row fails |
 | `TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` | `20000` | budget of one synchronous `POST /run` |
-| `TORRENT_RECONCILE_MIN_AGE_SECONDS` | `180` | grace window of the orphan reconcile: a `queued`/`published` row whose torrent the client does not list fails with `torrent_missing` only after this long in its state. `0` is legal and fails a row the executor has not added yet; neither deployment sets it |
+| `TORRENT_RECONCILE_MIN_AGE_SECONDS` | `180` | grace window of the orphan reconcile: a `queued`/`published` row whose torrent the client does not list fails with `torrent_missing` only after this long in its state. `0` is legal and fails a row the executor has not added yet; neither deployment sets it. A row whose durable `download.queued` outbox is still `pending` is never failed as an orphan (spec 59) |
+| `OUTBOX_RETRY_BASE_MS` | `5000` | first backoff after a failed durable `download.queued` delivery (ms); each retry doubles up to `OUTBOX_RETRY_MAX_MS`; `next_attempt_at` is persisted so a restart keeps the delay. Positive integer; invalid fails the boot naming the variable (spec 59) |
+| `OUTBOX_RETRY_MAX_MS` | `3600000` | cap of the persisted exponential outbox backoff (ms); positive integer; invalid fails the boot naming the variable (spec 59) |
+| `OUTBOX_MAX_ATTEMPTS` | `20` | failed attempts before the outbox and queue row become `failed` (`last_error='hub_unavailable'`, visible to manual retry); positive integer; invalid fails the boot naming the variable (spec 59) |
 | `PLAYER_ENABLED` | `0` | `1` answers the playback routes; `0` answers `503 player_disabled` on both. Both deployments set `1` for the api (the sandbox literally, production in `docker-compose.anime.yml`), because each declares a `player` service — a stack with a player and no flag answered 503 with a healthy player next to it |
 | `PLAYER_URL` | *(empty)* | public player origin the web mounts (answered as `playerBaseUrl` — no token — and as `playerUrl`, which carries it); empty = the bundle carries it |
 | `PLAYER_INTERNAL_URL` | `http://player:8080` | in-stack player address the api calls (never the ingress) |
 | `PLAYER_TOKEN` | *(empty)* | sent as `X-Player-Token`; empty = the player runs without a token (standalone). Both deployments pass the api the **same** `.env` key the player container gets (`setup.sh` generates it with `PLAYER=1`), so enabling playback cannot turn the 503 into a 401 |
 | `TRANSLATOR_URL` | `http://translator:8080` | in-stack translator address the metadata refresh calls (`POST /cues`) to produce `descriptionPt` (T41) |
+| `APP_VERSION` | *(unset → `apps/api/package.json`)* | release/build version baked into the image as a build arg (mirrored in the OCI `org.opencontainers.image.version` label). Accepts `X.Y.Z` or `vX.Y.Z` (normalized without the leading `v`); reported by `GET /health` and `GET /config`. Blank falls back to the package version; a non-semver value fails the boot naming `APP_VERSION` instead of silently reporting a stale version |
+
+### API log forwarding (outbound)
+
+The api's Nest logger keeps writing its normal stdout/stderr through `ConsoleLogger` and also
+forwards application logs to the hub through `HubLogsLogger` + `HubLogEmitter` (spec 58):
+
+- each forwarded record is `{ts, service:"anideck", module, level, message, attrs?}` where
+  `level` is canonical `debug|info|warn|error` (`log`→`info`, `verbose`→`debug`, `fatal`→`error`)
+  and `module` is derived purely from the Nest context (`GrabService`/`Queue*`/`Download*`/
+  `Torrent*`→`downloader`; `Import*`/`Library*`→`importer`; `Release*`/`Airing*`/`Scoring*`/`Series*`→
+  `tracker`; `Player*`/`Playback*`/`Subtitle*`/`Watch*`→`player`; `Hub*`→`hub`; `Bootstrap`/`Health*`/
+  routes/unknown→`system`). Framework bootstrap mapping noise (`RoutesResolver`, `RouterExplorer`,
+  `InstanceLoader`, …) is stdout-only and never forwarded.
+- records are posted asynchronously in batches (`batchSize` 50) to `POST ${HUB_URL}/logs` with
+  `content-type: application/json` and `x-log-token: HUB_LOGS_TOKEN`, short timeout (2 s). The
+  in-memory queue is bounded at 500 records (oldest dropped, `droppedCount`), messages longer than
+  16 KiB are truncated safely, and the configured token is scrubbed from message/attrs; it is never
+  in the URL, body or emitted errors. Empty `HUB_LOGS_TOKEN` disables forwarding with no fetch.
+- forwarding is best-effort: transport errors, non-2xx responses and timeouts are swallowed (no
+  retries, no recursive log, no exception to callers); `flush()` drains pending records on demand
+  and on shutdown. `main.ts` wires `bufferLogs: true` + `app.useLogger(new HubLogsLogger(emitter))` +
+  `app.flushLogs()`, preserving Nest stdout and flushing the emitter on `beforeExit`. The hub stays
+  the single source of truth; there is no local durable log buffer.
 
 ### Deployment aliases
 
@@ -173,9 +201,9 @@ interface EpisodeDTO {
   synthetic: boolean;
   progress: { positionSeconds: number; durationSeconds: number; watched: boolean } | null;  // T37 F5
   thumbUrl: string | null;   // absolute player URL of one frame (T37 F5); null when nothing is playable
-  playback: {                // T47: file × player — the two facts behind "pronto" (always served;
+  playback: {                // T47 + spec 58: file × player — the two facts behind "pronto" (always served;
                              // optional in the type only so older fixtures stay valid)
-    state: 'no_file' | 'player_unavailable' | 'ready';
+    state: 'no_file' | 'unverified' | 'player_unavailable' | 'ready';
     reason: 'player_unreachable' | 'player_refused' | 'file_missing' | null;
   };
 }
@@ -414,13 +442,17 @@ because it mixes files and downloads: whether the episode has already gone out. 
 rule read against the same clock — a known `airDate` at or before now is aired, an episode before the
 series' `nextEpisodeNumber` is aired, and an episode with neither a date nor an anchor is **not**
 aired: an unknown date is never a claim that the episode aired. `status` is derived in this order
-(T20.1, T47):
-`hasFile` → `imported`, **unless** the last player probe of that file failed → `failed` (a
-preparation failure, never "pronto"); an active queue item (`published|downloading|importing`) whose
+(T20.1, T47, spec 58):
+`hasFile` → `imported` **only** when the persisted playback state is `ready`; a file that is
+`unverified` or `player_unavailable` (or a recorded file gone from disk → `no_file`) answers
+`failed` (the disk truth stays visible on `hasFile`/`file`; `playback.state` is the readiness truth);
+an active queue item (`published|downloading|importing`) whose
 `season` matches and whose `episodes` contains the number → `downloading`; a covering queue item in
 `failed` → `failed`; `monitored === false` → `untracked`; an `airDate` later than the read clock →
-`upcoming`; else `ready`. `upcoming` therefore needs a future `airDate`: a missing, empty or
-unparseable date is `ready`, because the tracker can grab it and the airing scan knows better.
+`upcoming`; else `ready`. On a fileless episode `status:'ready'` means only "aired and grabbable";
+it is never playback readiness (`playback.state` is `no_file`). `upcoming` therefore needs a future
+`airDate`: a missing, empty or unparseable date is `ready`, because the tracker can grab it and the
+airing scan knows better.
 `queued`, `cancelled` and `imported` queue rows never mean `failed`. `download` is the covering
 queue row — the newest active one, else the newest in any state (`null` when none) — and is what the
 row's cancel/retry action acts on. `pack` is non-null only when that covering download names more
@@ -482,8 +514,12 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 
 | Method | Path | Body / query | Success | Notes |
 |---|---|---|---|---|
-| GET | `/health` | – | 200 `{status:'ok',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; hub/db failures are reported, not fatal |
+| GET | `/health` | – | 200 `{status:'ok',db:'ok',hub:'ok',version}` / 503 `{status:'unhealthy',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; any `db`/`hub` `down` answers HTTP 503 with `status:'unhealthy'` (never 200 with a broken dependency); `version` is the canonical semver exposed by `/config` |
 | GET | `/config` | – | 200 `{libraryPath,downloadsPath,hubUrl,importMode,version,indexers}` | no secrets |
+| GET | `/api/v1/logs` | `?level=&module=&q=&limit=&cursor=&order=&since=&until=&trace_id=&container=` | 200 `{logs:[{id,ts,received_at,service,module,level,message,trace_id,container,attrs}],next_cursor,total,order,modules}` | read-only proxy of the hub `GET /logs`; browser-supplied `service` is ignored and `service=anideck` is always forced; only the listed filters are forwarded; `x-log-token` comes from `HUB_LOGS_TOKEN`; absent token/transport failure → 503 `{error:'logs_unavailable'}`, hub 401/403 → 502 `{error:'logs_upstream_auth'}`, hub 400 → 400 with sanitized `error`, other non-2xx → 502 `{error:'logs_upstream_error'}`; token/URL/raw body never echoed |
+| GET | `/api/v1/logs/export` | same filters | 200 `text/plain; charset=utf-8` | same scoped `GET /logs/export` proxy; answers `Content-Disposition: attachment; filename="anideck-logs.log"` and `Cache-Control: no-store`; source of the TV “Copiar Logs” and “Exportar arquivo .log” actions (never DOM scraping, no mutation) |
+| GET | `/api/v1/logs/stream` | same filters + `after` / `Last-Event-ID` | 200 `text/event-stream` | proxy of the hub SSE tail (`ready`, `log`, heartbeat); `Cache-Control: no-cache`, `X-Accel-Buffering: no`; chunks pass through; closing the client aborts the upstream and ends the response; errors before headers answer the documented JSON errors (503/502/400) |
+| GET | `/api/v1/logs/status` | – | 200 `{live:boolean,uptime_s:number\|null,version:string\|null,checked_at:ISO}` | short probe (`GET ${HUB_URL}/health`, ~1500 ms budget) fed by `HUB_LOGS_TOKEN`; a down/hung hub answers 200 with `live:false` (never 5xx); absent token still answers 503 `logs_unavailable` |
 | GET | `/__tvdiag?<fields>` | query | 204, empty body | TV-only diagnostic sink: logs one `[tvdiag] key=value&…` stdout line per beacon (webOS lifecycle + shell staging), values flattened/stripped of newlines; never returns HTML |
 | GET | `/api/v1/metadata/search?q=&limit=` | – | 200 `AnimeMetadata[]` **plus `matchScore`** | T42: `q` is tokenised, the phrase AniList's `search:` can answer is the first three tokens (`yagate kimi ni naru bloom into you` → `yagate kimi ni`), and the answer is merged with a local fallback (every token across `title_romaji`/`title_english`/`title_native`/`synonyms` of the tracked rows) and ranked: exact title > prefix (in either direction) > every token > some tokens. `matchScore` is `tier + titleScore` (3.x/2.x/1.x/0.x) and is only present on this route. `limit` defaults to 10 and is clamped to 1..20; a non-numeric value falls back to 10. The client caches per derived prefix (30 min), so a longer query that starts with an already-answered one costs no AniList call. `400` is never raised for `q`; a blank query answers `[]` without calling AniList |
 | GET | `/api/v1/metadata/season?season=&year=&limit=&page=&refresh=` | – | 200 `AnimeMetadata[]` + cache/page headers | T42/T63 discovery (never a refresh, never a write, never a cut): `Page(page:, season:, seasonYear:, sort: POPULARITY_DESC)` of that cour — ordering by popularity, **no** filter by popularity or status, so every entry of the cour is reachable by walking `page` 1..n. `season` is `WINTER\|SPRING\|SUMMER\|FALL` (case-insensitive) and `year` a four-digit year; both default to the current calendar cour. `limit` defaults to 20 and is clamped to 1..50 (AniList's own `perPage`); `page` defaults to 1 and is clamped to 1..500. Server-side cache **per window**, keyed by `season:year:page:perPage`, persisted on disk beside `DB_PATH` (`SEASON_CACHE_PATH`, default `season-cache.json`): **current 1 day, future 15 minutes, past 3 days**. Answers `x-season-window` (`current\|future\|past`), `x-season-cache` (`hit\|miss`), `x-season-cache-age-ms`, `x-season-cache-ttl-ms`, `x-season-page`, `x-season-per-page`, `x-season-has-next` (`true\|false`) and `x-season-total` (only when the source reported it; AniList's own `total`/`lastPage` are unreliable before the last page, so `x-season-has-next` is what a client must trust). `refresh=1` reads past the cache and replaces the stored page. 400 `{error:'invalid_season'}` / `{error:'invalid_year'}` |
@@ -516,14 +552,14 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
 | GET | `/api/v1/queue/:id/history` | – | 200 `QueueHistoryDTO` | the watchdog chain of any row in it: `chainId` is the root download id, `items` ascending by `swapIndex` (state, infohash, title/indexer from the release or the series, `health` snapshot or `null`), `swaps` ascending by `at` (`from`/`to` provenance, `to:null` for `no_candidate`, `details:{verdict,peersConnected,ageSeconds}`); 404 `{error:'queue_item_not_found'}` for an unknown id |
 | GET | `/api/v1/queue/swaps` | `?sinceHours=24&limit=50` | 200 `QueueSwapFeedDTO` | the notification feed, newest first; `sinceHours` clamped 1..168, `limit` clamped 1..200, non-numeric values fall back to the defaults; each entry carries the series, season, episodes, chain/download ids and both torrents' provenance |
-| POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; republishes `download.queued`; 409 otherwise |
-| POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `cancelled` + `lastError='cancelled_by_user'` and then removes the torrent from Transmission with `delete-local-data`, stamping `downloadRemovedAt`; a row without an infohash skips the torrent call. The library files **attributed to this row** (`episode_files.queue_item_id`, T65) are then removed with the episode delete's own flow — unlink inside `LIBRARY_PATH`, the file/progress rows, the player stop, `file.removed` and the `removedEpisodes` stamp — best effort, so a failure is one `warn` line and the row still ends `cancelled`; a file whose origin is `null` (every row imported before the column existed) is never touched, and so is a file another row imported, even when this row's roster names that episode; a dead or slow client never fails the request — the row stays `cancelled` with `downloadRemovedAt:null`, one `warn` line is logged, and `DELETE /api/v1/queue/:id/file` cleans the payload later; 409 from terminal states (`imported`, `failed`, `cancelled`) and from `importing`; the cancellation also stops the delivery retry: the executor's `transmission-add` reads this row through `GET /api/v1/queue/:id` and answers the cancelled id with exit 0 without adding (and removes a torrent that a retry had already brought back), so `downloadRemovedAt` and the client agree |
+| POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; bumps `attempts`, clears `lastError`, moves `failed → queued` and re-arms (or creates) the `download.queued` outbox as `pending` with the same idempotency key (`origin='retry'`, attempts/backoff reset) in one transaction; success records `queued → queued` with the event id, a hub outage keeps the row `queued`/`lastError='hub_unavailable'` with the outbox pending (spec 59); 409 otherwise |
+| POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `cancelled` + `lastError='cancelled_by_user'` in the same transaction that marks its pending outbox `cancelled` (spec 59, so no later worker publishes it) and then removes the torrent from Transmission with `delete-local-data`, stamping `downloadRemovedAt`; a row without an infohash skips the torrent call. The library files **attributed to this row** (`episode_files.queue_item_id`, T65) are then removed with the episode delete's own flow — unlink inside `LIBRARY_PATH`, the file/progress rows, the player stop, `file.removed` and the `removedEpisodes` stamp — best effort, so a failure is one `warn` line and the row still ends `cancelled`; a file whose origin is `null` (every row imported before the column existed) is never touched, and so is a file another row imported, even when this row's roster names that episode; a dead or slow client never fails the request — the row stays `cancelled` with `downloadRemovedAt:null`, one `warn` line is logged, and `DELETE /api/v1/queue/:id/file` cleans the payload later; 409 from terminal states (`imported`, `failed`, `cancelled`) and from `importing`; the cancellation also stops the delivery retry: the executor's `transmission-add` reads this row through `GET /api/v1/queue/:id` and answers the cancelled id with exit 0 without adding (and removes a torrent that a retry had already brought back), so `downloadRemovedAt` and the client agree |
 | POST | `/api/v1/queue/:id/episodes/:number/cancel` | – | 202 `QueueItemDTO` | **S73 (spec 51).** Cancels one episode inside a multi-episode item: from `queued\|published\|downloading` (409 `not_cancellable` otherwise, `importing` included) when the item names the episode (409 `episode_not_in_item` otherwise; 404 for an unknown id). The episode is trimmed from the item's roster first (`setEpisodes`), then the torrent's `files-wanted` is re-selected to the item's remaining episodes plus the active siblings on the same hash — a client failure is one `warn` and the trimmed item still answers, and a paused item stays paused. Only that episode's copies are cleaned: its library and payload files when an `episode_files` row names them (payload inside `DOWNLOADS_PATH` only), otherwise the payload resolved from the live torrent list under `DOWNLOADS_PATH`; `removeFile` drops its file/progress rows either way, and the player's thumbnails for its torrent index are purged (unresolvable index → skip with a warn; a refused purge stays pending, never a 5xx). No other episode's file is touched. When the trim empties the item the verb delegates to `POST /queue/:id/cancel` exactly once — one `cancelled` transition, one entry-only torrent removal (`deleteLocalData=false`), the `downloadRemovedAt` stamp and the attributed-files removal |
 | POST | `/api/v1/queue/:id/pause` | – | 200 `QueueItemDTO` | **T43.** Stops the torrent in the download client (`torrent-stop`) and stamps `pausedAt`; it is not a cancel — nothing is removed, the state stays `queued\|published\|downloading` and the release remains occupied. Only an in-flight row that is not already paused is pausable (409 `{error:'not_pausable'}` otherwise, `importing`/terminal states included), and a row without an infohash answers 409 `{error:'info_hash_missing'}`. The client is called **before** the marker is written: a client that cannot answer is 502 `{error:'transmission_unavailable'}` and `pausedAt` stays `null`. A download the player's own client carries is refused with 409 `{error:'player_side_download'}` — `torrent-stop` would only stop Transmission's copy — and the web hides the button for that row |
 | POST | `/api/v1/queue/:id/resume` | – | 200 `QueueItemDTO` | **T43.** `torrent-start` and `pausedAt` cleared; only a paused in-flight row is resumable (409 `{error:'not_paused'}` otherwise), 502 `{error:'transmission_unavailable'}` keeps the marker. It also wakes the watchdog's hub activity, because a paused row is not probed and therefore does not keep the clock awake |
 | POST | `/api/v1/queue/:id/jump` | – | 200 `QueueItemDTO` | **T-jumpq.** Puts the torrent at the front of the client's download queue (`queue-move-top`) and writes `queue_priority = max(priority)+1` plus `jumpedAt`; the state does not change. Only an in-flight, not-paused row is jumpable (409 `{error:'not_jumpable'}` otherwise), a row without an infohash answers 409 `{error:'info_hash_missing'}`, and a client that cannot answer is 502 `{error:'transmission_unavailable'}` with nothing written. A row already carrying `jumpedAt` is answered as-is: idempotent, no second client call and no new rank. It wakes the watchdog clock because the jump is a download about to run |
 | POST | `/api/v1/queue/refresh` | – | 202 `{requested:true}` | runs the hub activity `download-progress-tick` now (`POST ${HUB_URL}/activities/download-progress-tick/run`, 5 s budget) instead of waiting for the 15 s slot; the sample travels the normal `download.progress` path, so the screen updates without a second route; 502 `{error:'hub_unavailable'}` when the hub refuses or does not answer |
-| DELETE | `/api/v1/queue/:id` | – | 204 | **dismiss.** Forgets the row when its state is `failed` or `cancelled` — the two that can never move again and had no verb: `cancel` answers 409 for both, and `DELETE :id/file` removes the payload but keeps the row. Deletes the `queue_items` row and its transition history and nothing else: the torrent stays in the client, the payload stays on disk, and `episode_files`/`episodes.has_file` and the library file are untouched, so an orphan torrent is simply forgotten. Every other state (`queued`, `published`, `downloading`, `importing`, `imported`, `swapped`) answers 409 `{error:'wrong_state'}` because it already owns a verb (`cancel`, or the episode delete for `imported`). Idempotent by effect: the second call answers 404 `{error:'not_found'}` — the row is gone, so there is nothing left to dismiss |
+| DELETE | `/api/v1/queue/:id` | – | 204 | **dismiss.** Forgets the row when its state is `failed` or `cancelled` — the two that can never move again and had no verb: `cancel` answers 409 for both, and `DELETE :id/file` removes the payload but keeps the row. Deletes the `queue_items` row and its transition history (the FK cascades the row's `queue_outbox` row too, spec 59) and nothing else: the torrent stays in the client, the payload stays on disk, and `episode_files`/`episodes.has_file` and the library file are untouched, so an orphan torrent is simply forgotten. Every other state (`queued`, `published`, `downloading`, `importing`, `imported`, `swapped`) answers 409 `{error:'wrong_state'}` because it already owns a verb (`cancel`, or the episode delete for `imported`). Idempotent by effect: the second call answers 404 `{error:'not_found'}` — the row is gone, so there is nothing left to dismiss |
 | DELETE | `/api/v1/queue/:id/file` | – | 204 | removes the torrent from Transmission with `delete-local-data` and stamps `downloadRemovedAt`; the library file is never touched. Only a terminal row (`imported\|failed\|cancelled`) is deletable — 409 `{error:'not_terminal'}` otherwise, `importing` included because the copy may still be running; 409 `{error:'hardlinked_import'}` under `IMPORT_MODE=hardlink` (the payload shares the inode with the library), 409 `{error:'info_hash_missing'}` without an infohash; already removed is a 204 no-op; 404 `{error:'not_found'}`; 502 `{error:'transmission_unavailable'}` and nothing stamped. **T43** gives it its first caller: the web queue row offers "Apagar arquivos" on a settled row (hidden under `IMPORT_MODE=hardlink` and once `downloadRemovedAt` is set) |
 | GET | `/api/v1/queue/:id/files` | – | 200 `TorrentFileDTO[]` | live read of Transmission, index ascending; 404 `{error:'not_found'}` unknown queue id; 409 `{error:'info_hash_missing'}` row has no infohash; 409 `{error:'torrent_not_live'}` the client does not have the torrent; 502 `{error:'transmission_unavailable'}` |
 | POST | `/api/v1/queue/:id/files` | `{wanted:number[]}` | 202 `{downloadId:string, files:number[]}` | indices validated against the live file list (ascending, de-duplicated); publishes `download.files-selected` with key `<downloadId>:files:<sorted.join('-')>`; never calls Transmission itself; 400 `wanted must be a non-empty array of file indices`; 404/409 as above; 502 `{error:'hub_unavailable'}` when the publish returns no event id |
@@ -556,6 +592,34 @@ the three verdicts and no measured share. `files` (T26.1) is the imported librar
 episode the row covers, ascending: `[]` while nothing imported, never `null`, and filled from one
 query per list read — every read is followed by an SSE frame to each open tab, so a file lookup per
 row would be a measurable regression.
+
+**Durable `download.queued` outbox (spec 59).** A fresh grab writes its `queue_items` row and one
+`queue_outbox` row (`topic='download.queued'`, unique `idempotency_key = queue_item_id`, frozen
+`payload`, `state pending|delivered|failed|cancelled`, `origin grab|retry`, `attempts`,
+`last_status`, `last_error`, `next_attempt_at`, `hub_event_id`, timestamps) in the same SQLite
+transaction, then attempts the publish immediately. A 200/202 with a numeric `eventId` (duplicate
+included) marks the outbox `delivered` and applies the normal queue effect (`grab`: `queued →
+published` + `episode.grabbed`; `retry`: `queued → queued` audit); any other answer keeps it
+`pending`, sets `lastError='hub_unavailable'` on the row and persists the exponential
+`next_attempt_at` (network/timeout/5xx/408/429 retryable; contract 4xx fails immediately). One
+Nest `OutboxService` drains due rows on boot and on a single unref'd `setTimeout` (no host
+cron/daemon/`setInterval`), single-flight per item, waking on grab/retry/cancel; success is only
+ever recorded with a numeric event id and the same key. At `OUTBOX_MAX_ATTEMPTS` the outbox and
+row become `failed` (`last_error='hub_unavailable'`, visible to retry); the row stops retrying
+until `POST /api/v1/queue/:id/retry` commits the `failed → queued` transition and re-arms `pending`
+with the same key and reset attempts in one transaction. Cancel marks a pending outbox `cancelled`
+in the transition transaction and the worker re-reads the row so a cancelled/deleted item is never
+published; a cancel that lands after the ack wins — the worker re-reads before `episode.grabbed`
+and the audit transition is conditional on the row still being `published`. Dismiss/delete
+cascades the outbox row. While a row has a pending outbox it is reused by extend/watch of the same
+release (no second row or key) and `extend` refreshes the pending `payload`
+(`episodes`/`active_episodes`/selection) before the next attempt; `queue.reconcile` never marks it
+`torrent_missing`. On boot, any `queued` row without an active (`pending|delivered|cancelled`)
+outbox — legacy `queued`+`hub_unavailable` rows or a row left by a crash between writes — is
+reconciled: a payload rebuilt from the row becomes `pending` (a `failed` outbox is re-armed in
+place), an unrecoverable row becomes `failed` with the same visible reason. Logs are
+structured JSON with `download_id`, `attempt`, `status`, `next_attempt_at` and never the payload
+or a secret. The wire `QueueItemDTO` and its `lastError`/`state` fields are unchanged.
 
 **Pause (T43).** Pausing is an operation on the torrent, not an edge of the state machine:
 `pausedAt` is a marker and the row keeps `published`/`downloading`, so the release stays occupied and
@@ -835,22 +899,42 @@ or `file_missing`) all answer `enabled:false` with the reason that says why. Tha
 hides `▶ Assistir` on, which is what removes the black player with a "download parado" caption: the
 screen never opens a player the api has not confirmed.
 
-**File × player (T47).** `has_file` says the bytes are in the library; it does not say the player can
-read them. The importer asks the player to open every placed file and remembers the verdict per
-`realpath` + `mtime`; the episode list reads it without touching the network:
+**File × player (T47, spec 58).** `has_file` says the bytes are in the library; it does not say the
+player can read them. The importer asks the player to open every placed file and persists the
+verdict in `episode_files` (`playback_state`, `playback_reason`, plus the identity snapshot
+`playback_path`/`playback_size`/`playback_mtime`), keyed by canonical `realpath` + size + `mtimeMs`
+while the row lookup/persist uses the recorded `episode_files.path` (a configured `LIBRARY_PATH`
+may be a symlink); the episode list reads it without touching the network:
 
-- `ready` — file in place, and the last probe succeeded (or nobody asked yet: silence is not a
-  failure, and a stack with no player cannot judge anything);
+- `unverified` — a file row with no durable verdict (legacy rows after the additive migration, a
+  scan/boot row, an import where playback was not configured, or a replaced file whose identity no
+  longer matches the stored verdict). Silence is never `ready`. A `PLAYER_ENABLED=1` probe with a
+  public `PLAYER_URL` that succeeds writes `ready`; a failed probe writes `player_unavailable` (or
+  `file_missing`, which the list maps to `no_file`).
 - `player_unavailable` — file in place, last probe failed: `reason` is `player_unreachable` (the
-  player did not answer) or `player_refused` (a 404 for that ref). The row's `status` is `failed`
-  and the screen says "Falha no preparo" with a retry that probes again;
+  player did not answer) or `player_refused` (a 404/403/409 for that ref). The row's `status` is
+  `failed` and the screen says "Falha no preparo" with a retry that probes again;
 - `no_file` — no `episode_files` row (`reason:null`), or a recorded path that is not a regular file
   inside `LIBRARY_PATH` (`reason:"file_missing"`). The second case is the same `realpath` + `stat`
-  the playback route makes, answered on **every** list read: `verdictFor` answers `file_missing` for
-  a path it cannot resolve, so a file that vanished without a `DELETE` (a wiped pack folder, an
-  unmounted library) can never keep the row `ready` — `has_file` stays the stored claim, and the
-  playback field is the api's own refusal. A remembered verdict is reused only for a file that still
-  resolves with the same `mtime`; nothing is remembered *for* a path that has no file to key it.
+  the playback route makes, answered on **every** list read: a file that vanished without a `DELETE`
+  (a wiped pack folder, an unmounted library) can never keep the row `ready` — `has_file` stays the
+  stored claim, and the playback field is the api's own refusal. `file_missing` ignores/clears the
+  old verdict.
+- `ready` — file in place and the last durable probe succeeded against the same identity, with
+  playback configured at read time (`PLAYER_ENABLED=1` and a non-empty `PLAYER_URL`;
+  `enabled:true` in the playback contract). A persisted `ready` whose stack no longer configures
+  playback is read as `unverified` (never `ready`). It is the only state that leaves
+  `status:'imported'` and the only one the UI may paint as downloaded/playable.
+
+**Anti-regression and identity (spec 58).** A file already `ready` with the same path/size/mtime
+does not regress to `unverified`/`player_unavailable` because a later probe failed transiently
+(`player_unreachable`); the persisted verdict survives restarts and eviction. A refusal
+(`player_refused`, 403/409/404) is a fact about this file and replaces `ready` with
+`player_unavailable`. Replacing the file (path, size or mtime changed)
+invalidates the old verdict on read (it answers `unverified` until a new successful probe writes
+`ready`). A delete (`DELETE …/file`, cancel cleanup) removes the file row and its persisted verdict
+together; `forgetFiles` clears the stored verdict for the removed paths. A probe that cannot run
+because the stack has no player configured records no verdict (never a fabricated `ready`).
 
 **A deleted file never plays (T47).** When `DELETE …/episodes/:s/:n/file` removes a library file it
 stamps `removedEpisodes` on the queue rows that imported it. A playback read of that episode (or of
@@ -1038,7 +1122,8 @@ whenever a route it uses changes shape, and raise `PLAYER_CONTRACT_MIN` here in 
 | `PLAYER_BUILD_CONTEXT` | `../../../torrent-play-poc` | only with `PLAYER_FROM_SOURCE=1`: root of the player checkout |
 | `PLAYER_CONTRACT_MIN` | `1` | `scripts/check-player-contract.sh`: oldest `contract` this repo accepts |
 
-**Upgrading is one variable.** In the sandbox (`infra/sandbox`), with the player already running:
+**Upgrading is one variable.** In the sandbox (`infra/sandbox`), with the player already running
+(dev/test only; production upgrades deploy through the hub pipeline per `/home/ravi/AGENTS.md`):
 
 ```bash
 PLAYER_VERSION=0.2.0 docker compose --env-file .env up -d player
@@ -1047,8 +1132,8 @@ bash scripts/check-player-contract.sh     # player contract ok: v0.2.0 (contract
 
 `scripts/sandbox-up.sh` does the same thing when given the variable (`PLAYER_VERSION=0.2.0 bash
 scripts/sandbox-up.sh`) and records `PLAYER_IMAGE`/`PLAYER_VERSION`/`PLAYER_FROM_SOURCE` in the
-sandbox `.env`, so a later bare `docker compose up -d` keeps the pinned version. Rolling back is the
-same command with the old tag: images are tagged, nothing is rebuilt.
+sandbox `.env`, so a later bare `docker compose up -d` (sandbox dev/test only) keeps the pinned
+version. Rolling back is the same command with the old tag: images are tagged, nothing is rebuilt.
 
 **Going back to compiling from source** is opt-in and never implicit:
 
@@ -1445,13 +1530,19 @@ download id, and a key without it would make the hub drop all but the first even
 - `IMPORT_MODE=copy` by default (NTFS target has no hardlinks); `hardlink` falls back to copy across
   devices; `auto` picks hardlink only when `st_dev` matches.
 - Success sets `episode_files`, `episodes.has_file=1`, queue state `imported`, publishes `media.imported`.
-  **T47 adds the player half:** once the files are placed and before the rows are written, the player
-  is asked to open each one (`GET /api/local/subtitle-info?ref=…`). A player that does not answer
+  **T47 + spec 58 add the player half:** once the files are placed and before the rows are written, the player
+  is asked to open each one (`GET /api/local/subtitle-info?ref=…`) and `ImportFiles.verify` returns the
+  verdicts per placed file; `ImportRecorder` persists each verdict with its `episode_files` row
+  (`playback_state`/`playback_reason`/identity). A player that does not answer
   (`player_unreachable`) or refuses the ref (`player_refused`) does **not** fail the import — the
-  bytes are good and a completion cannot be re-delivered — but the verdict is remembered and the
+  bytes are good and a completion cannot be re-delivered — but the verdict is persisted and the
   episode row answers `playback.state:'player_unavailable'` with `status:'failed'`. A 503 (probe
-  pending) is not a failure. On a stack with `PLAYER_ENABLED=0` nothing is asked and nothing is
-  judged. The retry of a preparation failure is a new playback read of that row, not a download.
+  pending) is not a failure; a file with no verdict (legacy/scan/stack with `PLAYER_ENABLED=0`)
+  answers `unverified`, never `ready`. The retry of a preparation failure is a new playback read of
+  that row (which persists the new verdict), not a download. Only a file whose probe succeeded and
+  matches the persisted identity answers `ready`; a later transient failed probe cannot regress a
+  same-identity `ready` file, and a replaced file invalidates the old verdict. Delete/forget clears
+  the persisted verdict with the file row; `file_missing` ignores it and answers `no_file`.
 - Failure sets queue state `failed`, `last_error`, and writes a `blocklist` row (`info_hash` unique,
   `series_id`, `release_id`, `reason`, `created_at`) so the same infohash is not grabbed again.
   `download_dir_missing`, `requested_files_missing` and `target_exists` are transient and never

@@ -52,7 +52,7 @@ export function TvSeriesPage(): ReactElement {
    * keeps that promise: with only this page recorded, the shelf is still the way out.
    */
   const leaveToLibrary = useCallback((): void => {
-    navigate(history.popReturn('/tv'));
+    navigate(history.popReturn('/'));
   }, [history, navigate]);
 
   /**
@@ -61,7 +61,15 @@ export function TvSeriesPage(): ReactElement {
    * `playable` ghost).
    */
   const data = useEpisodeData(seriesId);
-  const { series, episodes, reload, refresh: refreshDetail, playbackOf, invalidate } = data;
+  const {
+    series,
+    episodes,
+    reload,
+    refresh: refreshDetail,
+    playbackOf,
+    invalidate,
+    reverify,
+  } = data;
 
   /** A whole-page trip to the player and back is a fresh document: `pageshow` re-reads it. */
   useSeasonRefresh(reload);
@@ -103,6 +111,7 @@ export function TvSeriesPage(): ReactElement {
     removingRef,
     noticeKeyRef,
     invalidate,
+    reverify,
     reload,
     refreshDetail,
     playbackOf,

@@ -52,7 +52,8 @@ services:
     networks:
       - dev
     healthcheck:
-      # no curl in node:26-slim; node's fetch is always there
+      # no curl in node:26-slim; node's fetch is always there. /health is 200 only when db and hub
+      # are ok (503 unhealthy otherwise), so r.ok reflects real readiness.
       test:
         [
           'CMD',

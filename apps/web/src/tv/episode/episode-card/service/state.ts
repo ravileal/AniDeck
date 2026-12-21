@@ -113,7 +113,8 @@ function dataOf(
     case 'missing':
       return { percent: null, playable: false, cancelable: false, monitored: false };
     case 'unanswered':
-      return { percent: null, playable: true, cancelable: false, monitored: false };
+      // Spec 58: neutral verification/retry row — never playable, never success.
+      return { percent: null, playable: false, cancelable: false, monitored: false };
     case 'preparing':
       return {
         percent: null,

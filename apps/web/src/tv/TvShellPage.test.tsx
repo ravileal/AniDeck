@@ -25,7 +25,7 @@ import { TvPageHistoryProvider } from './tvPageHistory';
 /**
  * The shell of the TV mode: the opening frame and the **top bar**.
  *
- * The splash is a one-shot: it appears on the first paint of `/tv`, leaves when the listing answers
+ * The splash is a one-shot: it appears on the first paint of `/`, leaves when the listing answers
  * (or at the one-second ceiling), and never comes back on an internal navigation. The navigation is
  * the bar the operator approved — wordmark on the left, Biblioteca/Lançamentos/Buscar centred,
  * focus as a block of light, the search field in the bar itself — and the side rail is mounted
@@ -142,7 +142,7 @@ describe('TvSplash (T46 §4)', () => {
 
     render(
       <StrictMode>
-        <MemoryRouter initialEntries={['/tv']}>
+        <MemoryRouter initialEntries={['/']}>
           <TvShellPage />
         </MemoryRouter>
       </StrictMode>,
@@ -275,13 +275,19 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(node.querySelectorAll('[data-splash-layer="words"]')).toHaveLength(2);
     expect(node.querySelector('[data-splash-layer="mark"]')).not.toBeNull();
     // Every window carries its own slice of the artwork, and the slices differ. The word windows
-    // are fixed frames (S41): the clip stays on the mark's edges while the image inside slides,
-    // so a letter disappears at the D's edge instead of showing through it or emerging past it.
+    // are fixed frames clipped at the mark's contour (S77): the clip stays on the D's measured
+    // edge while the image inside slides, so a letter disappears at the D's edge instead of
+    // showing through it or emerging past it — and never at a rectangle's cut short of the stem.
+    // The mark's own window stays an inset rectangle: measured on the rendered lockup, its four
+    // edges fall on alpha-0 pixels, so the rectangle cannot show (spec 54). The next test pins
+    // the contour points themselves.
     const slices = ['ani', 'eck'].map(
       (side) => declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '',
     );
     slices.push(declarations(".tv-splash-logo[data-splash-layer='mark']")['clip-path'] ?? '');
-    expect(slices.every((slice) => slice.startsWith('inset('))).toBe(true);
+    expect(slices[0]?.startsWith('polygon(')).toBe(true);
+    expect(slices[1]?.startsWith('polygon(')).toBe(true);
+    expect(slices[2]).toBe('inset(32% 41% 32% 41%)');
     expect(new Set(slices).size).toBe(3);
     for (const side of ['ani', 'eck']) {
       const win = node.querySelector(`[data-splash-window][data-splash-side='${side}']`);
@@ -292,6 +298,76 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(node.querySelectorAll('.tv-splash-card')).toHaveLength(3);
     // The screen is the brand: a viewer must never read a word the app itself did not write.
     expect(node.textContent).toBe('');
+  });
+
+  it('cuts the word windows at the D contour, not at rectangle edges (S77)', () => {
+    // Regression (spec 54): the word windows used to be `clip-path: inset(...)` rectangles — «Ani»
+    // cut 33 px (of 1600) before the D's left stem (x 694), leaving a dead black band against the
+    // stem, and «eck» cut by a straight vertical at x 915 against the D's curved right side
+    // (x 873 at the window's top row, 915 mid-height, 859 at the bottom), so the letters emerged
+    // sliced by the rectangle, not by the curve. The boundaries are now dense polygons traced off
+    // the rendered lockup's alpha (threshold 128): stem x 694 with its measured bite to 721 at
+    // y 471, curve 873→915→859. Pinning the mechanism here is what stops the rectangle coming back.
+    const points = (side: string): Array<readonly [number, number]> => {
+      const value =
+        declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '';
+      const body = /polygon\(([^)]*)\)/.exec(value)?.[1];
+      if (body === undefined) return [];
+      return body
+        .split(',')
+        .map((pair) =>
+          pair
+            .trim()
+            .split(/\s+/)
+            .map((token) => Number.parseFloat(token)),
+        )
+        .filter((pair): pair is [number, number] => pair.length === 2)
+        .map(([x, y]) => [x ?? Number.NaN, y ?? Number.NaN] as const);
+    };
+    const atY = (pts: Array<readonly [number, number]>, y: number): number => {
+      const hit = pts.reduce((best, p) => (Math.abs(p[1] - y) < Math.abs(best[1] - y) ? p : best));
+      return hit[0];
+    };
+
+    for (const side of ['ani', 'eck'] as const) {
+      const clip = declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '';
+      // Negative pin: no rectangle window may return on the word layers.
+      expect(clip, `'${side}' window is not a rectangle`).not.toMatch(/^inset\(/);
+      expect(clip, `'${side}' window follows the contour`).toMatch(/^polygon\(/);
+    }
+
+    const ani = points('ani');
+    const eck = points('eck');
+    // Positive pin: dense traces (a rectangle in disguise has four points), outer frame untouched.
+    expect(ani.length).toBeGreaterThanOrEqual(20);
+    expect(eck.length).toBeGreaterThanOrEqual(20);
+    expect(Math.min(...ani.map(([x]) => x))).toBeCloseTo(18.4, 1);
+    expect(Math.max(...eck.map(([x]) => x))).toBeCloseTo(81.6, 1);
+
+    // «Ani» reaches the measured stem (694/1600 = 43.38 %), not the old rect edge at 41.3 % …
+    const aniBoundary = ani.filter(([x]) => x > 20);
+    expect(atY(aniBoundary, 47)).toBeCloseTo(43.38, 1);
+    expect(atY(aniBoundary, 47)).toBeGreaterThan(42);
+    // … and follows the stem's measured bite (x 721 = 45.06 % at y 471/900 = 52.33 %).
+    expect(Math.max(...aniBoundary.map(([x]) => x))).toBeGreaterThan(44.5);
+    expect(atY(aniBoundary, 52.33)).toBeCloseTo(45.06, 1);
+
+    // «eck» emerges only at the curve: 873 (54.56 %) at the top row, 915 (57.19 %) mid-height,
+    // 859 (53.69 %) at the bottom — never the straight 57.2 % cut of the old rectangle.
+    const eckBoundary = eck.filter(([x]) => x < 80);
+    expect(atY(eckBoundary, 39)).toBeCloseTo(54.56, 1);
+    expect(atY(eckBoundary, 50.33)).toBeCloseTo(57.19, 1);
+    expect(atY(eckBoundary, 62)).toBeCloseTo(53.69, 1);
+    expect(atY(eckBoundary, 39)).toBeLessThan(atY(eckBoundary, 50.33) - 2);
+    expect(atY(eckBoundary, 62)).toBeLessThan(atY(eckBoundary, 50.33) - 2);
+
+    // The webOS shell's dead copy of the stage carries the same contour strings, verbatim.
+    const strip = (value: string): string => value.replace(/\s+/g, '');
+    const shell = strip(repoFile('webos/index.html'));
+    for (const side of ['ani', 'eck'] as const) {
+      const clip = declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '';
+      expect(shell, `shell mirrors the '${side}' contour`).toContain(strip(clip));
+    }
   });
 
   it('animates only transform and opacity: no blur, no mask, no layout property', () => {
@@ -591,7 +667,7 @@ const LocationProbe = (): ReactElement => {
 
 const renderShell = (columns = 3): void => {
   render(
-    <MemoryRouter initialEntries={['/tv?tv=1']}>
+    <MemoryRouter initialEntries={['/?tv=1']}>
       <TvShellPage>
         <TvShelfPage gridColumns={columns} />
       </TvShellPage>
@@ -610,7 +686,7 @@ describe('the first frame of /tv (T51 §4)', () => {
   it('paints the splash before any status text, in the committed DOM', async () => {
     stubApi();
     render(
-      <MemoryRouter initialEntries={['/tv']}>
+      <MemoryRouter initialEntries={['/']}>
         <TvShellPage />
       </MemoryRouter>,
     );
@@ -635,7 +711,7 @@ describe('the first frame of /tv (T51 §4)', () => {
   it('does not come back when the shell remounts inside the same document', () => {
     stubApi();
     const view = render(
-      <MemoryRouter initialEntries={['/tv']}>
+      <MemoryRouter initialEntries={['/']}>
         <TvShellPage />
       </MemoryRouter>,
     );
@@ -643,7 +719,7 @@ describe('the first frame of /tv (T51 §4)', () => {
 
     view.unmount();
     render(
-      <MemoryRouter initialEntries={['/tv/season']}>
+      <MemoryRouter initialEntries={['/season']}>
         <TvShellPage>
           <div>outra aba</div>
         </TvShellPage>
@@ -747,15 +823,13 @@ describe('the top bar replaces the rail', () => {
     expect(shellCss()).toMatch(/\.tv-shell \{[^}]*height: 100vh;[^}]*height: 100dvh;/s);
   });
 
-  it('opens /tv/season keeping the query string, and marks «Lançamentos» current', async () => {
+  it('opens /season keeping the query string, and marks «Lançamentos» current', async () => {
     stubApi();
     renderShell();
     await waitFor(() => expect(cards()).toHaveLength(7));
 
     fireEvent.click(screen.getByRole('button', { name: 'Lançamentos' }));
-    await waitFor(() =>
-      expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/season?tv=1'));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Lançamentos' }).getAttribute('data-current')).toBe(
         'true',
@@ -792,7 +866,7 @@ describe('the top bar replaces the rail', () => {
       // the document is taller than the visible viewport, that includes the document itself:
       // the shell slides up and the menu goes off-screen with the page stuck at the top. And
       // pinning the library section to the top threw the page up past the banner (S54 item 5):
-      // on `/tv` the pick is the screen itself, so the scroller does not move at all.
+      // on `/` the pick is the screen itself, so the scroller does not move at all.
       expect(intoView).not.toHaveBeenCalled();
       expect(scrollTopSets).toBe(0);
     } finally {
@@ -948,19 +1022,19 @@ describe('the bar’s remote (←/→ walk, ↓ hands the wall back)', () => {
       }),
     );
     render(
-      <MemoryRouter initialEntries={['/tv?tv=1']}>
+      <MemoryRouter initialEntries={['/?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
-            <Route path="/tv" element={<TvShellPage />} />
+            <Route path="/" element={<TvShellPage />} />
             <Route
-              path="/tv/anilist/:anilistId"
+              path="/anilist/:anilistId"
               element={
                 <TvDetailShell>
                   <TvPreviewPage />
                 </TvDetailShell>
               }
             />
-            <Route path="/tv/series/:id" element={<LocationProbe />} />
+            <Route path="/series/:id" element={<LocationProbe />} />
           </Routes>
         </TvPageHistoryProvider>
       </MemoryRouter>,
@@ -1064,9 +1138,7 @@ describe('the search lives in the bar and answers on the wall', () => {
 
     // DEPOIS: OK under the focus opens that action's route, not the one it left.
     fireEvent.keyDown(actions()[0] as HTMLElement, { key: 'Enter' });
-    await waitFor(() =>
-      expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/season?tv=1'));
   });
 
   it('opens on `s`, paints the field inside the bar, and gives the query to the wall', async () => {
@@ -1132,18 +1204,18 @@ describe('the search lives in the bar and answers on the wall', () => {
     expect(document.activeElement).toBe(cards()[0]);
 
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Enter' });
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/anilist/101?tv=1');
   });
 
   /*
    * Run anime-tracker-ui-v6, defect 9: «Buscar» from any route is a trip to the wall that paints the
    * answers. Voltar closes the search and gives the route the viewer was browsing back — never
-   * strands them on `/tv`.
+   * strands them on `/`.
    */
   it('Voltar closes a search opened from another route and gives that route back', async () => {
     stubApi(7);
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvShellPage>
           <div data-testid="wall-stub">temporada</div>
         </TvShellPage>
@@ -1153,20 +1225,20 @@ describe('the search lives in the bar and answers on the wall', () => {
     const at = (): string => screen.getByTestId('tv-location').textContent ?? '';
 
     // ANTES: the viewer is browsing the season.
-    expect(at()).toBe('/tv/season?tv=1');
+    expect(at()).toBe('/season?tv=1');
 
-    // DURANTE: `s` asks for the field; the answers live on the wall, so the route becomes `/tv`.
+    // DURANTE: `s` asks for the field; the answers live on the wall, so the route becomes `/`.
     fireEvent.keyDown(window, { key: 's' });
-    await waitFor(() => expect(at()).toBe('/tv?tv=1'));
+    await waitFor(() => expect(at()).toBe('/?tv=1'));
     await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
     expect(document.activeElement).toBe(field());
 
     // DEPOIS: Voltar on the empty field closes the search and gives the season back.
     fireEvent.keyDown(field(), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
-    await waitFor(() => expect(at()).toBe('/tv/season?tv=1'));
+    await waitFor(() => expect(at()).toBe('/season?tv=1'));
     // NEGATIVO: the viewer was not left on the wall.
-    expect(at()).not.toBe('/tv?tv=1');
+    expect(at()).not.toBe('/?tv=1');
   });
 
   it('Escape limpa a busca e devolve o caret ao campo; o Escape seguinte volta à parede', async () => {
@@ -1220,8 +1292,8 @@ describe('the search lives in the bar and answers on the wall', () => {
 /**
  * Os dois defeitos que a revisão read-only da frente A mediu no navegador (manager id 116).
  *
- * `/tv` e `/tv/season` montam o MESMO shell e a MESMA barra: trocar de rota não remonta nada. O
- * pedido de busca era respondido num efeito de montagem, então «Buscar» na temporada levava a `/tv`
+ * `/` e `/season` montam o MESMO shell e a MESMA barra: trocar de rota não remonta nada. O
+ * pedido de busca era respondido num efeito de montagem, então «Buscar» na temporada levava a `/`
  * com o campo fechado — e o pedido ficava pendente, abrindo o campo sozinho na série (rota sem
  * parede para pintar respostas). O primeiro teste é o fluxo real; o segundo prova que a série não
  * herda pedido nenhum.
@@ -1262,14 +1334,14 @@ describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
     },
   ];
 
-  it('abre o campo ao escolher Buscar em /tv/season, sem o shell remontar', async () => {
+  it('abre o campo ao escolher Buscar em /season, sem o shell remontar', async () => {
     stubApi(1, threeAnimes);
     render(
-      <MemoryRouter initialEntries={['/tv/season']}>
+      <MemoryRouter initialEntries={['/season']}>
         <Routes>
-          <Route path="/tv" element={<TvShellPage />} />
+          <Route path="/" element={<TvShellPage />} />
           <Route
-            path="/tv/season"
+            path="/season"
             element={
               <TvShellPage>
                 <p>temporada</p>
@@ -1283,7 +1355,7 @@ describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
 
-    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/tv'));
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/'));
     await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
     expect(bar().contains(field())).toBe(true);
     expect(document.activeElement).toBe(field());
@@ -1293,7 +1365,7 @@ describe('a busca pedida na barra (run anime-tracker-ui-v3)', () => {
     claimTvSearchRequest(); // zera um pedido de um teste anterior
     requestTvSearch();
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <TvStageProvider>
           <TvTopNav onPick={() => undefined} />
         </TvStageProvider>
@@ -1470,7 +1542,7 @@ describe('the open field: the cour first, the arrow back, one loading', () => {
  * returns to the menu — and the ring lands on the search item («Buscar»), never on Biblioteca.
  * Item 3: the search is its own screen: picking «Biblioteca» while it owns the wall goes back to
  * the library (today the pick is a no-op: the section anchor is absent from the search wall and
- * the shell, already on `/tv`, does not navigate — the search is read as the library itself).
+ * the shell, already on `/`, does not navigate — the search is read as the library itself).
  */
 describe('S54: só voltar/backspace volta ao menu, e Biblioteca sai da busca', () => {
   const anime = {
@@ -1764,7 +1836,7 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
   function IrParaEstante(): ReactElement {
     const navigate = useNavigate();
     return (
-      <button type="button" onClick={() => navigate({ pathname: '/tv', search: '?tv=1' })}>
+      <button type="button" onClick={() => navigate({ pathname: '/', search: '?tv=1' })}>
         ir à estante
       </button>
     );
@@ -1773,18 +1845,18 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
   it('temporada → estante → Escape num cartão volta à temporada', async () => {
     stubApi(7);
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
             <Route
-              path="/tv/season"
+              path="/season"
               element={
                 <div>
                   temporada <IrParaEstante />
                 </div>
               }
             />
-            <Route path="/tv" element={<TvShellPage />} />
+            <Route path="/" element={<TvShellPage />} />
           </Routes>
           <LocationProbe />
         </TvPageHistoryProvider>
@@ -1794,14 +1866,12 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
     // ANTES: na temporada; DURANTE: chega à estante (Biblioteca) e aperta voltar num cartão.
     fireEvent.click(screen.getByRole('button', { name: 'ir à estante' }));
     await waitFor(() => expect(cards()).toHaveLength(7));
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1');
     expect(screen.queryByText(/temporada/)).toBeNull();
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Escape' });
 
     // DEPOIS: a temporada acessada antes da estante; a parede da estante saiu.
-    await waitFor(() =>
-      expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1'),
-    );
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/season?tv=1'));
     expect(screen.getByText(/temporada/)).toBeTruthy();
     expect(cards()).toHaveLength(0);
   });
@@ -1862,11 +1932,11 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
       }),
     );
     render(
-      <MemoryRouter initialEntries={['/tv?tv=1']}>
+      <MemoryRouter initialEntries={['/?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
-            <Route path="/tv" element={<TvShellPage />} />
-            <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
+            <Route path="/" element={<TvShellPage />} />
+            <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
           </Routes>
           <LocationProbe />
         </TvPageHistoryProvider>
@@ -1884,12 +1954,12 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
     // DURANTE: OK abre o resultado (preview); o voltar do controle sai dele.
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Enter' });
     await screen.findByRole('heading', { name: 'Bleach' });
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/anilist/101?tv=1');
     fireEvent.keyDown(window, { key: 'Escape' });
 
     // DEPOIS (1º voltar): a estante de novo COM a busca restaurada — termo e respostas,
     // campo fechado e menu de volta; nenhuma página pulada.
-    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1'));
+    await waitFor(() => expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1'));
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy(),
     );
@@ -1901,7 +1971,7 @@ describe('S57: voltar na estante sem busca desempilha para a página anterior', 
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'Resultados para “ble”' })).toBeNull(),
     );
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+    expect(screen.getByTestId('tv-location').textContent).toBe('/?tv=1');
     expect(document.getElementById('tv-section-library')).not.toBeNull();
   });
 });

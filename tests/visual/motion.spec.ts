@@ -100,6 +100,7 @@ const EPISODES: Record<string, unknown>[] = [
   row(1, {
     hasFile: true,
     status: 'imported',
+    playback: { state: 'ready', reason: null },
     file: {
       id: 1,
       episodeId: 901,

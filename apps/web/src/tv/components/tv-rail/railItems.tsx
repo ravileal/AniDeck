@@ -31,7 +31,7 @@ export interface TvRailItem {
 
 export const DEFAULT_TV_RAIL_ITEMS: readonly TvRailItem[] = Object.freeze([
   { id: 'library', label: 'Biblioteca', icon: <LibraryIcon />, section: 'library' },
-  { id: 'season', label: 'Lançamentos', icon: <LaunchIcon />, path: '/tv/season' },
+  { id: 'season', label: 'Lançamentos', icon: <LaunchIcon />, path: '/season' },
 ]);
 
 /** A neutral fallback mark, so a custom item list never paints an empty 24px slot. */

@@ -49,6 +49,31 @@ const readProgress = (value: unknown): TvEpisodeProgress | null => {
   };
 };
 
+/**
+ * The persisted playback verdict, read defensively (spec 58).
+ *
+ * An absent or unknown state is never readiness: a row with a file defaults to `unverified`, and a
+ * fileless row to `no_file`. The API always sends the field; older fixtures/answers stay valid.
+ */
+const readEpisodePlayback = (
+  value: unknown,
+  hasFile: boolean,
+): NonNullable<EpisodeDTO['playback']> => {
+  const fallbackState = hasFile ? 'unverified' : 'no_file';
+  if (!isRecord(value)) return { state: fallbackState, reason: null };
+  const state = value['state'];
+  const valid =
+    state === 'no_file' ||
+    state === 'unverified' ||
+    state === 'player_unavailable' ||
+    state === 'ready';
+  if (!valid) return { state: fallbackState, reason: null };
+  return {
+    state,
+    reason: optionalString(value['reason']) as NonNullable<EpisodeDTO['playback']>['reason'],
+  };
+};
+
 /** A row from an api that predates the field reads as `null`, never as `undefined`. */
 const normalizeEpisode = (raw: EpisodeDTO): TvEpisode => {
   const episode = raw as EpisodeDTO & { progress?: unknown; thumbUrl?: unknown };
@@ -56,6 +81,7 @@ const normalizeEpisode = (raw: EpisodeDTO): TvEpisode => {
     ...raw,
     progress: readProgress(episode.progress),
     thumbUrl: optionalString(episode.thumbUrl),
+    playback: readEpisodePlayback(episode.playback, raw.hasFile === true),
   };
 };
 

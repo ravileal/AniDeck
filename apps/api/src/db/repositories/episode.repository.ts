@@ -4,7 +4,14 @@ import type { EpisodeRepository } from '../ports.js';
 import { mapEpisode, mapEpisodeFile } from '../rows.js';
 import { episodeFileRow } from '../rows/episode-file.row.js';
 import type { EpisodeFileRow, EpisodeRow } from '../rows.js';
-import type { Episode, EpisodeFile, EpisodeFilter, NewEpisode, NewEpisodeFile } from '../types.js';
+import type {
+  Episode,
+  EpisodeFile,
+  EpisodeFilePlayback,
+  EpisodeFilter,
+  NewEpisode,
+  NewEpisodeFile,
+} from '../types.js';
 
 const EPISODES = 'episodes';
 const FILES = 'episode_files';
@@ -125,6 +132,42 @@ export class KnexEpisodeRepository implements EpisodeRepository {
   async findFile(episodeId: number): Promise<EpisodeFile | null> {
     const row = await this.db<EpisodeFileRow>(FILES).where('episode_id', episodeId).first();
     return row ? mapEpisodeFile(row) : null;
+  }
+
+  async findFileByPath(path: string): Promise<EpisodeFile | null> {
+    const row = await this.db<EpisodeFileRow>(FILES).where('path', path).first();
+    return row ? mapEpisodeFile(row) : null;
+  }
+
+  /**
+   * Persists one file's playback verdict/identity (spec 58). `null` resets to unverified; the
+   * file row, its `episodes.has_file` and the bytes on disk are never touched here.
+   */
+  async saveFilePlaybackByPath(
+    path: string,
+    playback: EpisodeFilePlayback | null,
+  ): Promise<number> {
+    const updated = await this.db(FILES)
+      .where('path', path)
+      .update({
+        playback_state: playback?.state ?? 'unverified',
+        playback_reason: playback?.reason ?? null,
+        playback_path: playback?.path ?? null,
+        playback_size: playback?.size ?? null,
+        playback_mtime: playback?.mtimeMs ?? null,
+      });
+    return updated;
+  }
+
+  async clearFilePlaybackByPaths(paths: readonly string[]): Promise<number> {
+    if (paths.length === 0) return 0;
+    return this.db(FILES).whereIn('path', paths).update({
+      playback_state: 'unverified',
+      playback_reason: null,
+      playback_path: null,
+      playback_size: null,
+      playback_mtime: null,
+    });
   }
 
   /**

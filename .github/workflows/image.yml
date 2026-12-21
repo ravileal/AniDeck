@@ -1,74 +1,76 @@
-name: Image
+name: Image (local build reference)
 
-# The media-stack's e2e-anime lane runs against this image instead of building the api from
-# source: the stack repo is a different checkout and has no access to this one. Publishing on
-# every push to main keeps `latest` one commit behind at most, and the sha tag pins the exact
-# image a stack run used.
+# Historical reference workflow for the api image, kept manual and local-only. It does NOT publish:
+# the common build is local, publishing is release-only (channel=stable|prerelease) and `latest` is
+# promoted separately only after a clean smoke, all owned by the hub pipeline. GitHub Actions is
+# disabled_manually in this repo and is never the publish/deploy path.
 #
-# Everything the image needs is inside the context: apps/api/Dockerfile installs the pnpm
-# workspace, compiles the packages, the api and the web bundle, then prunes prod dependencies.
-# No local dist/ is required, and .dockerignore keeps one from being copied in.
+# What this checks: the gate passes and apps/api/Dockerfile builds locally with the explicit release
+# version baked in (APP_VERSION + OCI labels). No registry login, no push, no `latest`/`sha` tags.
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release semver to verify in the local image (e.g. 1.12.4 or v1.12.4)'
+        required: true
+        type: string
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
-  group: image-${{ github.ref }}
+  group: image-local-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  # GHCR rejects uppercase path segments and repository_owner keeps the account's casing; the
-  # owner here is lowercase already, so the tag is used verbatim as documented in the README.
-  IMAGE: ghcr.io/${{ github.repository_owner }}/anideck-api
+  NX_NO_CLOUD: 'true'
+  NX_DAEMON: 'false'
 
 jobs:
-  publish:
-    name: Build and push the api image
+  local-build:
+    name: Gate and build local api image (no publish)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          # Only the working tree is needed; the sha tag comes from the event.
           fetch-depth: 1
 
-      # buildx with the docker-container driver is what exports the gha cache; the default
-      # docker driver cannot.
-      - uses: docker/setup-buildx-action@v3
+      - uses: pnpm/action-setup@v4
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - uses: actions/setup-node@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          node-version: '22'
+          cache: pnpm
 
-      - name: Derive image version and tags
-        id: tag
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Gate
+        run: node scripts/gate.sh
+
+      - name: Validate release version input
+        env:
+          APP_VERSION_INPUT: ${{ inputs.version }}
         run: |
-          git fetch --tags --force --quiet
-          version=$(git tag --points-at HEAD --sort=-v:refname | head -n1)
-          sha="${GITHUB_SHA::7}"
-          if [ -z "$version" ]; then version="$sha"; fi
-          echo "sha=$sha" >>"$GITHUB_OUTPUT"
-          echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "version=$version sha=$sha"
+          set -euo pipefail
+          version="${APP_VERSION_INPUT#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'; then
+            echo "version input must be a semantic version (got '$APP_VERSION_INPUT')" >&2
+            exit 1
+          fi
+          printf 'APP_VERSION=%s\n' "$version" >>"$GITHUB_ENV"
 
-      - name: Build and push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: apps/api/Dockerfile
-          platforms: linux/amd64
-          push: true
-          build-args: |
-            APP_VERSION=${{ steps.tag.outputs.version }}
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ steps.tag.outputs.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Build local image (never pushed)
+        run: |
+          set -euo pipefail
+          docker build \
+            --file apps/api/Dockerfile \
+            --build-arg "APP_VERSION=${APP_VERSION}" \
+            --build-arg "APP_REVISION=${GITHUB_SHA}" \
+            --build-arg "APP_SOURCE=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.version=${APP_VERSION}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t anideck-api:local \
+            .

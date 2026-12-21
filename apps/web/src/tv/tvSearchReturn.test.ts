@@ -43,7 +43,7 @@ describe('tvSearchTermOf / returnStateOf', () => {
 
 /**
  * Run anime-tracker-ui-v3: «Buscar» existe na barra de toda rota, mas as respostas só têm parede em
- * `/tv`. A rota sem parede pede o campo e navega; a barra que monta em `/tv` responde uma vez.
+ * `/`. A rota sem parede pede o campo e navega; a barra que monta em `/` responde uma vez.
  */
 describe('requestTvSearch / claimTvSearchRequest', () => {
   it('hands the request to exactly one claim', () => {

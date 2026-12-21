@@ -5,6 +5,7 @@ import type {
   DescriptionCacheRepository,
   EpisodeProgressRepository,
   EpisodeRepository,
+  OutboxRepository,
   PendingPlayerSessionsRepository,
   QueueRepository,
   ReleaseRepository,
@@ -28,6 +29,7 @@ export const EPISODE_REPOSITORY = 'ANIDECK_EPISODE_REPOSITORY';
 export const EPISODE_PROGRESS_REPOSITORY = 'ANIDECK_EPISODE_PROGRESS_REPOSITORY';
 export const RELEASE_REPOSITORY = 'ANIDECK_RELEASE_REPOSITORY';
 export const QUEUE_REPOSITORY = 'ANIDECK_QUEUE_REPOSITORY';
+export const OUTBOX_REPOSITORY = 'ANIDECK_OUTBOX_REPOSITORY';
 export const PLAYER_PENDING_SESSIONS_REPOSITORY = 'ANIDECK_PLAYER_PENDING_SESSIONS_REPOSITORY';
 export const SETTINGS_REPOSITORY = 'ANIDECK_SETTINGS_REPOSITORY';
 export const DESCRIPTION_REPOSITORY = 'ANIDECK_DESCRIPTION_REPOSITORY';
@@ -38,6 +40,7 @@ export const REPOSITORY_TOKENS = [
   EPISODE_PROGRESS_REPOSITORY,
   RELEASE_REPOSITORY,
   QUEUE_REPOSITORY,
+  OUTBOX_REPOSITORY,
   SETTINGS_REPOSITORY,
   DESCRIPTION_REPOSITORY,
   PLAYER_PENDING_SESSIONS_REPOSITORY,
@@ -80,6 +83,11 @@ export const createDatabaseProviders = (options: DatabaseProviderOptions = {}): 
     provide: QUEUE_REPOSITORY,
     inject: [DATABASE_CONTEXT],
     useFactory: (context: DatabaseContext): QueueRepository => context.queue,
+  },
+  {
+    provide: OUTBOX_REPOSITORY,
+    inject: [DATABASE_CONTEXT],
+    useFactory: (context: DatabaseContext): OutboxRepository => context.outbox,
   },
   {
     provide: SETTINGS_REPOSITORY,

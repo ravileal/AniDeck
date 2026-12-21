@@ -1,4 +1,5 @@
 import type { Logger } from '@nestjs/common';
+import type { EpisodeFilePlayback } from '../db/types.js';
 import { describe } from './player.errors.js';
 
 /**
@@ -101,8 +102,92 @@ export interface PlayerFileVerdict {
   reason: PlayerFileProbeReason | null;
 }
 
+/** Identity of one library file the verdict belongs to (spec 58: path + size + mtime). */
+export interface PlayerFileIdentity {
+  /** Canonical real path inside `LIBRARY_PATH`. */
+  path: string;
+  size: number;
+  mtimeMs: number;
+}
+
 /** The verdict of a probe that succeeded (or one that could not be made at all). */
 export const playerFileOk = (): PlayerFileVerdict => ({ ok: true, reason: null });
+
+/**
+ * Whether a persisted playback record was recorded against this exact file identity. A changed
+ * path, size or mtime is a changed file: the old verdict cannot speak for it (spec 58).
+ */
+export const playbackIdentityMatches = (
+  playback: EpisodeFilePlayback | null | undefined,
+  identity: PlayerFileIdentity,
+): boolean =>
+  playback !== null &&
+  playback !== undefined &&
+  playback.path === identity.path &&
+  playback.size === identity.size &&
+  playback.mtimeMs === identity.mtimeMs;
+
+/** The public verdict a valid persisted playback record represents; `null` means unverified. */
+export const verdictFromPlayback = (
+  playback: EpisodeFilePlayback | null | undefined,
+  identity: PlayerFileIdentity,
+): PlayerFileVerdict | null => {
+  if (playback === null || playback === undefined || !playbackIdentityMatches(playback, identity)) {
+    return null;
+  }
+  if (playback.state === 'ready') return { ok: true, reason: null };
+  if (playback.state === 'player_unavailable') {
+    const reason: PlayerFileProbeReason =
+      playback.reason === 'player_refused'
+        ? 'player_refused'
+        : playback.reason === 'file_missing'
+          ? 'file_missing'
+          : 'player_unreachable';
+    return { ok: false, reason };
+  }
+  return null;
+};
+
+/**
+ * Settles the playback record to persist for one probed file (spec 58), the canonical rule:
+ *
+ * - `null` identity/verdict (no file, player disabled, or `file_missing`) clears the verdict;
+ * - `file_missing` never persists `player_unavailable` (the row is `no_file` from the stat);
+ * - a file already `ready` with the SAME identity never regresses on a transient failed probe
+ *   (`player_unreachable` only; a refusal is a fact about this file and replaces `ready`);
+ * - a changed file (identity differs) starts from the new probe's answer, invalidating the old one.
+ */
+export const settleFilePlayback = (
+  previous: EpisodeFilePlayback | null | undefined,
+  identity: PlayerFileIdentity | null,
+  verdict: PlayerFileVerdict | null,
+): EpisodeFilePlayback | null => {
+  if (identity === null || verdict === null) return null;
+  if (!verdict.ok) {
+    if (verdict.reason === 'file_missing') return null;
+    if (
+      verdict.reason === 'player_unreachable' &&
+      previous?.state === 'ready' &&
+      playbackIdentityMatches(previous, identity)
+    ) {
+      return previous;
+    }
+    return {
+      state: 'player_unavailable',
+      reason: verdict.reason ?? 'player_unreachable',
+      path: identity.path,
+      size: identity.size,
+      mtimeMs: identity.mtimeMs,
+    };
+  }
+  return {
+    state: 'ready',
+    reason: null,
+    path: identity.path,
+    size: identity.size,
+    mtimeMs: identity.mtimeMs,
+  };
+};
 
 /**
  * The verdict of one failed probe, from the error the port threw.

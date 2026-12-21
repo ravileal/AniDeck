@@ -391,6 +391,11 @@
       "name": "--tv-light-8",
       "value": "rgb(255 255 255 / 8%)",
       "role": "White TV overlay at 8% alpha"
+    },
+    {
+      "name": "--tv-brand-blue",
+      "value": "#4ea1ff",
+      "role": "The product blue used by the player and accent tinting"
     }
   ]
 }

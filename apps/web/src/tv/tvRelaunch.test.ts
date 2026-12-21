@@ -7,7 +7,7 @@ import { installTvRelaunch } from './tvRelaunch';
  * `webos/appinfo.json` declares `handlesRelaunch: true`, so the platform hands the second tap on
  * the launcher icon to the running document as a `webOSRelaunch` event. The app is the remote page
  * served by the tracker, not the shell, so without a listener the tap does nothing. These tests pin
- * the two states (relaunch while away from `/tv`, relaunch already on `/tv`), the desktop negative,
+ * the two states (relaunch while away from `/`, relaunch already on `/`), the desktop negative,
  * the visibility path that must not reload, the cleanup, and the beacons the field diagnosis reads:
  * `stage=app&boot=1` once and one `stage=relaunch&event=…` line per lifecycle signal, with the
  * webOS window activation running before the route changes.
@@ -32,6 +32,13 @@ function relaunch(): void {
   document.dispatchEvent(new Event('webOSRelaunch'));
 }
 
+function setTvPlatform(): void {
+  Object.defineProperty(window.navigator, 'userAgent', {
+    value: 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36',
+    configurable: true,
+  });
+}
+
 function setVisibility(state: DocumentVisibilityState): void {
   Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
   document.dispatchEvent(new Event('visibilitychange'));
@@ -44,10 +51,16 @@ function lastDiag(): URLSearchParams {
   return new URLSearchParams(url.slice(url.indexOf('?') + 1));
 }
 
+const originalUserAgent = window.navigator.userAgent;
+
 beforeEach(() => {
   vi.useFakeTimers();
   document.body.innerHTML = '';
   setLocation('/');
+  Object.defineProperty(window.navigator, 'userAgent', {
+    value: originalUserAgent,
+    configurable: true,
+  });
   fetchMock = vi.fn(() => Promise.resolve({ status: 204 }));
   vi.stubGlobal('fetch', fetchMock);
   // jsdom implements window.focus as a "not implemented" console error; activation calls it.
@@ -67,19 +80,21 @@ afterEach(() => {
 
 describe('installTvRelaunch', () => {
   it('sends a TV relaunch from a detail screen back to /tv and re-focuses the first action', () => {
+    setTvPlatform();
     setLocation('/series/1?tv=1');
     const button = appendFocusable();
 
     relaunch();
     vi.runAllTimers();
 
-    expect(window.location.pathname).toBe('/tv');
+    expect(window.location.pathname).toBe('/');
     expect(window.location.search).toBe('?tv=1');
     expect(document.activeElement).toBe(button);
   });
 
   it('keeps the current /tv route and does not push a duplicate history entry', () => {
-    setLocation('/tv?tv=1');
+    setTvPlatform();
+    setLocation('/?tv=1');
     const push = vi.spyOn(window.history, 'pushState');
     const button = appendFocusable();
 
@@ -87,7 +102,7 @@ describe('installTvRelaunch', () => {
     vi.runAllTimers();
 
     expect(push).not.toHaveBeenCalled();
-    expect(window.location.pathname).toBe('/tv');
+    expect(window.location.pathname).toBe('/');
     expect(document.activeElement).toBe(button);
   });
 
@@ -103,18 +118,36 @@ describe('installTvRelaunch', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('keeps a desktop browser on /tv in place when the tab becomes visible again', () => {
+    setLocation('/series/8');
+    const push = vi.spyOn(window.history, 'pushState');
+    const button = appendFocusable();
+
+    setVisibility('visible');
+    vi.runAllTimers();
+
+    // A desktop browser previewing TV layout is not a webOS relaunch: tab switching must not yank
+    // the user back to /tv or refocus the shelf.
+    expect(push).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/series/8');
+    expect(document.activeElement).not.toBe(button);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('accepts the relaunch event dispatched on window instead of document', () => {
+    setTvPlatform();
     setLocation('/series/1?tv=1');
     const button = appendFocusable();
 
     window.dispatchEvent(new Event('webOSRelaunch'));
     vi.runAllTimers();
 
-    expect(window.location.pathname).toBe('/tv');
+    expect(window.location.pathname).toBe('/');
     expect(document.activeElement).toBe(button);
   });
 
   it('returns a TV page to /tv when the document becomes visible again, without reloading', () => {
+    setTvPlatform();
     setLocation('/series/1?tv=1');
     const push = vi.spyOn(window.history, 'pushState');
     const button = appendFocusable();
@@ -123,11 +156,12 @@ describe('installTvRelaunch', () => {
     vi.runAllTimers();
 
     expect(push).toHaveBeenCalledTimes(1);
-    expect(window.location.pathname).toBe('/tv');
+    expect(window.location.pathname).toBe('/');
     expect(document.activeElement).toBe(button);
   });
 
   it('does not navigate when the document is hidden', () => {
+    setTvPlatform();
     setLocation('/series/1?tv=1');
 
     setVisibility('hidden');
@@ -137,6 +171,7 @@ describe('installTvRelaunch', () => {
   });
 
   it('removes the listeners on cleanup', () => {
+    setTvPlatform();
     setLocation('/series/1?tv=1');
     cleanup?.();
     cleanup = null;
@@ -153,17 +188,19 @@ describe('lifecycle beacons', () => {
   it('beacons stage=app&boot=1 when the TV app loads on /tv', () => {
     cleanup?.();
     cleanup = null;
-    setLocation('/tv?tv=1');
+    setTvPlatform();
+    setLocation('/?tv=1');
 
     cleanup = installTvRelaunch();
 
     const diag = lastDiag();
     expect(diag.get('stage')).toBe('app');
     expect(diag.get('boot')).toBe('1');
-    expect(diag.get('path')).toBe('/tv');
+    expect(diag.get('path')).toBe('/');
   });
 
   it('beacons the relaunch with the screen it came from', () => {
+    setTvPlatform();
     setLocation('/series/1?tv=1');
 
     relaunch();
@@ -176,6 +213,7 @@ describe('lifecycle beacons', () => {
   });
 
   it('focuses the window without calling the webOS activation APIs', () => {
+    setTvPlatform();
     setLocation('/series/1?tv=1');
     const activateSystem = vi.fn();
     const activatePalm = vi.fn();
@@ -199,7 +237,8 @@ describe('lifecycle beacons', () => {
   });
 
   it('beacons visibilitychange with the state, focus, pageshow and beforeunload', () => {
-    setLocation('/tv?tv=1');
+    setTvPlatform();
+    setLocation('/?tv=1');
 
     setVisibility('hidden');
     const diag = lastDiag();

@@ -59,6 +59,14 @@ export class GrabPublisher implements EventPublisherPort {
     return this;
   }
 
+  /** Brings an outage back up (tests that flip a hub down then up in the same app). */
+  setUp(): this {
+    this.downAll = false;
+    this.downTopics.clear();
+    this.throwingTopics.clear();
+    return this;
+  }
+
   topics(): AppTopic[] {
     return this.calls.map((call) => call.topic);
   }

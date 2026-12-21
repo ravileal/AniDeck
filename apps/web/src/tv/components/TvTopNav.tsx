@@ -14,6 +14,7 @@ import { useTvSearch } from '../tvSearch';
 import { useTvPageHistory } from '../tvPageHistory';
 import { LaunchIcon, LibraryIcon, SearchIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
+import { ArrowLeftIcon, GearIcon } from '../logs/LogsIcons';
 import { useTopNavRemote } from './useTopNavRemote';
 import '../tvNav.css';
 
@@ -30,6 +31,12 @@ const SEASON: Destination = { id: 'season', label: 'Lançamentos', icon: <Launch
 
 /** The destinations of the bar, in painting order. */
 const DESTINATIONS: readonly Destination[] = [LIBRARY, SEASON];
+/** Existing routes keep their marker; `/logs` is settings-style and marks none (spec 56). */
+const currentFor = (pathname: string): DestinationId | null => {
+  if (pathname === '/logs') return null;
+  if (pathname === '/season') return 'season';
+  return 'library';
+};
 
 export interface TvTopNavProps {
   /** A section destination was picked: the shell scrolls its anchor into view, or goes home. */
@@ -136,7 +143,8 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     setBrowsing(fieldOpen);
   }, [fieldOpen, setBrowsing]);
 
-  const current: DestinationId = pathname === '/tv/season' ? 'season' : 'library';
+  const current = currentFor(pathname);
+  const isLogs = pathname === '/logs';
   /** The item the route of the screen marks; the way in lands here, never on the first item. */
   const currentIndex = Math.max(
     0,
@@ -203,11 +211,11 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
        * nowhere to show its answers, so the press goes home first and the bar that mounts there
        * answers the request.
        */
-      if (pathname !== '/tv') {
+      if (pathname !== '/') {
         requestTvSearch();
         // Voltar with this search open owes the viewer the route they were browsing (defect 9).
         rememberSearchOrigin(`${pathname}${search}`);
-        navigate({ pathname: '/tv', search });
+        navigate({ pathname: '/', search });
         return;
       }
       claimRing('field');
@@ -230,7 +238,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
    * with nowhere to paint the answers.
    */
   useEffect(() => {
-    if (pathname !== '/tv') {
+    if (pathname !== '/') {
       discardTvSearchRequest();
       /*
        * The trip ended away from the wall (a result opened a preview, a series card was picked):
@@ -345,7 +353,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
        */
       claimRing('bar');
       if (id === 'season') {
-        navigate({ pathname: '/tv/season', search });
+        navigate({ pathname: '/season', search });
         return;
       }
       /* S54 item 3: «Biblioteca» while the search owns the wall leaves the search — clear +
@@ -372,27 +380,40 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   return (
     <nav
-      className="tv-topnav"
+      className={`tv-topnav${isLogs ? ' tv-topnav--logs' : ''}`}
       aria-label="Seções da TV"
       data-tv-topnav
       onKeyDown={onNavKeyDown}
       onFocus={onBarFocus}
       onBlur={onBarBlur}
     >
-      <span className="tv-topnav-brand" aria-hidden="true">
-        {/* Responsive brand (operator): the full wordmark paints above phone widths; near
-            mobile only the D mark fits beside the centred destinations. */}
-        <img
-          className="tv-topnav-brand-img tv-topnav-brand-wordmark"
-          src="/brand/anideck-wordmark.webp"
-          alt=""
-        />
-        <img
-          className="tv-topnav-brand-img tv-topnav-brand-mark"
-          src="/brand/anideck-mark.webp"
-          alt=""
-        />
-      </span>
+      <div className="tv-topnav-left">
+        {isLogs ? (
+          <button
+            type="button"
+            className="tv-topnav-round"
+            aria-label="Voltar"
+            data-tv-topnav-back
+            onClick={() => navigate('/')}
+          >
+            <ArrowLeftIcon />
+          </button>
+        ) : null}
+        <span className="tv-topnav-brand" aria-hidden="true">
+          {/* Responsive brand (operator): the full wordmark paints above phone widths; near
+              mobile only the D mark fits beside the centred destinations. */}
+          <img
+            className="tv-topnav-brand-img tv-topnav-brand-wordmark"
+            src="/brand/anideck-wordmark.webp"
+            alt=""
+          />
+          <img
+            className="tv-topnav-brand-img tv-topnav-brand-mark"
+            src="/brand/anideck-mark.webp"
+            alt=""
+          />
+        </span>
+      </div>
 
       {fieldOpen ? (
         <div className="tv-topnav-field" data-tv-topnav-field>
@@ -433,7 +454,18 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
       )}
 
       {/* The right column of the grid: it exists only so the group is centred on the bar itself. */}
-      <span className="tv-topnav-tail" aria-hidden="true" />
+      <div className="tv-topnav-tail">
+        <button
+          type="button"
+          className="tv-topnav-round tv-topnav-settings"
+          aria-label="Configurações"
+          aria-current={isLogs ? 'page' : undefined}
+          data-active={String(isLogs)}
+          onClick={() => navigate({ pathname: '/logs', search })}
+        >
+          <GearIcon />
+        </button>
+      </div>
     </nav>
   );
 }

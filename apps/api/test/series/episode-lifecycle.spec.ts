@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isGrabActiveState } from '@ravileal/anideck-domain';
 import request from 'supertest';
@@ -27,8 +27,10 @@ afterEach(async () => {
   await Promise.all(openApps.splice(0).map((app) => app.close()));
 });
 
-const boot = async (): Promise<SeriesTestApp> => {
-  const app = await createSeriesTestApp();
+const boot = async (
+  options: { playerEnabled?: boolean; playerUrl?: string } = {},
+): Promise<SeriesTestApp> => {
+  const app = await createSeriesTestApp(options);
   openApps.push(app);
   return app;
 };
@@ -57,7 +59,20 @@ const seedEpisodeWithFile = async (app: SeriesTestApp): Promise<SeededEpisode> =
   const path = join(directory, 'S01E01.mkv');
   writeFileSync(path, 'video');
 
-  await app.db.episodes.saveFile({ episodeId: first.id, path, sourcePath: path, size: 5 });
+  const metadata = statSync(path);
+  await app.db.episodes.saveFile({
+    episodeId: first.id,
+    path,
+    sourcePath: path,
+    size: metadata.size,
+    playback: {
+      state: 'ready',
+      reason: null,
+      path,
+      size: metadata.size,
+      mtimeMs: metadata.mtimeMs,
+    },
+  });
   await app.db.episodes.setHasFile(first.id, true);
   return { seriesId, episodeId: first.id, path };
 };
@@ -115,7 +130,8 @@ const episodeRow = async (app: SeriesTestApp, seriesId: number, number = 1) => {
 
 describe('DELETE episode file clears every fact of the episode', () => {
   it('drops file, progress and the watched marker, and the read never brings them back (A1/A5)', async () => {
-    const app = await boot();
+    // Spec 58 / M-4: a ready verdict is only advertised with playback configured.
+    const app = await boot({ playerEnabled: true, playerUrl: 'https://player.example' });
     const { seriesId, episodeId, path } = await seedEpisodeWithFile(app);
     await app.db.episodes.setWatched(episodeId, true);
     await app.db.progress.upsert({ episodeId, positionSeconds: 600, durationSeconds: 1_440 });

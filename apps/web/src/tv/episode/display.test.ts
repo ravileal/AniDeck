@@ -18,26 +18,30 @@ const PAST = '2026-10-02T16:53:00.000Z';
 /** 27/11 on the device's calendar, at local noon. */
 const SOON = new Date(2026, 10, 27, 12, 0, 0).toISOString();
 
-const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
-  id: 14,
-  seriesId: 2,
-  season: 4,
-  number: 1,
-  title: null,
-  airDate: PAST,
-  monitored: true,
-  hasFile: true,
-  watched: false,
-  aired: true,
-  file: null,
-  status: 'imported',
-  download: null,
-  pack: null,
-  synthetic: false,
-  progress: null,
-  thumbUrl: 'http://player.local:8498/thumb/hash/0?t=144',
-  ...overrides,
-});
+const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => {
+  const hasFile = overrides.hasFile ?? true;
+  return {
+    id: 14,
+    seriesId: 2,
+    season: 4,
+    number: 1,
+    title: null,
+    airDate: PAST,
+    monitored: true,
+    hasFile,
+    watched: false,
+    aired: true,
+    file: null,
+    status: 'imported',
+    download: null,
+    pack: null,
+    synthetic: false,
+    progress: null,
+    thumbUrl: 'http://player.local:8498/thumb/hash/0?t=144',
+    playback: hasFile ? { state: 'ready', reason: null } : { state: 'no_file', reason: null },
+    ...overrides,
+  };
+};
 
 const playing = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   enabled: true,
@@ -67,7 +71,7 @@ describe('the aria sentence', () => {
    * said it and the screen appended it — and neither carried the date.
    */
   it('says Em breve once, with the air date, for an episode that has not aired', () => {
-    const display = displayOf({ aired: false, airDate: SOON });
+    const display = displayOf({ aired: false, airDate: SOON, hasFile: false });
     expect(display.note).toBe('Em breve · 27/11');
     expect(display.noteTone).toBe('soon');
     expect(display.label.match(/Em breve/g)).toHaveLength(1);
@@ -76,7 +80,7 @@ describe('the aria sentence', () => {
   });
 
   it('keeps the plain sentence for an episode with no date at all', () => {
-    const display = displayOf({ aired: false, airDate: null });
+    const display = displayOf({ aired: false, airDate: null, hasFile: false });
     expect(display.note).toBe('ainda não foi ao ar');
     expect(display.label).toContain('ainda não foi ao ar');
   });
@@ -85,6 +89,16 @@ describe('the aria sentence', () => {
     const display = displayOf();
     expect(display.note).toBeNull();
     expect(display.label).toContain('não iniciado');
+  });
+
+  it('spec 58 M-2: unanswered speaks its verify-retry action and code in the aria-label', () => {
+    const display = displayOf(
+      { hasFile: true, playback: { state: 'unverified', reason: null } },
+      null,
+    );
+    expect(display.label).toContain('Verificar playback de S04E01');
+    expect(display.label).not.toContain('baixado');
+    expect(display.label).not.toContain('pronto para assistir');
   });
 });
 
@@ -214,10 +228,17 @@ describe('the success badge is part of the resolved state (T84 §1)', () => {
     expect(display.seal).toBeNull();
   });
 
-  it('keeps the badge for a file nobody has answered for yet (unanswered is not a failure)', () => {
+  it('spec 58: unverified/no-answer file is neutral — no success badge, no play, delete remains', () => {
     const display = displayOf({ hasFile: true }, null);
     expect(display.note).toBeNull();
-    expect(display.seal).toEqual({ label: 'pronto para assistir', tone: 'success' });
+    expect(display.seal).toBeNull();
+    expect(display.tag).toEqual({ text: 'não verificado', tone: 'neutral' });
+    expect(display.label).not.toContain('pronto para assistir');
+    expect(display.label).not.toContain('baixado');
+    const row = episodeRow(episode({ hasFile: true }), null, NOW);
+    expect(row.playable).toBe(false);
+    expect(row.controls).toContain('delete');
+    expect(row.controls).not.toContain('play');
   });
 
   it('keeps the badge for a file the player proved it can open', () => {
@@ -261,6 +282,32 @@ describe('the success badge is part of the resolved state (T84 §1)', () => {
       const claimsGone = display.note !== null && /não está mais no disco/.test(display.note);
       if (claimsGone) expect(display.seal?.tone).not.toBe('success');
     }
+  });
+});
+
+describe('the failure tag follows the reason (spec 58 M-1)', () => {
+  it.each(['file_missing', 'no_file'])(
+    'a row with hasFile=true and %s paints arquivo ausente, not player indisponível',
+    (reason) => {
+      const display = displayOf(
+        { hasFile: true },
+        playing({ enabled: false, mode: 'none', reason }),
+      );
+      expect(display.tag).toEqual({ text: 'arquivo ausente', tone: 'danger' });
+      expect(display.tag.text).not.toBe('player indisponível');
+      expect(display.note).toMatch(/arquivo/i);
+      expect(display.label).not.toContain('baixado');
+      expect(display.label).not.toContain('pronto para assistir');
+    },
+  );
+
+  it('keeps player indisponível for a real player failure and reserves success for ready', () => {
+    const unavailable = displayOf(
+      { hasFile: true },
+      playing({ enabled: false, mode: 'none', reason: 'player_unavailable' }),
+    );
+    expect(unavailable.tag).toEqual({ text: 'player indisponível', tone: 'danger' });
+    expect(unavailable.tag.tone).not.toBe('success');
   });
 });
 
@@ -384,11 +431,15 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     'removendo',
     'cancelando',
     'falhou',
+    'player indisponível',
+    'arquivo ausente',
+    'verificando',
     'baixando',
     'Iniciando download',
     'aguardando lançamento',
     'pronto para agendar',
     'baixado',
+    'não verificado',
     'pronto para baixar',
   ] as const;
 
@@ -425,12 +476,12 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     ['unavailable', displayOf({ id: null, hasFile: false }, null), 'pronto para baixar'],
     [
       'upcoming monitorado',
-      displayOf({ aired: false, airDate: SOON, monitored: true }),
+      displayOf({ aired: false, airDate: SOON, monitored: true, hasFile: false }),
       'aguardando lançamento',
     ],
     [
       'upcoming não monitorado',
-      displayOf({ aired: false, airDate: SOON, monitored: false }),
+      displayOf({ aired: false, airDate: SOON, monitored: false, hasFile: false }),
       'pronto para agendar',
     ],
     [
@@ -462,7 +513,23 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
       'Iniciando download',
     ],
     ['downloaded', displayOf(), 'baixado'],
-    ['unanswered', displayOf({}, null), 'baixado'],
+    ['unanswered', displayOf({}, null), 'não verificado'],
+    [
+      'failed arquivo ausente',
+      displayOf(
+        { hasFile: true },
+        playing({ enabled: false, mode: 'none', reason: 'file_missing' }),
+      ),
+      'arquivo ausente',
+    ],
+    [
+      'failed player indisponível',
+      displayOf(
+        { hasFile: true },
+        playing({ enabled: false, mode: 'none', reason: 'player_unavailable' }),
+      ),
+      'player indisponível',
+    ],
     [
       'removing',
       displayOf({}, playing(), { removal: { active: true, undoOpen: false, busy: false } }),

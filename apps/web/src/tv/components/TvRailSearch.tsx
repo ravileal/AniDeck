@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, ReactElement } from 'react';
-import { HistoryIcon } from '../../pages/components/icons';
+import { HistoryIcon } from '../../shared/icons';
 import { useTvStage } from '../tvStage';
 import { useTvSearch } from '../tvSearch';
 import { TV_BACK_KEY_CODE } from '../focus/constants';

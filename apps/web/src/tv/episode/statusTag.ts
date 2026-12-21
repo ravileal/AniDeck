@@ -1,3 +1,4 @@
+import { FILE_MISSING_TAG, PLAYER_UNAVAILABLE_TAG, UNVERIFIED_TAG, VERIFYING_TAG } from './copy';
 import type { TvEpisodeRow } from './row';
 import type { EpisodeCardState } from './state';
 
@@ -36,20 +37,32 @@ const inFlightTag = (state: EpisodeCardState): EpisodeStatusTag | null => {
   return null;
 };
 
+/** The alert word of a failed row with a file on disk: missing file vs unavailable player. */
+export const failedFileTag = (reason: string | null | undefined): EpisodeStatusTag => ({
+  text:
+    reason === 'file_missing' || reason === 'no_file' ? FILE_MISSING_TAG : PLAYER_UNAVAILABLE_TAG,
+  tone: 'danger',
+});
+
 /** The words of a row whose own state already says everything (or of a row out of options). */
 const settledTag = (row: TvEpisodeRow, state: EpisodeCardState): EpisodeStatusTag => {
   switch (state.kind) {
     case 'removing':
       return { text: 'removendo', tone: 'danger' };
     case 'failed':
-      return { text: 'falhou', tone: 'danger' };
+      // Spec 58: a file row whose player is unavailable is an alert in words, never success; a
+      // vanished file keeps its own word instead of blaming the player (M-1).
+      return state.hasFile === true
+        ? failedFileTag(state.reason)
+        : { text: 'falhou', tone: 'danger' };
     case 'upcoming':
       return row.monitored
         ? { text: 'aguardando lançamento', tone: 'soon' }
         : { text: 'pronto para agendar', tone: 'soon' };
     case 'downloaded':
-    case 'unanswered':
       return { text: 'baixado', tone: 'success' };
+    case 'unanswered':
+      return { text: UNVERIFIED_TAG, tone: 'neutral' };
     default:
       return { text: 'pronto para baixar', tone: 'neutral' };
   }
@@ -81,6 +94,14 @@ export function statusTagOf(
   const downloadPending =
     pending !== null && pending.action === 'download' && pending.phase !== 'error';
   if (downloadPending) return { text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' };
+
+  // Spec 58: retrying playback verification shows a neutral in-progress word, never success.
+  const verifying =
+    pending !== null &&
+    pending.action === 'watch' &&
+    pending.phase !== 'error' &&
+    (row.card.kind === 'unanswered' || (row.card.kind === 'failed' && row.card.hasFile === true));
+  if (verifying) return { text: VERIFYING_TAG, tone: 'neutral' };
 
   return inFlight ?? settledTag(row, row.card);
 }

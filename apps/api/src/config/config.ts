@@ -1,6 +1,6 @@
 import { IMPLEMENTED_IDS, RESEARCH_ONLY } from '@ravileal/anideck-indexers';
 import { DEFAULT_DB_PATH } from '../db/config.js';
-import { readApiVersion } from './version.js';
+import { resolveApiVersion } from './version.js';
 import { assertHttpUrl, isHttpUrl, readCorsOrigins, readInteger, readText } from './env.js';
 import type { ConfigEnv } from './env.js';
 import { readSwitch } from './config.switch.js';
@@ -29,6 +29,7 @@ export const CONFIG_DEFAULTS = Object.freeze({
   hubUrl: 'http://127.0.0.1:8095',
   transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
   hubSubscriberSecret: '',
+  hubLogsToken: '',
   libraryPath: './data/animes',
   downloadsPath: './data/downloads',
   webDist: '../web/dist',
@@ -61,6 +62,10 @@ export const CONFIG_DEFAULTS = Object.freeze({
   corsOrigins: Object.freeze([]) as readonly string[],
   /** `ANIME_INDEXERS`; empty/absent = every implemented indexer (the old hardcoded behaviour). */
   indexers: Object.freeze([...IMPLEMENTED_IDS]) as readonly string[],
+  /** Spec 59: durable `download.queued` retry/backoff knobs (ms unless noted). */
+  outboxRetryBaseMs: 5_000,
+  outboxRetryMaxMs: 3_600_000,
+  outboxMaxAttempts: 20,
 });
 
 export interface AppConfig {
@@ -69,6 +74,8 @@ export interface AppConfig {
   readonly dbPath: string;
   /** HMAC verification is disabled while this is empty (contracts §Runtime configuration). */
   readonly hubSubscriberSecret: string;
+  /** Scoped `x-log-token` for the hub logs API (`service=anideck`); empty disables logs with 503. */
+  readonly hubLogsToken?: string;
   readonly hubUrl: string;
   /** Transmission RPC endpoint the pack-file selection reads (T9.20). */
   readonly transmissionUrl: string;
@@ -116,6 +123,12 @@ export interface AppConfig {
   readonly corsOrigins: readonly string[];
   /** `ANIME_INDEXERS` normalized registry ids; validated at boot, unknown/research-only fails. */
   readonly indexers: readonly string[];
+  /** Spec 59: first retry delay after a failed `download.queued` delivery. */
+  readonly outboxRetryBaseMs: number;
+  /** Spec 59: cap of the exponential retry delay. */
+  readonly outboxRetryMaxMs: number;
+  /** Spec 59: failed attempts before the outbox and queue row become `failed`. */
+  readonly outboxMaxAttempts: number;
   /** Derived from `apps/api/package.json`; never an environment variable. */
   readonly version: string;
 }
@@ -287,17 +300,40 @@ const readIndexers = (env: ConfigEnv, problems: string[]): readonly string[] => 
   return problems.length === problemsBefore ? Object.freeze(parsed) : CONFIG_DEFAULTS.indexers;
 };
 
+/** Spec 59: validated outbox retry/backoff knobs; invalid values fail the boot by variable name. */
+const readOutboxSection = (env: ConfigEnv, problems: string[]) => ({
+  outboxRetryBaseMs: readInteger(env, problems, {
+    key: 'OUTBOX_RETRY_BASE_MS',
+    fallback: CONFIG_DEFAULTS.outboxRetryBaseMs,
+    min: 1,
+    max: 86_400_000,
+  }),
+  outboxRetryMaxMs: readInteger(env, problems, {
+    key: 'OUTBOX_RETRY_MAX_MS',
+    fallback: CONFIG_DEFAULTS.outboxRetryMaxMs,
+    min: 1,
+    max: 86_400_000,
+  }),
+  outboxMaxAttempts: readInteger(env, problems, {
+    key: 'OUTBOX_MAX_ATTEMPTS',
+    fallback: CONFIG_DEFAULTS.outboxMaxAttempts,
+    min: 1,
+    max: 1_000,
+  }),
+});
+
 export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const problems: string[] = [];
-
-  // Each section reads and validates its variables in table order; the sections themselves are
-  // called in that same order, so `ConfigError.problems` lists every malformed variable exactly as
-  // it always has. Reading a malformed origin is a boot error, from the same env read as the rest.
+  // Sections read/validate in table order, so ConfigError.problems lists every malformed variable
+  // exactly as before; a malformed origin is a boot error from this same env read.
   const core = readCoreSection(env, problems);
   const watchdog = readWatchdogSection(env, problems);
   const services = readServiceSection(env, problems);
   const corsOrigins = readCorsOrigins(env, problems);
   const indexers = readIndexers(env, problems);
+  const outbox = readOutboxSection(env, problems);
+  const version = resolveApiVersion(env);
+  if (version.problem !== undefined) problems.push(version.problem);
 
   if (problems.length > 0) throw new ConfigError(problems);
 
@@ -310,6 +346,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
       'HUB_SUBSCRIBER_SECRET',
       CONFIG_DEFAULTS.hubSubscriberSecret,
     ),
+    hubLogsToken: readText(env, 'HUB_LOGS_TOKEN', CONFIG_DEFAULTS.hubLogsToken),
     libraryPath: readText(env, 'LIBRARY_PATH', CONFIG_DEFAULTS.libraryPath),
     downloadsPath: readText(env, 'DOWNLOADS_PATH', CONFIG_DEFAULTS.downloadsPath),
     webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
@@ -322,6 +359,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     translatorUrl: services.translatorUrl,
     corsOrigins,
     indexers,
-    version: readApiVersion(),
+    ...outbox,
+    version: version.version,
   });
 };

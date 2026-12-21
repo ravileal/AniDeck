@@ -1,8 +1,8 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../config/config.js';
-import type { QueueRepository } from '../db/ports.js';
-import type { QueueItem, QueueState, QueueTransition } from '../db/types.js';
+import type { OutboxRepository, QueueRepository } from '../db/ports.js';
+import type { OutboxItem, QueueItem, QueueState, QueueTransition } from '../db/types.js';
 import { RECONCILE_STATES, reconcileMissingTorrents, TORRENT_MISSING } from './queue.reconcile.js';
 import { TransmissionUnavailableError } from './transmission.client.js';
 import type { TransmissionPort } from './transmission.port.js';
@@ -82,6 +82,8 @@ const build = (
     trail?: (item: QueueItem) => QueueTransition[];
     /** Simulates a row that moved between the list and the write. */
     current?: (item: QueueItem) => QueueItem | null;
+    /** Spec 59: queue item ids whose outbox is still `pending`. */
+    outboxPending?: readonly string[];
   } = {},
 ): Harness => {
   const stateRows = rows;
@@ -129,8 +131,31 @@ const build = (
     ),
   } as unknown as QueueRepository;
 
+  const outbox = {
+    findByQueueItemId: vi.fn(async (queueItemId: string): Promise<OutboxItem | null> => {
+      if (!(options.outboxPending ?? []).includes(queueItemId)) return null;
+      return {
+        id: `outbox-${queueItemId}`,
+        queueItemId,
+        topic: 'download.queued',
+        idempotencyKey: queueItemId,
+        payload: {},
+        state: 'pending',
+        origin: 'grab',
+        attempts: 0,
+        lastStatus: null,
+        lastError: null,
+        nextAttemptAt: PUBLISHED_JUST_NOW,
+        hubEventId: null,
+        createdAt: HOUR_AGO,
+        updatedAt: HOUR_AGO,
+        deliveredAt: null,
+      };
+    }),
+  } as unknown as OutboxRepository;
+
   const run = (overrides: Partial<AppConfig> = {}, now: Date = NOW) =>
-    reconcileMissingTorrents({ queue, transmission, config: config(overrides) }, now);
+    reconcileMissingTorrents({ queue, transmission, config: config(overrides), outbox }, now);
 
   return { rows: stateRows, transitions, held, removed, run };
 };
@@ -260,6 +285,25 @@ describe('reconcileMissingTorrents — the false positives it must not make', ()
 
     expect(harness.rows[0]?.state).toBe('published');
     expect(harness.held).not.toHaveBeenCalled();
+  });
+
+  it('never fails a row whose durable download.queued outbox is still pending (spec 59)', async () => {
+    const harness = build([row({ id: 'queue-pending' })], {
+      held: [],
+      outboxPending: ['queue-pending'],
+    });
+
+    const report = await harness.run();
+
+    expect(report).toEqual({ ok: true, checked: 1, failed: 0 });
+    expect(harness.rows[0]).toMatchObject({ state: 'published', lastError: null });
+    expect(harness.transitions).toEqual([]);
+
+    // Negative: the same row with no pending outbox is an orphan and fails as before.
+    const orphan = build([row({ id: 'queue-no-outbox' })], { held: [] });
+    const orphanReport = await orphan.run();
+    expect(orphanReport).toEqual({ ok: true, checked: 1, failed: 1 });
+    expect(orphan.rows[0]).toMatchObject({ state: 'failed', lastError: TORRENT_MISSING });
   });
 
   it('writes nothing for a row that changed state between the read and the write', async () => {

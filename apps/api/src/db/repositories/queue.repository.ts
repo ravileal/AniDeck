@@ -1,10 +1,15 @@
 import type { Knex } from 'knex';
-import type { QueueRepository } from '../ports.js';
+import type { OutboxRepository, QueueRepository } from '../ports.js';
 import type {
+  AcknowledgeOutboxInput,
   DownloadSwap,
+  EnqueueOutboxMeta,
+  FailedOutboxInput,
   ImportedFileEpisode,
   NewDownloadSwap,
   NewQueueItem,
+  OutboxItem,
+  PendingOutboxFailure,
   PrepareState,
   QueueFileInfo,
   QueueHealthUpdate,
@@ -16,10 +21,12 @@ import type {
   QueueSwapSummary,
   QueueTransition,
   QueueTransitionOptions,
+  RearmOutboxInput,
 } from '../types.js';
 import { QueueFileStore } from './queue/queue-files.store.js';
 import { QueueItemQueries } from './queue/queue-items.query.js';
 import { QueueItemWrites } from './queue/queue-items.write.js';
+import { QueueOutboxStore } from './queue/queue-outbox.store.js';
 import { QueuePurgeStore } from './queue/queue-purge.store.js';
 import { QueueSwapStore } from './queue/queue-swaps.store.js';
 import { QueueTransitionStore } from './queue/queue-transitions.store.js';
@@ -34,7 +41,7 @@ import { QueueTranslationStore } from './queue/queue-translations.store.js';
  * invalidation hook, so the behaviour is the one the single class had: same SQL, same parameter
  * order, same transaction boundaries, and one listener call per DTO-affecting write.
  */
-export class KnexQueueRepository implements QueueRepository {
+export class KnexQueueRepository implements QueueRepository, OutboxRepository {
   private mutationListener: (() => void) | null = null;
   private readonly items: QueueItemQueries;
   private readonly writes: QueueItemWrites;
@@ -43,6 +50,7 @@ export class KnexQueueRepository implements QueueRepository {
   private readonly blocklist: QueuePurgeStore;
   private readonly files: QueueFileStore;
   private readonly translations: QueueTranslationStore;
+  private readonly outboxStore: QueueOutboxStore;
 
   constructor(db: Knex) {
     // The hook is bound here, once: a store built later still reports through this repository.
@@ -56,6 +64,7 @@ export class KnexQueueRepository implements QueueRepository {
     this.blocklist = new QueuePurgeStore(db, notify);
     this.files = new QueueFileStore(db, notify);
     this.translations = new QueueTranslationStore(db, notify);
+    this.outboxStore = new QueueOutboxStore(db, notify);
   }
 
   /** T29.1: the queue screen is push-only, so the repository reports every DTO-affecting write. */
@@ -139,6 +148,15 @@ export class KnexQueueRepository implements QueueRepository {
     options: QueueTransitionOptions = {},
   ): Promise<QueueItem | null> {
     return this.writes.transition(id, to, options);
+  }
+
+  transitionFrom(
+    id: string,
+    expected: QueueState,
+    to: QueueState,
+    options: QueueTransitionOptions = {},
+  ): Promise<QueueItem | null> {
+    return this.writes.transitionFrom(id, expected, to, options);
   }
 
   setEpisodes(
@@ -270,5 +288,69 @@ export class KnexQueueRepository implements QueueRepository {
 
   findTranslations(downloadIds: string[]): Promise<Map<string, QueueItemTranslation>> {
     return this.translations.findTranslations(downloadIds);
+  }
+
+  // ---- queue_outbox (spec 59) ----------------------------------------------------------------
+
+  enqueueWithQueueItem(
+    input: NewQueueItem,
+    payloadFor: (item: QueueItem) => object,
+    meta: EnqueueOutboxMeta,
+  ): Promise<{ item: QueueItem; outbox: OutboxItem }> {
+    return this.outboxStore.enqueueWithQueueItem(input, payloadFor, meta);
+  }
+
+  findOutboxById(id: string): Promise<OutboxItem | null> {
+    return this.outboxStore.findOutboxById(id);
+  }
+
+  findByQueueItemId(queueItemId: string): Promise<OutboxItem | null> {
+    return this.outboxStore.findByQueueItemId(queueItemId);
+  }
+
+  listPending(): Promise<OutboxItem[]> {
+    return this.outboxStore.listPending();
+  }
+
+  refreshPendingPayload(
+    queueItemId: string,
+    payload: object,
+    at: string,
+  ): Promise<OutboxItem | null> {
+    return this.outboxStore.refreshPendingPayload(queueItemId, payload, at);
+  }
+
+  listQueuedWithoutActiveOutbox(): Promise<QueueItem[]> {
+    return this.outboxStore.listQueuedWithoutActiveOutbox();
+  }
+
+  rearm(input: RearmOutboxInput): Promise<OutboxItem> {
+    return this.outboxStore.rearm(input);
+  }
+
+  rearmRetry(input: RearmOutboxInput): Promise<{ item: QueueItem; outbox: OutboxItem } | null> {
+    return this.outboxStore.rearmRetry(input);
+  }
+
+  recordPendingFailure(input: PendingOutboxFailure): Promise<OutboxItem | null> {
+    return this.outboxStore.recordPendingFailure(input);
+  }
+
+  failExhausted(input: FailedOutboxInput): Promise<OutboxItem | null> {
+    return this.outboxStore.failExhausted(input);
+  }
+
+  failPermanent(input: FailedOutboxInput): Promise<OutboxItem | null> {
+    return this.outboxStore.failPermanent(input);
+  }
+
+  acknowledge(
+    input: AcknowledgeOutboxInput,
+  ): Promise<{ item: QueueItem; outbox: OutboxItem } | null> {
+    return this.outboxStore.acknowledge(input);
+  }
+
+  markCancelled(id: string, at: string): Promise<OutboxItem | null> {
+    return this.outboxStore.markCancelled(id, at);
   }
 }

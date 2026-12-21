@@ -1,8 +1,33 @@
 import { ApiError } from '../../../api/client';
 import { episodeFailureNotice } from '../../../api/series';
 import type { EpisodeFailureNotice } from '../../../api/series';
-import type { QueueState, TorrentProgressDTO } from '../../../api/types';
+import type { PlaybackDTO, QueueState, TorrentProgressDTO } from '../../../api/types';
+import { playbackTarget } from '../../../player/playbackTarget';
 import type { TvDownloadSnapshot } from '../../tvSeriesApi';
+
+/**
+ * Spec 58: whether a `/playback` answer is genuinely ready to open the watch wait's player.
+ *
+ * `enabled:true` plus a mountable target is the contract, and an answer whose reason still names
+ * an unverified/unavailable/refused file is a refusal even if a stale mock claims `enabled:true`.
+ * `imported`/`has_file=true` alone proves nothing: the wait opens the player only through this.
+ */
+export function isPlaybackReadyForWatch(playback: PlaybackDTO | null): playback is PlaybackDTO {
+  if (playback === null || playbackTarget(playback) === null) return false;
+  const unready = new Set([
+    'player_unverified',
+    'player_unavailable',
+    'player_unreachable',
+    'player_refused',
+    'file_missing',
+  ]);
+  const tokens = (playback.reason ?? '')
+    .split(',')
+    .map((token) => token.trim())
+    .filter((token) => token !== '');
+  // The api's notes can suffix a code (`player_refused:outside_library`): compare the code prefix.
+  return !tokens.some((token) => unready.has(token.split(':', 1)[0] ?? token));
+}
 
 /**
  * «Assistir enquanto baixa»: the wait, its budget, and what the download's snapshot means (T40 §6,

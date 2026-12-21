@@ -1,7 +1,8 @@
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
-import { createTestApp, makeWebDist, missingWebDist } from './helpers.js';
+import { createTestApp, makeWebDist, missingWebDist, startStubHub } from './helpers.js';
+import type { StubHub } from './helpers.js';
 
 /**
  * Single-ingress behaviour (docs/contracts.md `GET /`): the web bundle is served at `/`, SPA routes
@@ -10,14 +11,20 @@ import { createTestApp, makeWebDist, missingWebDist } from './helpers.js';
  */
 
 const openApps: INestApplication[] = [];
+const openHubs: StubHub[] = [];
 
 afterEach(async () => {
   await Promise.all(openApps.splice(0).map((app) => app.close()));
+  await Promise.all(openHubs.splice(0).map((hub) => hub.close()));
 });
 
 describe('static ingress with a built bundle', () => {
   const boot = async (): Promise<INestApplication> => {
-    const { app } = await createTestApp({ env: { WEB_DIST: makeWebDist() } });
+    const hub = await startStubHub();
+    openHubs.push(hub);
+    const { app } = await createTestApp({
+      env: { WEB_DIST: makeWebDist(), HUB_URL: hub.url },
+    });
     openApps.push(app);
     return app;
   };
@@ -79,8 +86,10 @@ describe('static ingress with a built bundle', () => {
 
 describe('static ingress without a build', () => {
   const boot = async (): Promise<INestApplication> => {
+    const hub = await startStubHub();
+    openHubs.push(hub);
     const { app } = await createTestApp({
-      env: { WEB_DIST: missingWebDist(), HUB_URL: 'http://127.0.0.1:1' },
+      env: { WEB_DIST: missingWebDist(), HUB_URL: hub.url },
     });
     openApps.push(app);
     return app;
@@ -102,7 +111,7 @@ describe('static ingress without a build', () => {
     const server = app.getHttpServer();
 
     const health = await request(server).get('/health').expect(200);
-    expect(health.body).toMatchObject({ status: 'ok', db: 'ok' });
+    expect(health.body).toMatchObject({ status: 'ok', db: 'ok', hub: 'ok' });
 
     const config = await request(server).get('/config').expect(200);
     expect(config.body.version).toMatch(/^\d+\.\d+\.\d+/);

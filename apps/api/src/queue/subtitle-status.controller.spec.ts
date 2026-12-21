@@ -115,6 +115,7 @@ beforeEach(async () => {
         player: null,
         clock: noClock,
         removal: async () => 0,
+        outbox: { rearmAndAttempt: async () => null },
       },
       (id) => reads.detail(id),
     ),

@@ -1,4 +1,4 @@
-import { detectTvMode } from './tvMode';
+import { TV_USER_AGENT } from './tvMode';
 
 /**
  * webOS relaunch (front E, instrumented in front R).
@@ -40,12 +40,23 @@ interface TvRelaunchEnvironment {
   win?: Window | null;
 }
 
-function isTvClient(win: Window): boolean {
-  return detectTvMode({
-    pathname: win.location.pathname,
-    search: win.location.search,
-    userAgent: win.navigator.userAgent,
-  });
+/**
+ * Relaunch is a platform behavior (webOS), not a layout mode. A desktop browser previewing /tv
+ * must keep normal tab-switch behavior; only the real TV platform gets yanked back to /tv on
+ * resume/relaunch.
+ *
+ * Some desktop browsers/extensions may inject "webOS" in the UA; we also require a coarse
+ * pointer (no mouse) and no hover capability — real TV remotes match both.
+ */
+function isTvPlatform(win: Window): boolean {
+  if (!TV_USER_AGENT.test(win.navigator.userAgent)) return false;
+  try {
+    const mq = win.matchMedia('(pointer:fine), (hover:hover)');
+    if (mq.matches) return false; // desktop-like input
+  } catch {
+    // matchMedia not available or threw; fall back to UA only
+  }
+  return true;
 }
 
 /**
@@ -96,8 +107,8 @@ export function returnToTv(win: Window, doc: Document): void {
     // Non-fatal: the navigation below still runs.
   }
   const { pathname, search } = win.location;
-  if (pathname !== '/tv') {
-    win.history.pushState({}, '', `/tv${search}`);
+  if (pathname !== '/') {
+    win.history.pushState({}, '', `/${search}`);
     const event =
       typeof globalThis.PopStateEvent === 'function'
         ? new globalThis.PopStateEvent('popstate', { state: {} })
@@ -108,6 +119,7 @@ export function returnToTv(win: Window, doc: Document): void {
 }
 
 /** Wire the listeners; returns the cleanup so tests (and a future hot reload) can detach them. */
+
 export function installTvRelaunch({
   doc = document,
   win = doc.defaultView,
@@ -119,30 +131,30 @@ export function installTvRelaunch({
   };
 
   const onRelaunch = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('webOSRelaunch');
     returnToTv(win, doc);
   };
   const onVisibility = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('visibilitychange', { state: doc.visibilityState });
     if (doc.visibilityState !== 'visible') return;
     returnToTv(win, doc);
   };
   const onFocus = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('focus');
   };
   const onPageShow = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('pageshow');
   };
   const onBeforeUnload = (): void => {
-    if (!isTvClient(win)) return;
+    if (!isTvPlatform(win)) return;
     diag('beforeunload');
   };
 
-  if (isTvClient(win)) sendTvDiag(win, { stage: 'app', boot: '1', path: win.location.pathname });
+  if (isTvPlatform(win)) sendTvDiag(win, { stage: 'app', boot: '1', path: win.location.pathname });
 
   doc.addEventListener('webOSRelaunch', onRelaunch);
   doc.addEventListener('visibilitychange', onVisibility);

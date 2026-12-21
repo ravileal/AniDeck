@@ -3,6 +3,7 @@ import type {
   DescriptionTranslation,
   Episode,
   EpisodeFile,
+  EpisodeFilePlayback,
   EpisodeFilter,
   EpisodeProgress,
   NewEpisode,
@@ -109,6 +110,15 @@ export interface EpisodeRepository {
   /** The scan's write: `true` when it created the row, `false` when the episode already had a file. */
   saveFileIfAbsent(input: NewEpisodeFile): Promise<boolean>;
   findFile(episodeId: number): Promise<EpisodeFile | null>;
+  /** The file row recorded at `path` (the column `episode_files.path`), else `null`. */
+  findFileByPath(path: string): Promise<EpisodeFile | null>;
+  /**
+   * Persists the playback verdict against the row recorded at `path` (spec 58). `null` clears the
+   * verdict and identity (unverified). Answers how many file rows changed.
+   */
+  saveFilePlaybackByPath(path: string, playback: EpisodeFilePlayback | null): Promise<number>;
+  /** Clears the stored verdict/identity of every file row recorded at one of `paths`. */
+  clearFilePlaybackByPaths(paths: readonly string[]): Promise<number>;
   /**
    * Removes the episode's file row, its `episode_progress` row **and** clears `has_file` in one
    * transaction (T47, completed by T52). `true` when a file row was deleted. The three writes are

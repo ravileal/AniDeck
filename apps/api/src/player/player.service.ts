@@ -110,7 +110,7 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     pendingPlayerSessions?: PendingPlayerSessionsRepository,
   ) {
     this.urls = new PlayerUrls(config);
-    this.probes = new PlayerProbes({ config, player, logger: this.logger });
+    this.probes = new PlayerProbes({ config, player, logger: this.logger, episodes });
     this.answers = new PlaybackAnswers(this.urls, config.playerToken);
     this.library = new LibraryPlayback({
       config,
@@ -265,7 +265,7 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
   }
 
   /** The T47 probe: "can the player open this file, right now?" (owned by `PlayerProbes`). */
-  verifyLibraryFile(path: string): Promise<PlayerFileVerdict> {
+  verifyLibraryFile(path: string): Promise<PlayerFileVerdict | null> {
     return this.probes.verifyLibraryFile(path);
   }
 
@@ -275,8 +275,8 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
   }
 
   /** Drops the verdict and the cached probe of paths a delete removed (T47). */
-  forgetFiles(paths: readonly (string | null | undefined)[]): void {
-    this.probes.forgetFiles(paths);
+  forgetFiles(paths: readonly (string | null | undefined)[]): Promise<void> {
+    return this.probes.forgetFiles(paths);
   }
 
   /** The player half of a delete (T52): stop the removed files' sessions, best effort. */

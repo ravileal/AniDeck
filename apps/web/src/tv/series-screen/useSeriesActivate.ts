@@ -68,9 +68,10 @@ function runRow(
   const confirming = typeof sub?.isConfirming === 'function' ? sub.isConfirming(row.key) : false;
   if (cancelPending || confirming) return;
   if (verbs.removalAnswers(row)) return;
-  // A failed row has nothing to play: its own OK is the retry the failure offers. The info corner
-  // (its only small control) is what opens the explanation.
-  if (row.card.kind === 'failed') {
+  // A failed row has nothing to play: its own OK is the retry the failure offers. Spec 58: a
+  // neutral `unanswered` file (unverified / failed `/playback`) retries the verification the same
+  // way — never a `POST …/watch` or a play.
+  if (row.card.kind === 'failed' || row.card.kind === 'unanswered') {
     options.retryRow(row);
     return;
   }

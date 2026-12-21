@@ -21,7 +21,10 @@ import type { GrabOutcome } from './grab.helpers.js';
 import { HUB_UNAVAILABLE, sortedUnique } from './grab.helpers.js';
 import { activeEpisodesForHash } from './active-episodes.js';
 
-/** The collaborators the extend flow needs from `GrabService`. */
+/**
+ * Spec 59: the pending `download.queued` outbox must reflect the extend's current episodes/
+ * active set before its next delivery attempt. A row with no pending outbox is a no-op.
+ */
 export interface ExtendDeps {
   readonly queue: QueueRepository;
   readonly publish: <T>(
@@ -29,6 +32,7 @@ export interface ExtendDeps {
     payload: T,
     idempotencyKey: string,
   ) => Promise<PublishResult>;
+  readonly refreshOutbox?: (item: QueueItem, activeEpisodes: readonly number[]) => Promise<void>;
   readonly outcome: (
     item: QueueItem,
     release: Release,
@@ -105,11 +109,13 @@ export const extendActiveGrab = async (
   if (updated === null) throw new Error(`queue item ${existing.id} disappeared during the grab`);
 
   const active = await activeEpisodesForHash(deps.queue, release.infoHash, existing.season);
+  const effectiveActive = active.length === 0 ? desired : active;
+  await deps.refreshOutbox?.(updated, effectiveActive);
   const answered = await publishActiveSet(
     deps,
     existing,
     desired,
-    active.length === 0 ? desired : active,
+    effectiveActive,
     release.infoHash,
     updated,
   );

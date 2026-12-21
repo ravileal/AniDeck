@@ -120,7 +120,7 @@ const removeOwnedFile = async (
 
   await unlinkOwned(deps, item, episode, file);
   await deps.episodeRepo.removeFile(episode.id);
-  deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
+  await deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
   await releasePlayerSessions(deps, [file.path, file.sourcePath], `queue ${item.id}`);
   // The sibling rows that imported this episode lose the file too, and the series' `target_exists`
   // refusals are dropped — the same bookkeeping the episode delete does after its writes.
@@ -224,7 +224,7 @@ const removeQueueEpisode = async (
             file,
             `cancel of ${item.id}: series ${item.seriesId} S${episode.season}E${episode.number}`,
           );
-          deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
+          await deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
           removed = 1;
           dropProgress = true;
         } catch (error) {

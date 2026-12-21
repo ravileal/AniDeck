@@ -109,9 +109,11 @@ const spokenState = (
 ): Array<string | null> => [
   row.card.kind === 'failed'
     ? `Tentar de novo ${row.code}`
-    : row.card.kind === 'upcoming'
-      ? null
-      : row.orb.label,
+    : row.card.kind === 'unanswered'
+      ? `Verificar playback de ${row.code}`
+      : row.card.kind === 'upcoming'
+        ? null
+        : row.orb.label,
   row.seal?.label ?? null,
   sentence.note,
   sentence.detail,

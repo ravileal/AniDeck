@@ -29,16 +29,20 @@ const PAST = '2026-10-02T16:53:00.000Z';
 /** Still ahead of {@link NOW}. */
 const FUTURE = '2026-12-01T09:00:00.000Z';
 
-const episode = (overrides: Partial<EpisodeCardEpisode> = {}): EpisodeCardEpisode => ({
-  id: 14,
-  aired: true,
-  airDate: PAST,
-  monitored: false,
-  hasFile: false,
-  download: null,
-  progress: null,
-  ...overrides,
-});
+const episode = (overrides: Partial<EpisodeCardEpisode> = {}): EpisodeCardEpisode => {
+  const hasFile = overrides.hasFile === true;
+  return {
+    id: 14,
+    aired: true,
+    airDate: PAST,
+    monitored: false,
+    hasFile,
+    download: null,
+    progress: null,
+    playback: hasFile ? { state: 'ready', reason: null } : { state: 'no_file', reason: null },
+    ...overrides,
+  };
+};
 
 /** The player proved it can open the file. */
 const playing = (overrides: Partial<EpisodePlaybackAnswer> = {}): EpisodePlaybackAnswer => ({
@@ -99,6 +103,14 @@ describe('the calendar — upcoming', () => {
     expect(actionsFor(derive({ episode: episode({ aired: false, airDate: FUTURE }) }))).toEqual([
       'monitor',
     ]);
+  });
+
+  it('does not hide a file that already exists behind an unaired calendar row', () => {
+    const state = derive({
+      episode: episode({ aired: false, airDate: null, hasFile: true }),
+      playback: { enabled: true, mode: 'file', reason: null },
+    });
+    expect(state.kind).not.toBe('upcoming');
   });
 
   it('does not call an aired episode with a past date upcoming', () => {
@@ -162,6 +174,31 @@ describe('downloaded — only what the player proved', () => {
 });
 
 describe('failed — a file the player refuses, a wait that broke', () => {
+  it('M-5: normalizes a suffixed player_refused reason token from /playback', () => {
+    const suffixed = 'library_file,player_refused:outside_library';
+    const unverified = derive({
+      episode: episode({ hasFile: true, playback: { state: 'unverified', reason: null } }),
+      playback: playing({ mode: 'none', enabled: false, reason: suffixed }),
+    });
+    expect(unverified).toEqual({
+      kind: 'failed',
+      reason: 'player_refused',
+      retryable: false,
+      hasFile: true,
+    });
+    const ready = derive({
+      episode: episode({ hasFile: true }),
+      playback: playing({ mode: 'none', enabled: false, reason: suffixed }),
+    });
+    expect(ready).toEqual({
+      kind: 'failed',
+      reason: 'player_refused',
+      retryable: false,
+      hasFile: true,
+    });
+    expect(ready.kind === 'failed' ? ready.reason : '').not.toContain(':');
+  });
+
   it('is failed when the file is on disk and the player refuses it', () => {
     const state = derive({
       episode: episode({ hasFile: true }),
@@ -178,15 +215,15 @@ describe('failed — a file the player refuses, a wait that broke', () => {
 
   /**
    * T83 §1, the systemic defect: "não perguntei" was read as "o player recusou". Every file row of
-   * `/tv/series/3` painted `Falhou: player_unavailable` for 26–75 ms on load (160 of 160), and a
+   * `/series/3` painted `Falhou: player_unavailable` for 26–75 ms on load (160 of 160), and a
    * read that failed or hung left 87 rows wrong for good. Absence of an answer is not a refusal.
    */
   it('is not failed when the file is on disk and nobody asked the player yet', () => {
     const state = derive({ episode: episode({ hasFile: true }), playback: null });
     expect(state).toEqual({ kind: 'unanswered' });
-    // The neutral row: the file is there, so the verbs of the file are there, and no sentence says
-    // the player refused anything.
-    expect(actionsFor(state)).toEqual(['play', 'delete']);
+    // Spec 58: the neutral row offers verification retry + delete, never play/success.
+    expect(actionsFor(state)).toEqual(['retry', 'delete']);
+    expect(actionsFor(state)).not.toContain('play');
   });
 
   it('is not failed when the read itself failed — the answer never arrived', () => {

@@ -1,12 +1,15 @@
 # Sandbox stack (task T0.2)
 
-An isolated, bootable copy of the AniDeck runtime: the **real** event hub
-(`ghcr.io/ravileal/event-hub:1.4.0`) plus a **real**
+An isolated, bootable copy of the AniDeck runtime for development and tests: the **real**
+event hub (`ghcr.io/ravileal/event-hub:1.4.0`) plus a **real**
 Transmission, on ports and paths that touch nothing else on this box. `api` and `web`
 exist only as commented placeholders — they are built in later phases (P1/P7).
 
-Everything runs inside compose. No host daemon, package or service is installed, and
-nothing requires sudo.
+This sandbox is dev/test only, never the deploy path. Production deploy and publish go
+through the hub pipeline; the central rule is in `/home/ravi/AGENTS.md`
+(`## Deploy e publicação (ban global)`), with explicit operator authorization and the hub
+self-deploy (`hub-deploy.sh`) as the only documented exceptions. Everything below runs inside
+compose: no host daemon, package or service is installed, and nothing requires sudo.
 
 Full operational instructions (boot, verify, reset, troubleshooting) live in
 [`docs/runbook.md`](../../docs/runbook.md).
@@ -64,9 +67,12 @@ the container as `PLAYER_VERSION`, so `GET /api/health` names the release that i
 (`{"ok":true,"version":"0.1.0","contract":1}`). Upgrading, pinning and checking:
 
 ```bash
-PLAYER_VERSION=0.2.0 docker compose --env-file .env up -d player   # sobe a versão X.Y.Z
+PLAYER_VERSION=0.2.0 docker compose --env-file .env up -d player   # sandbox dev/test only; sobe a versão X.Y.Z
 bash scripts/check-player-contract.sh                              # player contract ok: v0.2.0 (contract 1)
 ```
+
+Those two commands are sandbox dev/test only; production player upgrades deploy through
+the hub pipeline.
 
 `scripts/check-player-contract.sh` fails when the answer is older than `PLAYER_CONTRACT_MIN`
 (default `1`, the contract revision this repo drives) or carries no `version`; when nothing answers

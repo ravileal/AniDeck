@@ -20,26 +20,30 @@ import type { PlaybackEntry } from './episodePlayback';
  * was read for — id, `hasFile` and the queue row — so a mutation invalidates it on the next read.
  */
 
-const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
-  id: 14,
-  seriesId: 2,
-  season: 4,
-  number: 1,
-  title: null,
-  airDate: '2026-10-02T16:53:00.000Z',
-  monitored: true,
-  hasFile: true,
-  watched: false,
-  aired: true,
-  file: null,
-  status: 'imported',
-  download: null,
-  pack: null,
-  synthetic: false,
-  progress: null,
-  thumbUrl: null,
-  ...overrides,
-});
+const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => {
+  const hasFile = overrides.hasFile ?? true;
+  return {
+    id: 14,
+    seriesId: 2,
+    season: 4,
+    number: 1,
+    title: null,
+    airDate: '2026-10-02T16:53:00.000Z',
+    monitored: true,
+    hasFile,
+    watched: false,
+    aired: true,
+    file: null,
+    status: 'imported',
+    download: null,
+    pack: null,
+    synthetic: false,
+    progress: null,
+    thumbUrl: null,
+    playback: hasFile ? { state: 'ready', reason: null } : { state: 'no_file', reason: null },
+    ...overrides,
+  };
+};
 
 const answer = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   enabled: true,
@@ -64,7 +68,7 @@ describe('episodePlaybackKey — what a playback answer belongs to', () => {
   });
 
   it('names the id, the file and the queue row the answer is built from', () => {
-    expect(episodePlaybackKey(episode())).toBe('14:file:none');
+    expect(episodePlaybackKey(episode())).toBe('14:file:none:ready');
     expect(
       episodePlaybackKey(
         episode({
@@ -80,7 +84,7 @@ describe('episodePlaybackKey — what a playback answer belongs to', () => {
           },
         }),
       ),
-    ).toBe('14:live:downloading|downloading');
+    ).toBe('14:live:downloading|downloading:no_file');
     // The phase is part of the queue state: `published` while preparing and while downloading are
     // two different answers.
     expect(
@@ -98,7 +102,26 @@ describe('episodePlaybackKey — what a playback answer belongs to', () => {
           },
         }),
       ),
-    ).toBe('14:live:published|preparing');
+    ).toBe('14:live:published|preparing:no_file');
+  });
+
+  it('spec 58: changes when the persisted playback verdict changes (state or reason)', () => {
+    const unverified = episode({ playback: { state: 'unverified', reason: null } });
+    const ready = episode({ playback: { state: 'ready', reason: null } });
+    const unavailable = episode({
+      playback: { state: 'player_unavailable', reason: 'player_unreachable' },
+    });
+    const refused = episode({
+      playback: { state: 'player_unavailable', reason: 'player_refused' },
+    });
+    expect(episodePlaybackKey(unverified)).not.toBe(episodePlaybackKey(ready));
+    expect(episodePlaybackKey(unavailable)).not.toBe(episodePlaybackKey(ready));
+    expect(episodePlaybackKey(unavailable)).not.toBe(episodePlaybackKey(refused));
+    // A cached answer read for the old verdict is refused after the verdict changes.
+    const entries = {
+      14: { key: episodePlaybackKey(unverified) as string, playback: answer() },
+    };
+    expect(playbackFor(entries, ready)).toBeNull();
   });
 
   it('changes when the file changes, and when the queue row moves', () => {
@@ -159,8 +182,8 @@ describe('playbackIdentities — the season as the cache sees it', () => {
       }),
     ]);
     expect([...identities.entries()]).toEqual([
-      [14, '14:file:none'],
-      [16, '16:live:queued|queued'],
+      [14, '14:file:none:ready'],
+      [16, '16:live:queued|queued:no_file'],
     ]);
   });
 });
@@ -174,9 +197,9 @@ describe('mergePlaybackAnswers — invalidation by identity, keeping the rest (T
   it('drops the answer of an episode that lost its file, and keeps the others', () => {
     // Before the delete: three episodes with a file, all answered.
     const before: Record<number, PlaybackEntry> = {
-      14: entry('14:file:none'),
-      15: entry('15:file:none'),
-      16: entry('16:file:none'),
+      14: entry('14:file:none:ready'),
+      15: entry('15:file:none:ready'),
+      16: entry('16:file:none:ready'),
     };
     // After the read: 14 lost its file, nothing queued for it; the other two are untouched.
     const after = playbackIdentities([
@@ -193,16 +216,16 @@ describe('mergePlaybackAnswers — invalidation by identity, keeping the rest (T
 
   it('keeps the last known answer when a read fails (T74)', () => {
     const before: Record<number, PlaybackEntry> = {
-      14: entry('14:file:none'),
-      15: entry('15:file:none'),
+      14: entry('14:file:none:ready'),
+      15: entry('15:file:none:ready'),
     };
     const identities = playbackIdentities([episode({ id: 14 }), episode({ id: 15, number: 2 })]);
     // Every read of this round failed: `null` is "no answer", never "the answer is no".
     const merged = mergePlaybackAnswers(
       before,
       [
-        { episodeId: 14, key: '14:file:none', playback: null },
-        { episodeId: 15, key: '15:file:none', playback: null },
+        { episodeId: 14, key: '14:file:none:ready', playback: null },
+        { episodeId: 15, key: '15:file:none:ready', playback: null },
       ],
       identities,
     );
@@ -213,7 +236,7 @@ describe('mergePlaybackAnswers — invalidation by identity, keeping the rest (T
     const identities = playbackIdentities([episode({ id: 14 })]);
     const merged = mergePlaybackAnswers(
       {},
-      [{ episodeId: 14, key: '14:file:none', playback: answer({ file_index: 3 }) }],
+      [{ episodeId: 14, key: '14:file:none:ready', playback: answer({ file_index: 3 }) }],
       identities,
     );
     expect(merged[14]?.playback.file_index).toBe(3);
@@ -224,30 +247,30 @@ describe('mergePlaybackAnswers — invalidation by identity, keeping the rest (T
     const identities = playbackIdentities([episode({ id: 14, hasFile: false, status: 'ready' })]);
     const merged = mergePlaybackAnswers(
       {},
-      [{ episodeId: 14, key: '14:file:none', playback: answer() }],
+      [{ episodeId: 14, key: '14:file:none:ready', playback: answer() }],
       identities,
     );
     expect(merged).toEqual({});
   });
 
   it('never answers for an episode the season no longer has', () => {
-    const before: Record<number, PlaybackEntry> = { 99: entry('99:file:none') };
+    const before: Record<number, PlaybackEntry> = { 99: entry('99:file:none:ready') };
     expect(mergePlaybackAnswers(before, [], playbackIdentities([episode()]))).toEqual({});
   });
 });
 
 describe('playbackFor — the answer that still describes the episode', () => {
   it('refuses an entry read for another identity', () => {
-    const entries = { 14: { key: '14:file:none', playback: answer() } };
+    const entries = { 14: { key: '14:file:none:ready', playback: answer() } };
     expect(playbackFor(entries, episode({ hasFile: false, status: 'ready' }))).toBeNull();
-    expect(playbackForId(entries, new Map([[14, '14:live:none']]), 14)).toBeNull();
+    expect(playbackForId(entries, new Map([[14, '14:live:none:no_file']]), 14)).toBeNull();
   });
 
   it('answers for the same identity, and only for a known id', () => {
-    const entries = { 14: { key: '14:file:none', playback: answer() } };
+    const entries = { 14: { key: '14:file:none:ready', playback: answer() } };
     expect(playbackFor(entries, episode())).not.toBeNull();
-    expect(playbackForId(entries, new Map([[14, '14:file:none']]), 14)).not.toBeNull();
-    expect(playbackForId(entries, new Map([[14, '14:file:none']]), null)).toBeNull();
+    expect(playbackForId(entries, new Map([[14, '14:file:none:ready']]), 14)).not.toBeNull();
+    expect(playbackForId(entries, new Map([[14, '14:file:none:ready']]), null)).toBeNull();
     expect(playbackFor(entries, episode({ id: null }))).toBeNull();
   });
 });

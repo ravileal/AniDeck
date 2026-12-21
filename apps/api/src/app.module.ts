@@ -12,10 +12,12 @@ import { HealthController } from './health.controller.js';
 import { LibraryBootScanService } from './importer/library-boot-scan.service.js';
 import { LibraryScanController } from './importer/library-scan.controller.js';
 import { LibraryScanService } from './importer/library-scan.service.js';
+import { LogsModule } from './logs/logs.module.js';
 import { IMPORTER_PROVIDERS } from './importer/importer.providers.js';
 import { DownloadCompletedController } from './queue/download-completed.controller.js';
 import { GrabController } from './queue/grab.controller.js';
 import { grabProviders } from './queue/grab.providers.js';
+import { OutboxModule } from './queue/outbox.module.js';
 import { PlayerModule } from './player/player.module.js';
 import { PlayerProxyMiddleware } from './player/player.proxy.js';
 import { ProgressModule } from './progress/progress.module.js';
@@ -62,6 +64,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
   imports: [
     AppConfigModule,
     DatabaseModule,
+    OutboxModule,
     EventHubModule.forRoot({}),
     SeriesModule,
     ReleasesModule,
@@ -79,6 +82,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     ProgressModule,
     // T37 F5: "assistir enquanto baixa" (POST …/watch).
     WatchModule,
+    LogsModule,
   ],
   controllers: [
     HealthController,

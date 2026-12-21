@@ -38,7 +38,8 @@ interface RouteRow {
 /** 200 / 201, both counted: the ones the api answers on success. */
 const ROUTES: readonly RouteRow[] = [
   { method: 'GET', path: '/config', ok: [200] },
-  { method: 'GET', path: '/health', ok: [200] },
+  // 200 healthy, 503 unhealthy when db/hub is down (computed by the handler).
+  { method: 'GET', path: '/health', ok: [200, 503] },
   // Front R: the TV lifecycle beacon sink logs the query and answers empty.
   { method: 'GET', path: '/__tvdiag', ok: [204] },
   { method: 'POST', path: '/api/v1/airing/scan', ok: [200] },
@@ -50,6 +51,10 @@ const ROUTES: readonly RouteRow[] = [
   { method: 'POST', path: '/api/v1/events/subtitle.status', ok: [200] },
   { method: 'POST', path: '/api/v1/events/torrent.watchdog.tick', ok: [200] },
   { method: 'POST', path: '/api/v1/library/scan', ok: [200] },
+  { method: 'GET', path: '/api/v1/logs', ok: [200] },
+  { method: 'GET', path: '/api/v1/logs/export', ok: [200] },
+  { method: 'GET', path: '/api/v1/logs/status', ok: [200] },
+  { method: 'GET', path: '/api/v1/logs/stream', ok: [200] },
   { method: 'GET', path: '/api/v1/metadata/anilist/:id', ok: [200] },
   { method: 'GET', path: '/api/v1/metadata/search', ok: [200] },
   { method: 'GET', path: '/api/v1/metadata/season', ok: [200] },
@@ -244,7 +249,7 @@ describe('status codes — the table against the metadata', () => {
     const table = ROUTES.map(keyOf).sort();
     const registered = registeredRoutes(app).map(keyOf).sort();
 
-    expect(table).toHaveLength(56);
+    expect(table).toHaveLength(60);
     expect(registered).toEqual(table);
   });
 
@@ -268,10 +273,11 @@ describe('status codes — the table against the metadata', () => {
     expect(wrong).toEqual([]);
   });
 
-  it('leaves the two computed statuses to the handler', () => {
+  it('leaves the computed statuses to the handler', () => {
     const declared = new Map(registeredRoutes(app).map((route) => [keyOf(route), route]));
 
     for (const path of [
+      'GET /health',
       'POST /api/v1/queue',
       'POST /api/v1/series/:id/episodes/:season/:number/watch',
     ]) {

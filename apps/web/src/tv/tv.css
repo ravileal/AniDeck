@@ -1063,12 +1063,23 @@
 }
 
 /*
- * The word windows are fixed frames clipped to the mark's own edges. Measured off the GIF, the
- * last visible «Ani» pixel sits on the D's left stem and the first visible «eck» pixel on its
- * right curve for the whole slide — the words are cut at the mark, they never show through it or
- * emerge past it. The window does not move; the image inside it does (the animation below).
- * «Ani» spans artwork x 310–629, the mark x 694–915 and «eck» x 953–1291 (of 1600), y 321–578
- * (of 900); the side insets keep the outer gap so no cut lands on a painted edge at rest.
+ * The word windows are fixed frames clipped to the mark's own contour (S77, spec 54). Measured
+ * off the GIF, the last visible «Ani» pixel sits on the D's left stem and the first visible «eck»
+ * pixel on its right curve for the whole slide — the words are cut at the mark, they never show
+ * through it or emerge past it. The window does not move; the image inside it does (the animation
+ * below).
+ *
+ * The boundary is traced, not rectangular (the old `inset()` rectangles cut «Ani» 33 px before the
+ * stem at x 661 and «eck» by a straight line at x 915). Each polygon follows the D's measured
+ * alpha contour in the lockup rendered at 1600×900 (alpha ≥ 128, sampled every 6 px): the stem
+ * edge at x 694 (43.38 %) with its real bite to x 721 at y 471, and the right curve from x 873 at
+ * the window's top row through 915 mid-height to 859 at the bottom. The outer frame is untouched
+ * («Ani» artwork x 310–629 on a window from x 294; «eck» x 953–1291 on a window to x 1306), so no
+ * cut lands on a painted edge at rest — only the two edges against the D changed.
+ *
+ * The mark's own window stays a rectangle, deliberately: measured on the same render, all four of
+ * its edges (x 656/944, y 288/612) and 4 px bands inside them are alpha 0 — the D (x 694–915,
+ * y 321–578) and both words sit ≥10 px inside it, so its edges can never show.
  */
 .tv-splash-window {
   position: absolute;
@@ -1077,11 +1088,89 @@
 }
 
 .tv-splash-window[data-splash-side='ani'] {
-  clip-path: inset(39% 58.7% 38% 18.4%);
+  clip-path: polygon(
+    18.4% 39%,
+    43.38% 39%,
+    43.38% 39.67%,
+    43.38% 40.33%,
+    43.38% 41%,
+    43.38% 41.67%,
+    43.38% 42.33%,
+    43.38% 43%,
+    43.38% 43.67%,
+    43.38% 44.33%,
+    43.38% 45%,
+    43.38% 45.67%,
+    43.38% 46.33%,
+    43.38% 47%,
+    43.38% 47.67%,
+    43.38% 48.33%,
+    43.38% 49%,
+    43.38% 49.67%,
+    43.38% 50.33%,
+    43.38% 51%,
+    43.38% 51.67%,
+    45.06% 52.33%,
+    44.75% 53%,
+    44.5% 53.67%,
+    44.19% 54.33%,
+    43.88% 55%,
+    43.56% 55.67%,
+    43.38% 56.33%,
+    43.38% 57%,
+    43.38% 57.67%,
+    43.38% 58.33%,
+    43.38% 59%,
+    43.38% 59.67%,
+    43.38% 60.33%,
+    43.38% 61%,
+    43.38% 61.67%,
+    43.38% 62%,
+    18.4% 62%
+  );
 }
 
 .tv-splash-window[data-splash-side='eck'] {
-  clip-path: inset(39% 18.4% 38% 57.2%);
+  clip-path: polygon(
+    81.6% 39%,
+    81.6% 62%,
+    53.69% 62%,
+    53.94% 61.67%,
+    54.44% 61%,
+    54.88% 60.33%,
+    55.19% 59.67%,
+    55.5% 59%,
+    55.75% 58.33%,
+    56% 57.67%,
+    56.25% 57%,
+    56.44% 56.33%,
+    56.56% 55.67%,
+    56.75% 55%,
+    56.81% 54.33%,
+    56.94% 53.67%,
+    57% 53%,
+    57.06% 52.33%,
+    57.12% 51.67%,
+    57.19% 51%,
+    57.19% 50.33%,
+    57.19% 49.67%,
+    57.19% 49%,
+    57.12% 48.33%,
+    57.12% 47.67%,
+    57.06% 47%,
+    56.94% 46.33%,
+    56.88% 45.67%,
+    56.75% 45%,
+    56.62% 44.33%,
+    56.44% 43.67%,
+    56.31% 43%,
+    56.06% 42.33%,
+    55.88% 41.67%,
+    55.56% 41%,
+    55.31% 40.33%,
+    54.94% 39.67%,
+    54.56% 39%
+  );
 }
 
 .tv-splash-logo[data-splash-layer='mark'] {

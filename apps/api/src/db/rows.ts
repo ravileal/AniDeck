@@ -10,5 +10,6 @@ export * from './rows/series.row.js';
 export * from './rows/episode.row.js';
 export * from './rows/release.row.js';
 export * from './rows/queue.row.js';
+export * from './rows/outbox.row.js';
 export * from './rows/queue-insert.row.js';
 export * from './rows/swap.row.js';

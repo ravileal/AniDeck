@@ -9,15 +9,15 @@ are frozen in [`contracts.md`](contracts.md).
 
 | Component | Code | Responsibility |
 |---|---|---|
-| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue fed by one SSE connection (rows and download numbers, no polling). Served by the api at `/`. |
-| api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, static bundle. |
+| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue fed by one SSE connection (rows and download numbers, no polling), and the TV `/logs` contextual logs view. Served by the api at `/`. |
+| api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, hub logs proxy (`/api/v1/logs*`, scoped to `service=anideck` with `x-log-token`), outbound structured log forwarding to the hub (`HubLogsLogger`/`HubLogEmitter`), static bundle. |
 | domain | `packages/domain` | Pure entities, queue state machine, `shouldImport`/infohash guards. No IO. |
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
 | event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.4.0`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
 | event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch, scheduled activities. |
 | executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` (`download.queued`) asks the api (`GET /api/v1/queue/:id`, `ANIME_API_URL`) before adding a torrent and treats a `cancelled` row as a no-op (exit 0, no add, torrent removed if a retry brought it back); `transmission-remove` (`file.removed`) is the other AniDeck command and honours `torrent_action`, deselecting a file from a pack (`keep`) and only dropping the torrent on the last one (`remove`). |
 | Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
-| SQLite | `infra/sandbox/data/api/anideck.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
+| SQLite | `infra/sandbox/data/api/anideck.db` | Series, episodes, files, playback verdicts (per file identity), releases, queue rows, transition audit, blocklist. |
 | sandbox | `infra/sandbox` | Isolated compose project, 12-topic topology, host ports 8481/8491/8495. |
 
 ## Diagram
@@ -84,10 +84,16 @@ row directly so the rest of the pipeline is real.
 2. A fresh row is inserted as `queued` with a uuid. That uuid is the `download_id` of every
    later event. The release infohash becomes `magnet:?xt=urn:btih:<hash>`; when the feed has
    no infohash (TokyoTosho), the feed `guid` becomes `torrent_url` instead.
-3. `download.queued` is published (key = `download_id`). Success records the hub event id and
-   moves the row to `published`; then `episode.grabbed` is published with key
+3. `download.queued` is written with the row's frozen outbox record in the same SQLite transaction
+   and published (key = `download_id`). Success records the hub event id, marks the outbox
+   `delivered` and moves the row to `published`; then `episode.grabbed` is published with key
    `<download_id>:grabbed` and its event id is appended as a `published → published` audit
-   row (there is no "grabbed" state).
+   row (there is no "grabbed" state). A hub outage leaves the outbox `pending` with exponential
+   persisted backoff (`OUTBOX_RETRY_BASE_MS`..`OUTBOX_RETRY_MAX_MS`, capped by
+   `OUTBOX_MAX_ATTEMPTS`); `OutboxService` drains it on boot and on one unref'd timer with the same
+   idempotency key, never requiring a user request or a host cron. Exhaustion moves both outbox
+   and row to `failed` (`last_error='hub_unavailable'`) for manual retry; cancel retires the
+   pending outbox in the same transaction and delete cascades it.
 4. The hub delivers `download.queued` to `transmission-add` in the executor. The command reads
    `EVENT_HUB_EVENT`, calls `torrent-add` with `download-dir=/downloads/anime`, and exits 0
    when the infohash already exists. A missing magnet/URL is an error exit; the hub records it
@@ -114,7 +120,11 @@ This is the complete completion path — torrent → hook → hub → api → li
    download location inside `DOWNLOADS_PATH` (reported `dir`, its `<name>` child, the
    conventional `downloads/anime/<name>`, then a bounded directory search), lists video files,
    maps filenames to episodes, copies/hardlinks atomically and verifies size + sha256, then
-   writes `episode_files` and `episodes.has_file=1`.
+   writes `episode_files` and `episodes.has_file=1`. The same import asks the player to open each
+   placed file and persists the verdict (state/reason + path/size/mtime identity) in that file row:
+   a failed probe still imports and is stored as `player_unavailable`; a legacy or unprobed file
+   stays `unverified`; only a verified same-identity file is `ready`, and a replaced file
+   invalidates the old verdict.
 7. On success the row becomes `imported` and the api publishes `media.imported` once per file, with
    key `import:<download_id>:<episode>` — the episode is part of the key so a pack does not collapse
    into its first event. On failure the row becomes `failed` with a machine-readable
@@ -140,6 +150,16 @@ then `index.html` for GET/HEAD paths whose last segment has no dot; `/api`, `/he
 (`GET /api/v1/queue/stream`) and has no timer: the api pushes the rows after every write and the
 download numbers as the hub samples them, and a connect answers with a fresh list (that is also the
 "Atualizar" button). The library page reads the same contract endpoints the api serves.
+
+`/logs` applies the same single-ingress rule to logs: the api is the only service that talks to
+the hub (`GET ${HUB_URL}/logs`, `/logs/export`, `/logs/stream`, `/health`, and `POST ${HUB_URL}/logs`
+for outbound forwarding), always forcing `service=anideck` and attaching the scoped
+`HUB_LOGS_TOKEN` as `x-log-token`. The Nest logger keeps painting stdout/stderr and mirrors
+application logs through `HubLogsLogger`/`HubLogEmitter` in bounded best-effort batches (canonical
+context→module mapping, framework bootstrap noise dropped, failures swallowed, flush on shutdown).
+There is no local durable log buffer or console in the api or web: the screen reads the hub
+history, tails its SSE stream, and copy/export go through `/api/v1/logs/export`. “Limpar console”
+only empties the local table.
 The sequence — connect, write, push, debounce — is drawn in `docs/queue-stream.mmd`
 (render: `docs/evidence/queue-stream.png`).
 
@@ -152,10 +172,11 @@ The sequence — connect, write, push, debounce — is drawn in `docs/queue-stre
    running service. The app never execs into Transmission; the done hook is a read-only,
    one-line producer. All decision logic is in the api or in the executor image. A new
    behaviour means a new subscriber/command, not a patch to a running container.
-3. **Everything through compose and scripts.** The sandbox is one compose project with its own
-   network, ports, DBs and bind mounts. No host daemon, package, cron or sudo. Prod is untouched
-   by default: the media-stack side is opt-in (`ANIME=1`) and renders the old compose
-   byte-identically when off.
+3. **Sandbox/dev goes through compose and scripts; deploy goes through the hub pipeline.** The
+   sandbox is one compose project with its own network, ports, DBs and bind mounts. No host
+   daemon, package, cron or sudo. Prod is untouched by default: the media-stack side is opt-in
+   (`ANIME=1`) and renders the old compose byte-identically when off. Production deploy/publish
+   uses the hub pipeline (central rule in `/home/ravi/AGENTS.md`), not manual compose/build.
 4. **Persistence before publication.** Series adds, queue rows and imports are committed
    before the hub sees an event. A hub outage never rolls back a user-visible write; it leaves
    an audit trace (`last_error`, delivery status) and stays retryable.
@@ -191,11 +212,23 @@ Rules encoded around the table:
   `cancelled` and `swapped`. A cancelled row never retries; the release can be grabbed again because
   `cancelled` is not an active state.
 - `retry` is legal only from `failed`; it bumps `attempts`, clears `last_error`, moves the row
-  to `queued` **before** republishing `download.queued` with the same idempotency key. The hub
-  deduplicates, so a retry does not create a second event row. A second DB-only `queued →
-  queued` transition records the new event id.
-- A hub outage during grab leaves the row `queued` with `lastError='hub_unavailable'`; the
-  request still answers 202 so the user does not create a duplicate grab.
+  to `queued` and re-arms (or creates) its `download.queued` outbox `pending` in **one SQLite
+  transaction** with the same idempotency key (`origin='retry'`, attempts/backoff reset), then
+  attempts a publish. The hub deduplicates, so a retry does not create a second event row. A
+  second DB-only `queued → queued` transition records the new event id; a hub outage keeps the
+  row `queued` with `lastError='hub_unavailable'` and the outbox pending for the automatic retry.
+- A hub outage during grab leaves the row `queued` with `lastError='hub_unavailable'` and its
+  outbox `pending` with a persisted backoff; the request still answers 202 so the user does not
+  create a duplicate grab. While the outbox is pending, a second grab/watch of the same release
+  reuses the row and `extend` refreshes the pending payload (`episodes`/`active_episodes`) instead
+  of creating a second key; cancel marks the pending outbox `cancelled` in the same transaction,
+  dismiss/delete cascades it, and `queue.reconcile` never marks such a row `torrent_missing`. On
+  boot, any `queued` row without an active (`pending|delivered|cancelled`) outbox — a legacy
+  `queued`+`hub_unavailable` row or one left by a crash between writes — is rebuilt as `pending`
+  (a `failed` outbox is re-armed in place) or fails with `hub_unavailable` when unrecoverable
+  (never silently dropped). A row cancelled while its ack was in flight wins: the worker re-reads
+  before `episode.grabbed` and the audit transition is conditional on the row still being
+  `published`.
 - Deleting a library file purges the settled queue row that imported it (a multi-episode pack row
   is trimmed to its remaining episodes) with its transition history, clears the episode's
   `removedEpisodes` stamps and drops the blocklist refusals of that torrent's hash plus the series'
@@ -303,30 +336,40 @@ that publishes to it. There is no host cron and no side channel — the hub owns
 
 The api treats the hub as best-effort and keeps the local truth in SQLite.
 
-- **Boot / `/health`:** the api still starts and `/health` is always 200, with `"hub":"down"`.
-  The dashboard separates "api is alive" from "hub is reachable"; the container healthcheck
-  asserts only the former.
+- **Boot / `/health`:** the api still starts and `/health` reports the dependency honestly: with
+  `"hub":"down"` it answers HTTP 503 and `"status":"unhealthy"`. The api keeps serving local reads
+  and writes; the healthcheck and deploy gate see the dependency failure instead of a false 200.
 - **Grab:** `EventPublisher` retries once on a transport error, then returns
   `{eventId:null,status:0}` instead of throwing. The queue row stays `queued` with
-  `lastError='hub_unavailable'`; the endpoint answers 202. Once the hub is back, cancel the
-  row (`queued → cancelled`) and grab the release again; cancelling frees the release and
-  re-grabbing republishes `download.queued` under the same key, so the hub never sees a
-  duplicate. (`retry` only accepts a `failed` row, and a cancelled row cannot be retried.)
+  `lastError='hub_unavailable'` and its durable `download.queued` outbox stays `pending`; the
+  endpoint answers 202. `OutboxService` retries automatically with the same idempotency key and
+  persisted exponential backoff (`OUTBOX_RETRY_BASE_MS`..`OUTBOX_RETRY_MAX_MS`), on boot for due
+  rows and on its single unref'd timer, single-flight per item. Success moves the grab row to
+  `published` and publishes `episode.grabbed` (retry only audits `queued → queued`). At
+  `OUTBOX_MAX_ATTEMPTS` the outbox and row become `failed` with `lastError='hub_unavailable'`;
+  `POST /queue/:id/retry` re-arms the same key and commits the `failed → queued` transition with
+  that re-arm in one transaction. Cancel marks a pending outbox `cancelled` in the transition
+  transaction; dismiss of a `failed`/`cancelled` row cascades the outbox row. A cancel that lands
+  after the ack re-reads before `episode.grabbed` and the audit transition is conditional on the
+  row still being `published`, so `cancelled` is never overwritten.
 - **Import:** the files and DB rows are written first. Publishing `media.imported` is
-  best-effort: a failure is logged and lost (there is no local outbox in v1). The import itself
-  still answers 200 and the queue row stays `imported`.
-- **No local event queue:** events published while the hub is down are not buffered. The only
-  durable retry handles are the queue row (`queued` + `lastError`) and the hub's own delivery
-  retries for deliveries it already accepted.
-- **Recovery:** start the hub, then retry the affected queue item (or re-grab). The
-  `transmission-add` executor and the importer are both idempotent, so a repeated delivery is
-  safe.
+  best-effort: a failure is logged and lost (the outbox is dedicated to `download.queued`; the
+  other topics remain best-effort). The import itself still answers 200 and the queue row stays
+  `imported`.
+- **Legacy rows:** on boot, any `queued` row without an active (`pending|delivered|cancelled`)
+  outbox — a legacy `queued`+`hub_unavailable` row or one left by a crash between writes — gets a
+  `pending` outbox with payload rebuilt from the row (a `failed` outbox is re-armed in place) or
+  becomes `failed` with the same visible reason when unrecoverable, so nothing stays silently
+  stuck.
+- **Recovery:** start the hub; due pending outboxes are drained automatically on boot or on the
+  next backoff expiry (or retry a `failed` row explicitly). The `transmission-add` executor and
+  the importer are both idempotent, so a repeated delivery is safe.
 
 ## Failure modes
 
 | Failure | Observable | Behaviour | Recovery |
 |---|---|---|---|
-| Hub down at boot | `/health` has `"hub":"down"`; api healthy | api keeps serving reads/writes; publishes return `eventId:null` | start hub; retry the queue row |
+| Hub down at boot | `/health` answers 503 with `"status":"unhealthy"` and `"hub":"down"` | api keeps serving reads/writes; publishes return `eventId:null` | start hub; retry the queue row |
 | Hub down during import publish | `media.imported` missing; import still succeeded | logged, not retried | re-publish manually or wait for the next import; DB is correct |
 | Hub webhook non-2xx | hub `deliveries` shows attempts/backoff | hub retries (`max_attempts=5`, `backoff_ms=2000`) | fix api, let it retry; delivery is idempotent |
 | Wrong HMAC secret | webhook answers 401 | hub retries then gives up | set the same secret in `HUB_SUBSCRIBER_SECRET` and `events.json` |
@@ -339,7 +382,7 @@ The api treats the hub as best-effort and keeps the local truth in SQLite.
 | AniList down / 429 | metadata/add returns an error (Nest 500) | client retries one 429, then typed error | retry later; cached answers still serve |
 | Indexer feed drift | probe fails / `IndexerUnavailableError` | adapters reject instead of silently returning fewer rows | fix adapter/fixture; probes catch drift weekly |
 | Disk full / permission denied | import `failed` | exception is non-retryable and gets blocklisted | free space/fix ownership, then clear that infohash from the blocklist |
-| SQLite unavailable | `/health` has `"db":"down"`; routes fail | api stays up, reads/writes error | fix the volume/permissions; restart |
+| SQLite unavailable | `/health` answers 503 with `"status":"unhealthy"` and `"db":"down"`; routes fail | api stays up, reads/writes error | fix the volume/permissions; restart |
 
 ## Trust and secrets
 

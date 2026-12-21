@@ -198,7 +198,7 @@ export const deleteEpisodeFile = async (
   // T47: one transaction — the file row, `has_file` and the progress row are one fact.
   await deps.episodeRepo.removeFile(episode.id, { clearWatched: true });
   // The player's verdict about a file that no longer exists must not survive the removal.
-  deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
+  await deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
   // T52: the player also kept its own copy; an unreachable player never fails the delete.
   await releasePlayerSessions(deps, [file.path, file.sourcePath], `episode ${episode.id}`);
   // Spec 49: purge the deleted file's index in the player (pending on refusal), then drop the

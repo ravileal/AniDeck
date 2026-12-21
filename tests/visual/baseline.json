@@ -236,7 +236,7 @@
       "backgroundColor #000000 ×2 (span)",
       "backgroundColor #090b10 ×1 (div)",
       "backgroundColor #ffffff ×16 (button)",
-      "borderColor #ffffff ×1 (div)"
+      "borderColor #ffffff ×2 (div)"
     ]
   },
   "/@1440x900": {
@@ -429,7 +429,7 @@
       "backgroundColor #000000 ×2 (span)",
       "backgroundColor #090b10 ×1 (div)",
       "backgroundColor #ffffff ×16 (button)",
-      "borderColor #ffffff ×1 (div)"
+      "borderColor #ffffff ×2 (div)"
     ]
   },
   "/queue@1440x900": {
@@ -2321,7 +2321,7 @@
       "backgroundColor #000000 ×2 (span)",
       "backgroundColor #090b10 ×1 (div)",
       "backgroundColor #ffffff ×16 (button)",
-      "borderColor #ffffff ×1 (div)"
+      "borderColor #ffffff ×2 (div)"
     ]
   },
   "/anilist/16498@3840x2160": {
@@ -3096,7 +3096,7 @@
       "backgroundColor #000000 ×2 (span)",
       "backgroundColor #090b10 ×1 (div)",
       "backgroundColor #ffffff ×16 (button)",
-      "borderColor #ffffff ×1 (div)"
+      "borderColor #ffffff ×2 (div)"
     ]
   }
 }

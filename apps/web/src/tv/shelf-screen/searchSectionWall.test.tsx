@@ -50,7 +50,7 @@ const paintSearch = (results: AnimeMetadataDTO[] = ANSWERS): HTMLElement => {
   if (section === null) throw new Error('a standing query must build a section');
 
   const { container } = render(
-    <MemoryRouter initialEntries={['/tv']}>
+    <MemoryRouter initialEntries={['/']}>
       <ShelfSection
         section={section}
         sectionIndex={0}
@@ -143,8 +143,8 @@ describe('a search with no answer is a way out, not a wall (defect 11)', () => {
     });
 
     expect(section?.empty?.actions.map((action) => [action.label, action.to])).toEqual([
-      ['Lançamentos', '/tv/season'],
-      ['Biblioteca', '/tv'],
+      ['Lançamentos', '/season'],
+      ['Biblioteca', '/'],
     ]);
     // NEGATIVO: a query with answers is never the empty state.
     const answered = searchSectionOf({
@@ -195,6 +195,6 @@ describe('a search with no answer is a way out, not a wall (defect 11)', () => {
     expect(document.activeElement).toBe(season);
 
     fireEvent.keyDown(season, { key: 'Enter' });
-    expect(location()).toBe('/tv/season');
+    expect(location()).toBe('/season');
   });
 });

@@ -4,8 +4,8 @@ import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
-import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
-import type { QueueRepository } from '../db/ports.js';
+import { OUTBOX_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
+import type { OutboxRepository, QueueRepository } from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
 import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
@@ -79,6 +79,11 @@ export class TorrentWatchdogService implements OnModuleInit {
   @Optional()
   @Inject(EVENT_PUBLISHER)
   private publisher?: EventPublisherPort;
+
+  /** Spec 59: reconcile leaves rows with a pending `download.queued` outbox alone. */
+  @Optional()
+  @Inject(OUTBOX_REPOSITORY)
+  private outbox?: OutboxRepository;
 
   constructor(
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
@@ -217,7 +222,12 @@ export class TorrentWatchdogService implements OnModuleInit {
     // Reconciling before the list is built keeps the pass to one client read and makes the answer
     // honest for its two callers, the tick and the boot.
     await reconcileMissingTorrents(
-      { queue: this.queue, transmission: this.transmission, config: this.config },
+      {
+        queue: this.queue,
+        transmission: this.transmission,
+        config: this.config,
+        outbox: this.outbox ?? null,
+      },
       now,
     );
     const lists = await Promise.all(IN_FLIGHT_STATES.map((state) => this.queue.list({ state })));

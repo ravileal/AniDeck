@@ -1,5 +1,5 @@
 import type { Release } from './release.types.js';
-import type { PrepareState, QueueState } from './states.js';
+import type { OutboxOrigin, OutboxState, PrepareState, QueueState } from './states.js';
 
 /**
  * The queue row as the repository answers it (T1.1). Every field the state machine reads lives
@@ -159,4 +159,70 @@ export interface QueueTransitionOptions {
   lastError?: string | null;
   /** Increment `attempts` (retry path). */
   bumpAttempts?: boolean;
+}
+
+/** One durable `download.queued` outbox row (spec 59), keyed one-to-one with its queue item. */
+export interface OutboxItem {
+  id: string;
+  queueItemId: string;
+  topic: 'download.queued';
+  /** Same value as the queue/download id; the hub's global dedupe key. */
+  idempotencyKey: string;
+  /** Frozen `download.queued` JSON snapshot, sent verbatim on every attempt. */
+  payload: Record<string, unknown>;
+  state: OutboxState;
+  origin: OutboxOrigin;
+  /** Failed attempts so far (a successful delivery does not increment). */
+  attempts: number;
+  lastStatus: number | null;
+  lastError: string | null;
+  nextAttemptAt: string;
+  hubEventId: number | null;
+  createdAt: string;
+  updatedAt: string;
+  deliveredAt: string | null;
+}
+
+export interface EnqueueOutboxMeta {
+  outboxId: string;
+  origin: OutboxOrigin;
+  at: string;
+}
+
+export interface RearmOutboxInput {
+  outboxId: string;
+  queueItemId: string;
+  payload: object;
+  origin: OutboxOrigin;
+  at: string;
+}
+
+export interface PendingOutboxFailure {
+  id: string;
+  attempts: number;
+  lastStatus: number | null;
+  lastError: string;
+  nextAttemptAt: string;
+  at: string;
+  /** First-attempt failure records the visible `queued → queued` audit + `lastError`. */
+  queueAudit: { queueItemId: string; lastError: string } | null;
+}
+
+export interface FailedOutboxInput {
+  id: string;
+  queueItemId: string;
+  attempts: number;
+  lastStatus: number | null;
+  lastError: string;
+  queueLastError: string;
+  at: string;
+}
+
+export interface AcknowledgeOutboxInput {
+  id: string;
+  queueItemId: string;
+  eventId: number;
+  targetState: QueueState;
+  status: number;
+  at: string;
 }

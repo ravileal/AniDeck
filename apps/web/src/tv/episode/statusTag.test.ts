@@ -342,3 +342,32 @@ describe('the start copy never replaces a judged transfer or a failed pending ac
     expect(canceling.text).not.toBe('Iniciando download');
   });
 });
+
+describe('spec 58 M-1 — file-missing reason has its own tag', () => {
+  const failedWithFile = (reason: string): TvEpisodeRow['card'] => ({
+    kind: 'failed',
+    reason,
+    retryable: false,
+    hasFile: true,
+  });
+
+  it.each(['file_missing', 'no_file'])(
+    'paints arquivo ausente for %s with a file row, never player indisponível',
+    (reason) => {
+      const tag = statusTagOf(row(failedWithFile(reason)), {
+        removal: { active: false },
+        pending: null,
+      });
+      expect(tag).toEqual({ text: 'arquivo ausente', tone: 'danger' });
+      expect(tag.text).not.toBe('player indisponível');
+    },
+  );
+
+  it('keeps player indisponível for a genuine player failure', () => {
+    const tag = statusTagOf(row(failedWithFile('player_unavailable')), {
+      removal: { active: false },
+      pending: null,
+    });
+    expect(tag).toEqual({ text: 'player indisponível', tone: 'danger' });
+  });
+});

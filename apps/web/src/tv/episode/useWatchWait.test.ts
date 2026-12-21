@@ -188,6 +188,35 @@ describe('useWatchWait — readiness, fallback failures and the silence budget',
     expect(screen.onFailure).not.toHaveBeenCalled();
   });
 
+  it('spec 58: has_file/imported alone never opens; an unverified/unavailable answer keeps waiting', async () => {
+    spies.fetchDownloadSnapshot.mockResolvedValue(snapshot('imported', true));
+    // A contradictory answer claiming enabled:true while still naming an unverified/refused file is
+    // not ready to open: only a ready playback may mount the player.
+    spies.fetchEpisodePlayback.mockResolvedValue({
+      ...playable(),
+      reason: 'library_file,player_unverified',
+    });
+    const onPlayable = vi.fn();
+    const screen = setup();
+
+    act(() => screen.result.current.begin(target, onPlayable));
+    await act(async () => {});
+    expect(spies.fetchDownloadSnapshot).toHaveBeenLastCalledWith(7, 1, 1);
+    expect(spies.fetchEpisodePlayback).toHaveBeenCalledTimes(1);
+    expect(spies.fetchEpisodePlayback).toHaveBeenCalledWith(14);
+    expect(onPlayable).not.toHaveBeenCalled();
+    expect(screen.onFailure).not.toHaveBeenCalled();
+    expect(streams[0]?.closed).toBe(false);
+
+    // When the player finally confirms ready (no unverified/refused reason), the wait opens once.
+    spies.fetchEpisodePlayback.mockResolvedValue(playable());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_FALLBACK_POLL_MS);
+    });
+    expect(onPlayable).toHaveBeenCalledTimes(1);
+    expect(streams[0]?.closed).toBe(true);
+  });
+
   it('a failed fallback poll is silence, not the end of the wait', async () => {
     spies.fetchDownloadSnapshot
       .mockResolvedValueOnce(snapshot('downloading'))

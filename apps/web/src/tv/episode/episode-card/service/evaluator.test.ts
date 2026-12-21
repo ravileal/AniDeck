@@ -88,10 +88,22 @@ describe('STATE_ACTION_CONFIG', () => {
     });
   });
 
-  it('downloaded e unanswered não compartilham o mesmo objeto', () => {
+  it('downloaded e unanswered não compartilham o mesmo objeto (spec 58: neutral retry, no play)', () => {
     expect(STATE_ACTION_CONFIG.downloaded).not.toBe(STATE_ACTION_CONFIG.unanswered);
     expect(STATE_ACTION_CONFIG.downloaded.primary).not.toBe(STATE_ACTION_CONFIG.unanswered.primary);
-    expect(STATE_ACTION_CONFIG.downloaded).toEqual(STATE_ACTION_CONFIG.unanswered);
+    expect(STATE_ACTION_CONFIG.downloaded.primary).toEqual({
+      action: 'play',
+      mode: 'liberado',
+      phase: 'idle',
+    });
+    expect(STATE_ACTION_CONFIG.unanswered.primary).toEqual({
+      action: 'retry',
+      mode: 'liberado',
+      phase: 'idle',
+    });
+    expect(STATE_ACTION_CONFIG.downloaded).not.toEqual(STATE_ACTION_CONFIG.unanswered);
+    expect(STATE_ACTION_CONFIG.downloaded.tag).toEqual({ text: 'baixado', tone: 'success' });
+    expect(STATE_ACTION_CONFIG.unanswered.tag).toEqual({ text: 'não verificado', tone: 'neutral' });
   });
 });
 
@@ -107,7 +119,7 @@ describe('evaluate — matriz estado × slot', () => {
     ['cancel-confirming', 'secondary', { kind: 'execute', action: 'cancel' }],
     ['downloaded', 'primary', { kind: 'execute', action: 'play' }],
     ['downloaded', 'secondary', { kind: 'arm', action: 'delete' }],
-    ['unanswered', 'primary', { kind: 'execute', action: 'play' }],
+    ['unanswered', 'primary', { kind: 'execute', action: 'retry' }],
     ['unanswered', 'secondary', { kind: 'arm', action: 'delete' }],
     ['delete-armed', 'primary', { kind: 'execute', action: 'play' }],
     ['delete-armed', 'secondary', { kind: 'execute', action: 'delete' }],

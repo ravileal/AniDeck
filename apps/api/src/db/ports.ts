@@ -26,6 +26,7 @@ export type {
 } from './ports.series.js';
 export type { ReleaseRepository } from './ports.release.js';
 export type {
+  OutboxRepository,
   PendingPlayerSession,
   PendingPlayerSessionsRepository,
   QueueRepository,
@@ -44,6 +45,8 @@ export interface Repositories {
   readonly progress: EpisodeProgressRepository;
   readonly releases: ReleaseRepository;
   readonly queue: QueueRepository;
+  /** Durable `download.queued` outbox (spec 59). */
+  readonly outbox: import('./ports.queue.js').OutboxRepository;
   readonly settings: SettingsRepository;
   readonly descriptions: DescriptionCacheRepository;
 }

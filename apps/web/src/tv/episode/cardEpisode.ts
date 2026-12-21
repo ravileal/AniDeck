@@ -14,4 +14,5 @@ export const cardEpisodeOf = (episode: TvEpisode): EpisodeCardEpisode => ({
   hasFile: episode.hasFile === true,
   download: episode.download ?? null,
   progress: episode.progress,
+  playback: episode.playback ?? null,
 });

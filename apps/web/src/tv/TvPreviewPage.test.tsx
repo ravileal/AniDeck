@@ -5,16 +5,16 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AnimePreviewDTO } from '../api/types';
-import { previewActions } from '../pages/components/anime-preview/actions';
+import { previewActions } from './preview-screen/previewActions';
 import { previewMeta, previewTitle, TvPreviewPage } from './TvPreviewPage';
 import { TvPageHistoryProvider } from './tvPageHistory';
 
 /**
  * T46 §3 — the TV preview.
  *
- * The shelf's search opens `/tv/anilist/:id`, and this page never leaves `/tv/**` on the way to a
- * series: the back button is `/tv`, the add posts the mode the viewer picked, and a tracked entry
- * opens `/tv/series/:id`. The desktop `/anilist/:id` page is not part of this flow.
+ * The shelf's search opens `/anilist/:id`, and this page never leaves `/**` on the way to a
+ * series: the back button is `/`, the add posts the mode the viewer picked, and a tracked entry
+ * opens `/series/:id`. The desktop `/anilist/:id` page is not part of this flow.
  */
 
 const preview: AnimePreviewDTO = {
@@ -78,7 +78,7 @@ const stubFetch = (entry: AnimePreviewDTO, createdId = 7): { calls: Call[] } => 
   return { calls };
 };
 
-/** `/tv`'s own reading of what the preview handed back: the route and the term in the state. */
+/** `/`'s own reading of what the preview handed back: the route and the term in the state. */
 function ReturnProbe(): ReactElement {
   const { pathname, search, state } = useLocation();
   const term = (state as { tvSearchTerm?: string } | null)?.tvSearchTerm ?? '';
@@ -93,11 +93,11 @@ function LocationProbe(): ReactElement {
 const renderPreview = (entry: AnimePreviewDTO = preview): { calls: Call[] } => {
   const stub = stubFetch(entry, 7);
   render(
-    <MemoryRouter initialEntries={[`/tv/anilist/${entry.anilistId}`]}>
+    <MemoryRouter initialEntries={[`/anilist/${entry.anilistId}`]}>
       <Routes>
-        <Route path="/tv" element={<div>estante</div>} />
-        <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
-        <Route path="/tv/series/:id" element={<LocationProbe />} />
+        <Route path="/" element={<div>estante</div>} />
+        <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
+        <Route path="/series/:id" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -123,7 +123,7 @@ describe('preview title and meta', () => {
   });
 });
 
-describe('/tv/anilist/:anilistId (T46 §3)', () => {
+describe('/anilist/:anilistId (T46 §3)', () => {
   it('renders inside the TV route and its back returns to the TV shelf', async () => {
     renderPreview();
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
@@ -140,7 +140,7 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     expect(screen.getByRole('button', { name: /Apenas adicionar/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
 
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/7'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
     const post = calls.find((call) => call.method === 'POST');
     expect(post).toBeTruthy();
     expect(JSON.parse(String(post?.body))).toEqual({ anilistId: 101573, mode: 'none' });
@@ -161,7 +161,7 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
     press('Enter');
     await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/7'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
   });
 
   it('← from an action reaches the Voltar pill and → from the pill returns to the first action (S67)', async () => {
@@ -183,7 +183,7 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
     fireEvent.click(screen.getByRole('button', { name: /Abrir na biblioteca/ }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/9'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/9'));
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   });
 
@@ -205,29 +205,27 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
       return (
         <button
           type="button"
-          onClick={() =>
-            navigate({ pathname: `/tv/anilist/${preview.anilistId}`, search: '?tv=1' })
-          }
+          onClick={() => navigate({ pathname: `/anilist/${preview.anilistId}`, search: '?tv=1' })}
         >
           ir ao preview
         </button>
       );
     }
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
-            <Route path="/tv" element={<div>estante</div>} />
+            <Route path="/" element={<div>estante</div>} />
             <Route
-              path="/tv/season"
+              path="/season"
               element={
                 <div>
                   temporada <IrParaPreview />
                 </div>
               }
             />
-            <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
-            <Route path="/tv/series/:id" element={<LocationProbe />} />
+            <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
+            <Route path="/series/:id" element={<LocationProbe />} />
           </Routes>
         </TvPageHistoryProvider>
       </MemoryRouter>,
@@ -248,12 +246,12 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     render(
       <MemoryRouter
         initialEntries={[
-          { pathname: '/tv/anilist/101573', search: '?tv=1', state: { tvSearchTerm: 'tokyo' } },
+          { pathname: '/anilist/101573', search: '?tv=1', state: { tvSearchTerm: 'tokyo' } },
         ]}
       >
         <Routes>
-          <Route path="/tv" element={<ReturnProbe />} />
-          <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
+          <Route path="/" element={<ReturnProbe />} />
+          <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -261,7 +259,7 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
 
     press('Escape');
     // The route, the 10-foot flag and the term the shelf reopens the search with.
-    expect((await screen.findByTestId('return')).textContent).toBe('/tv?tv=1 tokyo');
+    expect((await screen.findByTestId('return')).textContent).toBe('/?tv=1 tokyo');
   });
 
   it('refuses a malformed add answer instead of opening an undefined route', async () => {
@@ -277,11 +275,11 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     vi.stubGlobal('fetch', mock);
 
     render(
-      <MemoryRouter initialEntries={[`/tv/anilist/${preview.anilistId}`]}>
+      <MemoryRouter initialEntries={[`/anilist/${preview.anilistId}`]}>
         <Routes>
-          <Route path="/tv" element={<div>estante</div>} />
-          <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
-          <Route path="/tv/series/:id" element={<LocationProbe />} />
+          <Route path="/" element={<div>estante</div>} />
+          <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
+          <Route path="/series/:id" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -290,7 +288,7 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
 
     expect(await screen.findByText(/Não foi possível adicionar/)).toBeTruthy();
-    // The viewer stays on the preview: no `/tv/series/undefined`, no route at all.
+    // The viewer stays on the preview: no `/series/undefined`, no route at all.
     expect(screen.queryByTestId('location')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
   });
@@ -408,11 +406,11 @@ describe('S61-A adding in flight (antes/durante/depois)', () => {
     });
     vi.stubGlobal('fetch', mock);
     render(
-      <MemoryRouter initialEntries={[`/tv/anilist/${preview.anilistId}`]}>
+      <MemoryRouter initialEntries={[`/anilist/${preview.anilistId}`]}>
         <Routes>
-          <Route path="/tv" element={<div>estante</div>} />
-          <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
-          <Route path="/tv/series/:id" element={<LocationProbe />} />
+          <Route path="/" element={<div>estante</div>} />
+          <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
+          <Route path="/series/:id" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -433,7 +431,7 @@ describe('S61-A adding in flight (antes/durante/depois)', () => {
     pendingPost.resolve?.(
       jsonResponse({ id: 7, anilistId: preview.anilistId, titleRomaji: preview.titleRomaji }, 201),
     );
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/7'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
     expect(screen.queryByText('Adicionando…')).toBeNull();
   });
 });

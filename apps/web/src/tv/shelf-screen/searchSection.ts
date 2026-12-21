@@ -62,13 +62,13 @@ export const EMPTY_SEARCH_ACTIONS = [
     id: 'empty:season',
     label: 'Lançamentos',
     description: 'Ver os animes que estão saindo nesta temporada',
-    to: '/tv/season',
+    to: '/season',
   },
   {
     id: 'empty:library',
     label: 'Biblioteca',
     description: 'Voltar para as estantes',
-    to: '/tv',
+    to: '/',
   },
 ] as const;
 

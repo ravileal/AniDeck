@@ -20,11 +20,11 @@ function LocationProbe(): ReactElement {
 
 const renderShell = (): void => {
   render(
-    <MemoryRouter initialEntries={['/tv/series/2?tv=1']}>
+    <MemoryRouter initialEntries={['/series/2?tv=1']}>
       <Routes>
-        <Route path="/tv" element={<LocationProbe />} />
+        <Route path="/" element={<LocationProbe />} />
         <Route
-          path="/tv/series/:id"
+          path="/series/:id"
           element={
             <TvDetailShell>
               <p data-testid="screen">a série</p>
@@ -70,11 +70,11 @@ describe('TvDetailShell', () => {
     await screen.findByTestId('screen');
 
     fireEvent.click(screen.getByRole('button', { name: 'Biblioteca' }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/?tv=1'));
   });
 
   /*
-   * Run anime-tracker-ui-v3: as respostas da busca são pintadas pela parede, que só existe em `/tv`.
+   * Run anime-tracker-ui-v3: as respostas da busca são pintadas pela parede, que só existe em `/`.
    * Na série, `s` abre um campo sem destino — então a tecla leva a tela para a parede e deixa o
    * pedido do campo para a barra que monta lá (uma vez; o `claim` é do teste seguinte).
    */
@@ -86,7 +86,7 @@ describe('TvDetailShell', () => {
 
     fireEvent.keyDown(window, { key: 's' });
 
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/?tv=1'));
     // O pedido sobreviveu à navegação e a próxima barra (a de /tv) o responde uma vez.
     expect(claimTvSearchRequest()).toBe(true);
     expect(claimTvSearchRequest()).toBe(false);

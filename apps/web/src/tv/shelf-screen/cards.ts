@@ -41,7 +41,7 @@ const baseCard = (series: TvSeriesSummary): SeriesCardFields => ({
   // The band and the episode cards are 16:9, so they take the banner when the series has one.
   wide: series.bannerImage ?? series.coverImage,
   still: null,
-  href: `/tv/series/${String(series.id)}`,
+  href: `/series/${String(series.id)}`,
   anilistId: null,
   seriesId: series.id,
   episodeId: null,
@@ -138,7 +138,7 @@ export function resultCard(anime: AnimeMetadataDTO): TvHomeCard {
     cover: anime.coverImage,
     wide: anime.bannerImage ?? anime.coverImage,
     still: null,
-    href: `/tv/anilist/${String(anime.anilistId)}`,
+    href: `/anilist/${String(anime.anilistId)}`,
     anilistId: anime.anilistId,
     seriesId: null,
   };

@@ -29,24 +29,23 @@
  * when there is no infohash (TokyoTosho), because then `guid` is the only handle the downloader
  * has. The T5.1 executor accepts either field and fails when both are absent.
  */
+import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { AppTopic, PublishResult } from '@ravileal/anideck-event-hub';
-import type { QueueItem, QueueState, Release } from '../db/types.js';
+import type { QueueItem, Release } from '../db/types.js';
 import type { CreateGrabDto } from './dto/grab.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
 import { extendActiveGrab } from './grab.extend.js';
 import {
-  HUB_UNAVAILABLE,
   buildCreateInput,
-  grabbedIdempotencyKey,
   parseGrabInput,
   parsedEpisodes,
   parsedSeason,
   sortedUnique,
 } from './grab.helpers.js';
 import type { GrabChainOptions, GrabOutcome } from './grab.helpers.js';
-import { buildGrabQueuedPayload, buildGrabbedPayload } from './grab.payload.js';
+import { buildGrabQueuedPayload } from './grab.payload.js';
 import { activeEpisodesForHash } from './active-episodes.js';
 import type { GrabDeps } from './grab.deps.js';
 
@@ -91,60 +90,43 @@ export class GrabService {
     // terminal row used to make impossible.
     await this.rejectEpisodeAlreadyActive(release.seriesId, season, episodesOverride);
 
-    const item = await this.enqueue(release, season, episodes, chain);
+    const activeEpisodes = sortedUnique([
+      ...(await activeEpisodesForHash(this.deps.database.queue, release.infoHash, season)),
+      ...episodes,
+    ]);
+    const item = await this.enqueue(
+      release,
+      season,
+      episodes,
+      series.titleRomaji,
+      activeEpisodes,
+      chain,
+    );
     this.logger.log(`queued download ${item.id} for release ${release.id}`);
     // The watchdog's clock lives in the hub and is paused while nothing is in flight: this row is
     // the reason to wake it. Not awaited — a slow hub must not delay the grab (T28.5).
     void this.deps.clock.wake();
 
-    const finalItem = await this.publishPipeline(item, release, series.titleRomaji, series.id);
-    return this.outcome(finalItem, release, series.titleRomaji, true);
+    return this.outcome(item, release, series.titleRomaji, true);
   }
 
-  /** The row itself: inserted `queued` with the uuid both hub events use as their download id. */
-  private async enqueue(
+  /**
+   * Spec 59: the queue row and its frozen `download.queued` outbox row commit in one SQLite
+   * transaction, then the outbox fast path attempts the first publish synchronously.
+   */
+  private enqueue(
     release: Release,
     season: number,
     episodes: number[],
+    seriesTitle: string,
+    activeEpisodes: readonly number[],
     chain?: GrabChainOptions,
   ): Promise<QueueItem> {
-    return this.deps.database.queue.create(buildCreateInput(release, season, episodes, chain));
-  }
-
-  /** `download.queued`, the `published` record, `episode.grabbed` and its audit row, in order. */
-  private async publishPipeline(
-    item: QueueItem,
-    release: Release,
-    seriesTitle: string,
-    seriesId: number,
-  ): Promise<QueueItem> {
-    const activeEpisodes = await activeEpisodesForHash(
-      this.deps.database.queue,
-      release.infoHash,
-      item.season,
-    );
-    const queued = await this.publish(
-      'download.queued',
-      buildGrabQueuedPayload(this.deps.config, item, release, seriesTitle, activeEpisodes),
-      item.id,
-    );
-    if (queued.eventId === null) {
-      // Nothing was delivered, so the pipeline stays at its first state until a retry republishes.
-      return this.record(item.id, 'queued', null, HUB_UNAVAILABLE);
-    }
-    const published = await this.record(item.id, 'published', queued.eventId);
-
-    const grabbed = await this.publish(
-      'episode.grabbed',
-      buildGrabbedPayload(published, seriesTitle, seriesId),
-      grabbedIdempotencyKey(published.id),
-    );
-    return this.record(
-      published.id,
-      'published',
-      grabbed.eventId,
-      grabbed.eventId === null ? HUB_UNAVAILABLE : null,
-    );
+    return this.deps.outbox.enqueueGrabAndAttempt({
+      item: { ...buildCreateInput(release, season, episodes, chain), id: randomUUID() },
+      buildPayload: (queued) =>
+        buildGrabQueuedPayload(this.deps.config, queued, release, seriesTitle, activeEpisodes),
+    });
   }
 
   /** A second grab of the same live pack adds an episode instead of answering a stale row. */
@@ -158,6 +140,11 @@ export class GrabService {
       {
         queue: this.deps.database.queue,
         publish: (topic, payload, key) => this.publish(topic, payload, key),
+        refreshOutbox: (item, activeEpisodes) =>
+          this.deps.outbox.refreshPendingPayload(
+            item.id,
+            buildGrabQueuedPayload(this.deps.config, item, release, seriesTitle, activeEpisodes),
+          ),
         outcome: (item, row, title, created) => this.outcome(item, row, title, created),
       },
       existing,
@@ -219,21 +206,6 @@ export class GrabService {
         message: `episode ${episode} is already ${occupied.state}`,
       });
     }
-  }
-
-  /**
-   * Appends a transition row and returns the updated item. A `null` here means the row vanished
-   * between two writes (a concurrent delete), which is a bug rather than a user-facing 404.
-   */
-  private async record(
-    id: string,
-    to: QueueState,
-    eventId: number | null,
-    lastError: string | null = null,
-  ): Promise<QueueItem> {
-    const updated = await this.deps.database.queue.transition(id, to, { eventId, lastError });
-    if (updated === null) throw new Error(`queue item ${id} disappeared during the grab`);
-    return updated;
   }
 
   /** 202/200 share this shape: the DTO plus the transition rows that carry the hub event ids. */

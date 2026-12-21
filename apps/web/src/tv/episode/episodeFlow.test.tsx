@@ -35,26 +35,30 @@ const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   ...overrides,
 });
 
-const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
-  id: 194,
-  seriesId: 4,
-  season: 1,
-  number: 1,
-  title: null,
-  airDate: '2026-10-02T16:53:00.000Z',
-  monitored: true,
-  hasFile: false,
-  watched: false,
-  aired: true,
-  file: null,
-  status: 'ready',
-  download: null,
-  pack: null,
-  synthetic: false,
-  progress: null,
-  thumbUrl: null,
-  ...overrides,
-});
+const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => {
+  const hasFile = overrides.hasFile === true;
+  return {
+    id: 194,
+    seriesId: 4,
+    season: 1,
+    number: 1,
+    title: null,
+    airDate: '2026-10-02T16:53:00.000Z',
+    monitored: true,
+    hasFile,
+    watched: false,
+    aired: true,
+    file: null,
+    status: 'ready',
+    download: null,
+    pack: null,
+    synthetic: false,
+    progress: null,
+    thumbUrl: null,
+    playback: hasFile ? { state: 'ready', reason: null } : { state: 'no_file', reason: null },
+    ...overrides,
+  };
+};
 
 const season = (episodeRow: TvEpisode): TvSeriesDetail => ({
   id: 4,
@@ -181,10 +185,10 @@ const stubApi = (initial: TvEpisode, initialAnswer: PlaybackDTO | null): Api => 
 
 const renderPage = (): void => {
   render(
-    <MemoryRouter initialEntries={['/tv/series/4']}>
+    <MemoryRouter initialEntries={['/series/4']}>
       <Routes>
-        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-        <Route path="/tv/play" element={<p>player</p>} />
+        <Route path="/series/:id" element={<TvSeriesPage />} />
+        <Route path="/play" element={<p>player</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -352,9 +356,9 @@ describe('an episode whose file was deleted elsewhere', () => {
     expect(node.querySelector('.tv-series-seal')).toBeNull();
   });
 
-  it('keeps the badge while the answer has not arrived yet (unanswered is not a failure)', async () => {
+  it('spec 58: while the /playback answer has not arrived, the row is neutral — no success/play', async () => {
     const api = stubApi(episode({ id: 194, hasFile: true, status: 'imported' }), playback());
-    // The answer is held on the wire: the row is on screen with its file and no answer at all.
+    // The answer is held on the wire: the row has its file but no live /playback proof yet.
     const held: { release: () => void } = { release: () => {} };
     const wait = new Promise<void>((resolve) => {
       held.release = resolve;
@@ -370,16 +374,26 @@ describe('an episode whose file was deleted elsewhere', () => {
 
     const node = await card();
     await waitFor(() => expect(kindOf(node)).toBe('unanswered'));
-    expect(node.getAttribute('aria-label')).toContain('pronto para assistir');
+    // ANTES: neutro, sem badge/selo/play de sucesso, com retry e delete; o dado ainda está no disco.
+    expect(node.getAttribute('data-playable')).toBe('false');
+    expect(node.getAttribute('aria-label')).not.toContain('pronto para assistir');
+    expect(node.getAttribute('aria-label')).not.toContain('baixado');
+    expect(node.getAttribute('aria-label')).toContain('não verificado');
+    expect(node.querySelector('[data-tv-orb]')?.getAttribute('data-tv-orb')).toBe('retry');
+    expect(control('delete')).not.toBeNull();
     expect(api.reads).toBeGreaterThanOrEqual(1);
 
-    // The answer lands and the row keeps the same badge, now backed by the player itself.
+    // DEPOIS: a resposta enabled:true + DTO ready muda para baixado/pronto/play.
     await act(async () => {
       held.release();
       await wait;
     });
     await waitFor(() => expect(kindOf(node)).toBe('downloaded'));
+    expect(node.getAttribute('data-playable')).toBe('true');
     expect(node.getAttribute('aria-label')).toContain('pronto para assistir');
+    expect(node.querySelector('[data-status-tag]')?.getAttribute('data-status-tag')).toBe(
+      'baixado',
+    );
   });
 
   it('stops offering play and gets Baixar back on the next read, with no reload of the document', async () => {

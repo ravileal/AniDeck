@@ -54,7 +54,7 @@ import { readTvPlayState, tvPlayState } from './tvPlayState';
 import type { TvPlayState } from './tvPlayState';
 
 /**
- * T37/F5+S2 acceptance for `/tv/series/:id` (S4).
+ * T37/F5+S2 acceptance for `/series/:id` (S4).
  *
  * The screen answers five questions and this file asks them in that order: *where does the list
  * open* (the three situations of the spec), *what does a row say* (still, seal, circle, or the
@@ -97,26 +97,30 @@ const TEST_NOW = Date.parse('2026-11-14T12:00:00.000Z');
 /** A whole number of days from the suite's pinned instant: `Em breve`/`Próximo` cannot drift. */
 const inDays = (days: number): string => new Date(TEST_NOW + days * 86_400_000).toISOString();
 
-const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
-  id: 14,
-  seriesId: 2,
-  season: 4,
-  number: 1,
-  title: null,
-  airDate: '2026-10-02T16:53:00.000Z',
-  monitored: true,
-  hasFile: true,
-  watched: false,
-  aired: true,
-  file: null,
-  status: 'imported',
-  download: null,
-  pack: null,
-  synthetic: false,
-  progress: null,
-  thumbUrl: null,
-  ...overrides,
-});
+const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => {
+  const hasFile = overrides.hasFile ?? true;
+  return {
+    id: 14,
+    seriesId: 2,
+    season: 4,
+    number: 1,
+    title: null,
+    airDate: '2026-10-02T16:53:00.000Z',
+    monitored: true,
+    hasFile,
+    watched: false,
+    aired: true,
+    file: null,
+    status: 'imported',
+    download: null,
+    pack: null,
+    synthetic: false,
+    progress: null,
+    thumbUrl: null,
+    playback: hasFile ? { state: 'ready', reason: null } : { state: 'no_file', reason: null },
+    ...overrides,
+  };
+};
 
 const detail = (overrides: Partial<TvSeriesDetail> = {}): TvSeriesDetail => ({
   id: 2,
@@ -229,7 +233,7 @@ const playbackHandlers = (series: TvSeriesDetail): Record<string, Handler> => {
 };
 
 /**
- * A probe for `/tv/play` (T38). The player route is *another* route of this app now, so "OK opened
+ * A probe for `/play` (T38). The player route is *another* route of this app now, so "OK opened
  * the player" is observable as a navigation — and what matters is the state it received: the target
  * the mount will use, the episode that reports progress and the api's subtitle verdict.
  */
@@ -243,7 +247,7 @@ function PlayProbe(): ReactElement {
   );
 }
 
-/** The state `/tv/play` received, or `null` while the series screen is still up. */
+/** The state `/play` received, or `null` while the series screen is still up. */
 const playState = (): TvPlayState | null => {
   const node = screen.queryByTestId('play-route');
   if (node === null) return null;
@@ -257,29 +261,29 @@ const renderPage = (series: TvSeriesDetail = detail()): void => {
     ...playbackHandlers(series),
   });
   render(
-    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+    <MemoryRouter initialEntries={[`/series/${series.id}`]}>
       <Routes>
-        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        <Route path="/series/:id" element={<TvSeriesPage />} />
         {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
-        <Route path="/tv/play" element={<PlayProbe />} />
+        <Route path="/play" element={<PlayProbe />} />
       </Routes>
     </MemoryRouter>,
   );
 };
 
-/** The screen inside a router that *has* a shelf, so "back to `/tv`" can be observed as a route. */
+/** The screen inside a router that *has* a shelf, so "back to `/`" can be observed as a route. */
 const renderWithShelf = (series: TvSeriesDetail = detail()): void => {
   stubFetch({
     [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
     ...playbackHandlers(series),
   });
   render(
-    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+    <MemoryRouter initialEntries={[`/series/${series.id}`]}>
       <Routes>
-        <Route path="/tv" element={<p>estante</p>} />
-        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        <Route path="/" element={<p>estante</p>} />
+        <Route path="/series/:id" element={<TvSeriesPage />} />
         {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
-        <Route path="/tv/play" element={<PlayProbe />} />
+        <Route path="/play" element={<PlayProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -292,10 +296,10 @@ const renderPageWithBar = (series: TvSeriesDetail = detail()): void => {
     ...playbackHandlers(series),
   });
   render(
-    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+    <MemoryRouter initialEntries={[`/series/${series.id}`]}>
       <TvStageContext.Provider value={{ ...NO_STAGE, hasRail: true, ringOwner: 'bar' }}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
         </Routes>
       </TvStageContext.Provider>
     </MemoryRouter>,
@@ -1208,8 +1212,16 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(thumbs).toHaveLength(4);
     expect(thumbs[0]?.getAttribute('src')).toContain(`/thumb/${HASH}/0`);
 
-    // T46 §2: every still has a file, so every still says the library state — even E03, whose
-    // subtitle verdict is `live`; a downloaded episode is not "ao vivo". T87: spoken, not painted.
+    // T46 §2 + spec 58: every still has a file and the player answered enabled:true, so after the
+    // reads land every still says the library state — even E03, whose subtitle verdict is `live`;
+    // a downloaded episode is not "ao vivo". T87: spoken, not painted.
+    await waitFor(() =>
+      expect(
+        [...region.querySelectorAll<HTMLElement>('[data-card-id]')]
+          .map((card) => card.getAttribute('aria-label'))
+          .filter((label) => label?.includes('pronto para assistir')),
+      ).toHaveLength(4),
+    );
     const labels = [...region.querySelectorAll<HTMLElement>('[data-card-id]')].map((card) =>
       card.getAttribute('aria-label'),
     );
@@ -1252,6 +1264,13 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     const region = await episodesRegion();
     await waitFor(() => expect(region.querySelectorAll('[data-tv-orb]')).toHaveLength(4));
+    await waitFor(() =>
+      expect(
+        [...region.querySelectorAll<HTMLElement>('[data-tv-orb]')].map((orb) =>
+          orb.getAttribute('data-tv-orb'),
+        ),
+      ).toEqual(['watched', 'progress', 'pending', 'soon']),
+    );
 
     const orbs = [...region.querySelectorAll<HTMLElement>('[data-tv-orb]')];
     expect(orbs.map((orb) => orb.getAttribute('data-tv-orb'))).toEqual([
@@ -1390,17 +1409,17 @@ describe('<TvSeriesPage /> — the screen', () => {
     function IrParaSerie(): ReactElement {
       const navigate = useNavigate();
       return (
-        <button type="button" onClick={() => navigate(`/tv/series/${series.id}`)}>
+        <button type="button" onClick={() => navigate(`/series/${series.id}`)}>
           ir à série
         </button>
       );
     }
     render(
-      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+      <MemoryRouter initialEntries={['/season?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
             <Route
-              path="/tv"
+              path="/"
               element={
                 <p>
                   estante <IrParaSerie />
@@ -1408,15 +1427,15 @@ describe('<TvSeriesPage /> — the screen', () => {
               }
             />
             <Route
-              path="/tv/season"
+              path="/season"
               element={
                 <p>
                   temporada <IrParaSerie />
                 </p>
               }
             />
-            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-            <Route path="/tv/play" element={<PlayProbe />} />
+            <Route path="/series/:id" element={<TvSeriesPage />} />
+            <Route path="/play" element={<PlayProbe />} />
           </Routes>
         </TvPageHistoryProvider>
       </MemoryRouter>,
@@ -1442,17 +1461,17 @@ describe('<TvSeriesPage /> — the screen', () => {
     function IrParaSerie(): ReactElement {
       const navigate = useNavigate();
       return (
-        <button type="button" onClick={() => navigate(`/tv/series/${series.id}`)}>
+        <button type="button" onClick={() => navigate(`/series/${series.id}`)}>
           ir à série
         </button>
       );
     }
     render(
-      <MemoryRouter initialEntries={['/tv?tv=1']}>
+      <MemoryRouter initialEntries={['/?tv=1']}>
         <TvPageHistoryProvider>
           <Routes>
             <Route
-              path="/tv"
+              path="/"
               element={
                 <p>
                   estante <IrParaSerie />
@@ -1460,15 +1479,15 @@ describe('<TvSeriesPage /> — the screen', () => {
               }
             />
             <Route
-              path="/tv/season"
+              path="/season"
               element={
                 <p>
                   temporada <IrParaSerie />
                 </p>
               }
             />
-            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-            <Route path="/tv/play" element={<PlayProbe />} />
+            <Route path="/series/:id" element={<TvSeriesPage />} />
+            <Route path="/play" element={<PlayProbe />} />
           </Routes>
         </TvPageHistoryProvider>
       </MemoryRouter>,
@@ -1483,7 +1502,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(screen.queryByText(/temporada/)).toBeNull();
   });
 
-  it('opens /tv/play inside the app with the torrent target and the PT-BR verdict, with no translate flag', async () => {
+  it('opens /play inside the app with the torrent target and the PT-BR verdict, with no translate flag', async () => {
     renderPage();
 
     const region = await episodesRegion();
@@ -1667,11 +1686,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
           {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1726,11 +1745,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
           {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1756,11 +1775,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
           {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1803,11 +1822,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
           {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1891,10 +1910,10 @@ describe('<TvSeriesPage /> — the screen', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1974,10 +1993,10 @@ describe('<TvSeriesPage /> — the screen', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -2032,11 +2051,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
           {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -2084,10 +2103,10 @@ const wrapOf = (key: string): HTMLElement => {
 const renderScreen = (handlers: Record<string, Handler>): void => {
   stubFetch(handlers);
   render(
-    <MemoryRouter initialEntries={['/tv/series/2']}>
+    <MemoryRouter initialEntries={['/series/2']}>
       <Routes>
-        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-        <Route path="/tv/play" element={<PlayProbe />} />
+        <Route path="/series/:id" element={<TvSeriesPage />} />
+        <Route path="/play" element={<PlayProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -2227,10 +2246,10 @@ describe('<TvSeriesPage /> — one click is enough (T40 §1)', () => {
     vi.stubGlobal('fetch', mock);
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -2252,10 +2271,10 @@ describe('<TvSeriesPage /> — one click is enough (T40 §1)', () => {
       '/api/v1/series/2': () => jsonResponse({ status: 500, body: { error: 'internal_error' } }),
     });
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv" element={<p>estante</p>} />
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/" element={<p>estante</p>} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -2353,10 +2372,10 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
       },
     });
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -2503,10 +2522,10 @@ describe('<TvSeriesPage /> — monitorar um EP futuro (A5)', () => {
       ...playbackHandlers(answer.current),
     });
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -2758,10 +2777,10 @@ const renderWaiting = (): { downloads: string[] } => {
   });
 
   render(
-    <MemoryRouter initialEntries={['/tv/series/2']}>
+    <MemoryRouter initialEntries={['/series/2']}>
       <Routes>
-        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-        <Route path="/tv/play" element={<PlayProbe />} />
+        <Route path="/series/:id" element={<TvSeriesPage />} />
+        <Route path="/play" element={<PlayProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -3423,7 +3442,7 @@ describe('<TvSeriesPage /> — o anel fecha no raio do botão (run anime-tracker
 });
 
 /**
- * Run anime-tracker-ui-v7, defeito 8: `/tv/series/:id` painted no surface behind the bar (the shell
+ * Run anime-tracker-ui-v7, defeito 8: `/series/:id` painted no surface behind the bar (the shell
  * already does not), but the art started *below* it, so the viewer read a flat strip of `--bg` as
  * "the bar has a background". The art is fixed to the viewport, like the preview's, and reaches the
  * first pixel; the bar itself stays transparent.
@@ -3655,11 +3674,11 @@ const renderRemovalScreen = (
   stubFetch(handlers);
 
   render(
-    <MemoryRouter initialEntries={['/tv/series/2']}>
+    <MemoryRouter initialEntries={['/series/2']}>
       <Routes>
-        <Route path="/tv" element={<p>estante</p>} />
-        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-        <Route path="/tv/play" element={<PlayProbe />} />
+        <Route path="/" element={<p>estante</p>} />
+        <Route path="/series/:id" element={<TvSeriesPage />} />
+        <Route path="/play" element={<PlayProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -4311,7 +4330,7 @@ describe('<TvSeriesPage /> — o loading da remoção é no botão (T74)', () =>
   /**
    * T83 §3 — the intermittent removal, reproduced deterministically.
    *
-   * The reviewer measured, on two of six removals of `/tv/series/10`: the ring left the row 375 ms
+   * The reviewer measured, on two of six removals of `/series/10`: the ring left the row 375 ms
    * after the press and appeared on **another** one, and the `Baixar` that came back never took the
    * focus. The cause is the screen's own "on deck" heuristic: the ring follows the episode the api
    * says the viewer stopped on until the first interaction, and a press on a *control* moves nothing
@@ -4510,10 +4529,10 @@ describe('<TvSeriesPage /> — remover a série (T54)', () => {
         }),
     });
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv" element={<p>estante</p>} />
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/" element={<p>estante</p>} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -4571,10 +4590,10 @@ describe('<TvSeriesPage /> — the preparing phase holds the loading (T71)', () 
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -4660,7 +4679,7 @@ describe('<TvSeriesPage /> — the preparing phase holds the loading (T71)', () 
 // ---------------------------------------------------------------------------
 
 /**
- * The bug measured on the live TV (`/tv/series/4`, 13 episodes): the screen had been open for hours,
+ * The bug measured on the live TV (`/series/4`, 13 episodes): the screen had been open for hours,
  * the files of several episodes were deleted by another client, and every row still answered
  * `data-playable="true"` — the playback map only ever grew, so the answer an episode had *before* the
  * delete kept being painted. On the rows whose `hasFile` the api had already dropped that left a card
@@ -4683,10 +4702,10 @@ describe('<TvSeriesPage /> — o card segue o estado real do episódio (Onda 0)'
 
   const renderSeries = (): void => {
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -5174,8 +5193,22 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
       'unanswered',
       'unanswered',
     ]);
-    expect(rows.every((row) => row.getAttribute('data-playable') === 'true')).toBe(true);
-    // The file's own verbs are still there, and no sentence accuses the player.
+    // Spec 58: a read that has not answered is neutral — no play, no success badge/selo.
+    expect(rows.every((row) => row.getAttribute('data-playable') === 'false')).toBe(true);
+    expect(
+      rows.every(
+        (row) =>
+          row.querySelector('[data-status-tag]')?.getAttribute('data-status-tag') ===
+          'não verificado',
+      ),
+    ).toBe(true);
+    expect(rows.some((row) => (row.getAttribute('aria-label') ?? '').includes('baixado'))).toBe(
+      false,
+    );
+    expect(
+      rows.some((row) => (row.getAttribute('aria-label') ?? '').includes('pronto para assistir')),
+    ).toBe(false);
+    // The file's own verbs (retry + delete) are still there, and no sentence accuses the player.
     expect(nodeOf('[data-delete-id="4:1"]')).not.toBeNull();
     expect(
       seen.filter((text) => /Falhou|player_unavailable|não conseguiu abrir/.test(text)),
@@ -5375,10 +5408,10 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
     });
     render(
       <StrictMode>
-        <MemoryRouter initialEntries={['/tv/series/2']}>
+        <MemoryRouter initialEntries={['/series/2']}>
           <Routes>
-            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-            <Route path="/tv/play" element={<PlayProbe />} />
+            <Route path="/series/:id" element={<TvSeriesPage />} />
+            <Route path="/play" element={<PlayProbe />} />
           </Routes>
         </MemoryRouter>
       </StrictMode>,
@@ -6131,10 +6164,10 @@ describe('<TvSeriesPage /> — badge de status e dado fresco (lane tv-status-tag
         jsonResponse({ status: 200, body: { deletedFiles: 0 } }),
     });
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -6244,10 +6277,10 @@ describe('<TvSeriesPage /> — badge de status e dado fresco (lane tv-status-tag
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -6377,6 +6410,8 @@ describe('<TvSeriesPage /> — re-leitura da temporada no fim do download', () =
               ...row,
               hasFile: true,
               status: 'imported',
+              // Spec 58: the api's fresh DTO carries the persisted verdict ready.
+              playback: { state: 'ready', reason: null },
               download: {
                 ...(row.download as NonNullable<TvEpisode['download']>),
                 state: 'imported',
@@ -6414,10 +6449,10 @@ describe('<TvSeriesPage /> — re-leitura da temporada no fim do download', () =
     });
 
     render(
-      <MemoryRouter initialEntries={['/tv/series/2']}>
+      <MemoryRouter initialEntries={['/series/2']}>
         <Routes>
-          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
-          <Route path="/tv/play" element={<PlayProbe />} />
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -6532,11 +6567,11 @@ describe('<TvSeriesPage /> — a barra superior', () => {
       ...playbackHandlers(series),
     });
     render(
-      <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+      <MemoryRouter initialEntries={[`/series/${series.id}`]}>
         <TvStageProvider>
           <TvTopNav onPick={() => undefined} />
           <Routes>
-            <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+            <Route path="/series/:id" element={<TvSeriesPage />} />
           </Routes>
         </TvStageProvider>
       </MemoryRouter>,

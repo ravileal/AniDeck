@@ -449,6 +449,11 @@ interface SafeDefault {
   readonly why: string;
 }
 
+const HUB_LOGS_SAFE: SafeDefault = {
+  field: 'hubLogsToken',
+  value: '',
+  why: 'empty token disables the logs view with 503 logs_unavailable; no deployment ships a token in git',
+};
 const CORS_SAFE: SafeDefault = {
   field: 'corsOrigins',
   value: [],
@@ -480,15 +485,39 @@ const RECONCILE_WINDOW_SAFE: SafeDefault = {
   why: 'the 180 s grace window is the behaviour both stacks want; `0` would fail a row the executor has not added yet',
 };
 
+/** Spec 59 — the durable outbox defaults are the documented retry behaviour both stacks boot on. */
+const OUTBOX_BASE_SAFE: SafeDefault = {
+  field: 'outboxRetryBaseMs',
+  value: 5_000,
+  why: '5 s first retry is the documented default; neither stack overrides the outbox knobs',
+};
+const OUTBOX_MAX_SAFE: SafeDefault = {
+  field: 'outboxRetryMaxMs',
+  value: 3_600_000,
+  why: '1 h cap is the documented default; neither stack overrides the outbox knobs',
+};
+const OUTBOX_ATTEMPTS_SAFE: SafeDefault = {
+  field: 'outboxMaxAttempts',
+  value: 20,
+  why: '20 attempts is the documented default before the visible failed state; neither stack overrides it',
+};
+
 const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> = {
   sandbox: {
     CORS_ORIGINS: CORS_SAFE,
     LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
+    OUTBOX_MAX_ATTEMPTS: OUTBOX_ATTEMPTS_SAFE,
+    OUTBOX_RETRY_BASE_MS: OUTBOX_BASE_SAFE,
+    OUTBOX_RETRY_MAX_MS: OUTBOX_MAX_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
   },
   production: {
     CORS_ORIGINS: CORS_SAFE,
+    HUB_LOGS_TOKEN: HUB_LOGS_SAFE,
     LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
+    OUTBOX_MAX_ATTEMPTS: OUTBOX_ATTEMPTS_SAFE,
+    OUTBOX_RETRY_BASE_MS: OUTBOX_BASE_SAFE,
+    OUTBOX_RETRY_MAX_MS: OUTBOX_MAX_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
     // Opt-in and documented, never enabled by the stack that ships: the media server has no library
     // pointed at it, so a value here would only create names nothing reads.
@@ -807,6 +836,12 @@ describe('the reader', () => {
     expect(SANDBOX.api.get('API_PORT')?.raw).toBe('8481');
     expect(SANDBOX.api.get('PLAYER_ENABLED')?.raw).toBe('1');
     expect(SANDBOX.downloader.get('HUB_INGEST_URL')?.fallback).toContain('/ingest?origem=');
+    expect(SANDBOX.api.get('HUB_LOGS_TOKEN')).toEqual({
+      raw: '${HUB_LOGS_TOKEN:-}',
+      source: 'HUB_LOGS_TOKEN',
+      fallback: '',
+    });
+    expect(SANDBOX.template?.set.get('HUB_LOGS_TOKEN')).toBe('');
   });
 
   it('reads the `:?` guard as a reference with no fallback', () => {
@@ -841,14 +876,18 @@ if (PRODUCTION !== null) {
 
 describe('the census', () => {
   it('counts every variable the api reads, and where it reads it', () => {
-    // 27 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
-    expect(CONFIG_KEYS).toHaveLength(27);
+    // 31 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
+    expect(CONFIG_KEYS).toHaveLength(31);
     expect(CONFIG_KEYS).toEqual(
       expect.arrayContaining([
         'ANIME_INPLACE',
         'ANIME_INDEXERS',
         'CORS_ORIGINS',
+        'HUB_LOGS_TOKEN',
         'MEDIA_LINKS_DIR',
+        'OUTBOX_MAX_ATTEMPTS',
+        'OUTBOX_RETRY_BASE_MS',
+        'OUTBOX_RETRY_MAX_MS',
         'PLAYER_ENABLED',
         'PLAYER_TOKEN',
         'TORRENT_RECONCILE_MIN_AGE_SECONDS',

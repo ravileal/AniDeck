@@ -108,12 +108,12 @@ export class ImporterService implements ImporterPort {
     const placed = [...placement.placed, ...placement.skipped];
     if (placed.length === 0) throw new ImportFailure(IMPORT_ERRORS.noVideoFiles);
 
-    // T47: "arquivo no lugar" and "player consegue abrir" are two facts. The bytes are placed;
-    // this asks the player to open each one *before* the row is persisted as a file, so the episode
-    // list never paints "pronto" over a file the player could not read.
-    await this.files.verify(placed);
+    // T47 + spec 58: "arquivo no lugar" and "player consegue abrir" are two facts. The bytes are
+    // placed; this asks the player to open each one *before* the row is persisted as a file, and
+    // the verdicts travel to the recorder so they are stored with the file row (never memory-only).
+    const verdicts = await this.files.verify(placed);
 
-    const imported = await this.recorder.persist(item, placed, plan, release);
+    const imported = await this.recorder.persist(item, placed, plan, release, verdicts);
     await this.recorder.publish(series, item, imported);
 
     return { imported: true, files: imported.map((file) => file.path) };

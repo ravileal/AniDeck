@@ -24,7 +24,8 @@
        * never shows.
        *
        * The field below is character-for-character the `.tv-splash` background in the app, and the
-       * three `clip-path` insets, the card colours and the beats are the same strings as `tv.css`:
+       * three `clip-path` windows (S77: word windows are contour polygons, the mark's stays an
+       * inset), the card colours and the beats are the same strings as `tv.css`:
        * the handoff is a document change, and a different frame would flash. This document cannot
        * import the app's stylesheet, so `TvShellPage.test.tsx` compares the two literally.
        */
@@ -85,13 +86,91 @@
 
       #splash .brand-logo[data-side='ani'] {
         z-index: 1;
-        clip-path: inset(39% 59.5% 38% 18.4%);
+        clip-path: polygon(
+          18.4% 39%,
+          43.38% 39%,
+          43.38% 39.67%,
+          43.38% 40.33%,
+          43.38% 41%,
+          43.38% 41.67%,
+          43.38% 42.33%,
+          43.38% 43%,
+          43.38% 43.67%,
+          43.38% 44.33%,
+          43.38% 45%,
+          43.38% 45.67%,
+          43.38% 46.33%,
+          43.38% 47%,
+          43.38% 47.67%,
+          43.38% 48.33%,
+          43.38% 49%,
+          43.38% 49.67%,
+          43.38% 50.33%,
+          43.38% 51%,
+          43.38% 51.67%,
+          45.06% 52.33%,
+          44.75% 53%,
+          44.5% 53.67%,
+          44.19% 54.33%,
+          43.88% 55%,
+          43.56% 55.67%,
+          43.38% 56.33%,
+          43.38% 57%,
+          43.38% 57.67%,
+          43.38% 58.33%,
+          43.38% 59%,
+          43.38% 59.67%,
+          43.38% 60.33%,
+          43.38% 61%,
+          43.38% 61.67%,
+          43.38% 62%,
+          18.4% 62%
+        );
         animation: tv-splash-words 2200ms linear both;
       }
 
       #splash .brand-logo[data-side='eck'] {
         z-index: 1;
-        clip-path: inset(39% 18.4% 38% 59.5%);
+        clip-path: polygon(
+          81.6% 39%,
+          81.6% 62%,
+          53.69% 62%,
+          53.94% 61.67%,
+          54.44% 61%,
+          54.88% 60.33%,
+          55.19% 59.67%,
+          55.5% 59%,
+          55.75% 58.33%,
+          56% 57.67%,
+          56.25% 57%,
+          56.44% 56.33%,
+          56.56% 55.67%,
+          56.75% 55%,
+          56.81% 54.33%,
+          56.94% 53.67%,
+          57% 53%,
+          57.06% 52.33%,
+          57.12% 51.67%,
+          57.19% 51%,
+          57.19% 50.33%,
+          57.19% 49.67%,
+          57.19% 49%,
+          57.12% 48.33%,
+          57.12% 47.67%,
+          57.06% 47%,
+          56.94% 46.33%,
+          56.88% 45.67%,
+          56.75% 45%,
+          56.62% 44.33%,
+          56.44% 43.67%,
+          56.31% 43%,
+          56.06% 42.33%,
+          55.88% 41.67%,
+          55.56% 41%,
+          55.31% 40.33%,
+          54.94% 39.67%,
+          54.56% 39%
+        );
         animation: tv-splash-words-eck 2200ms linear both;
       }
 
@@ -315,7 +394,7 @@
         // the TV browser over to it.
         var params = new URLSearchParams(location.search);
         var base = (params.get('server') || window.ANIME_TRACKER_SERVER || '').replace(/\/+$/, '');
-        var route = params.get('route') || window.ANIME_TRACKER_TV_ROUTE || '/tv';
+        var route = params.get('route') || window.ANIME_TRACKER_TV_ROUTE || '/';
         if (route.charAt(0) !== '/') route = '/' + route;
 
         var splash = document.getElementById('splash');
