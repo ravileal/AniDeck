@@ -71,7 +71,7 @@ describe('the aria sentence', () => {
    * said it and the screen appended it — and neither carried the date.
    */
   it('says Em breve once, with the air date, for an episode that has not aired', () => {
-    const display = displayOf({ aired: false, airDate: SOON });
+    const display = displayOf({ aired: false, airDate: SOON, hasFile: false });
     expect(display.note).toBe('Em breve · 27/11');
     expect(display.noteTone).toBe('soon');
     expect(display.label.match(/Em breve/g)).toHaveLength(1);
@@ -80,7 +80,7 @@ describe('the aria sentence', () => {
   });
 
   it('keeps the plain sentence for an episode with no date at all', () => {
-    const display = displayOf({ aired: false, airDate: null });
+    const display = displayOf({ aired: false, airDate: null, hasFile: false });
     expect(display.note).toBe('ainda não foi ao ar');
     expect(display.label).toContain('ainda não foi ao ar');
   });
@@ -476,12 +476,12 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     ['unavailable', displayOf({ id: null, hasFile: false }, null), 'pronto para baixar'],
     [
       'upcoming monitorado',
-      displayOf({ aired: false, airDate: SOON, monitored: true }),
+      displayOf({ aired: false, airDate: SOON, monitored: true, hasFile: false }),
       'aguardando lançamento',
     ],
     [
       'upcoming não monitorado',
-      displayOf({ aired: false, airDate: SOON, monitored: false }),
+      displayOf({ aired: false, airDate: SOON, monitored: false, hasFile: false }),
       'pronto para agendar',
     ],
     [
