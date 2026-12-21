@@ -194,8 +194,10 @@ const removalStep = (removal: EpisodeRemovalFlags | null | undefined): EpisodeCa
 /**
  * 2. The calendar first: an episode that has not aired is not a defect and has nothing to offer.
  * `aired === false` only — an api that predates the flag must not turn every row into a date.
+ * A file already on disk wins over the calendar: the viewer can watch what exists.
  */
 const calendarStep = (episode: EpisodeCardEpisode, now: number): EpisodeCardState | null => {
+  if (episode.hasFile === true) return null;
   if (episode.aired !== false && !isAheadOf(episode.airDate, now)) return null;
   // The sentence is derived here, with the date, so the screen appends nothing and the aria reads
   // it once (T83 §2). A row the api calls unaired with no future date keeps its plain sentence.

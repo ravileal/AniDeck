@@ -105,6 +105,14 @@ describe('the calendar — upcoming', () => {
     ]);
   });
 
+  it('does not hide a file that already exists behind an unaired calendar row', () => {
+    const state = derive({
+      episode: episode({ aired: false, airDate: null, hasFile: true }),
+      playback: { enabled: true, mode: 'file', reason: null },
+    });
+    expect(state.kind).not.toBe('upcoming');
+  });
+
   it('does not call an aired episode with a past date upcoming', () => {
     expect(derive({ episode: episode({ airDate: PAST }) }).kind).toBe('missing');
   });

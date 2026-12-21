@@ -751,8 +751,8 @@
       "statements": 5
     },
     "apps/api/src/db/repositories/queue/queue-items.write.ts": {
-      "lines": 358,
-      "functionLines": 43,
+      "lines": 355,
+      "functionLines": 40,
       "complexity": 8,
       "cognitive": 5,
       "depth": 1,
@@ -760,8 +760,8 @@
       "statements": 11
     },
     "apps/api/src/db/repositories/queue/queue-outbox.store.ts": {
-      "lines": 347,
-      "functionLines": 45,
+      "lines": 344,
+      "functionLines": 42,
       "complexity": 7,
       "cognitive": 4,
       "depth": 2,
@@ -2583,8 +2583,8 @@
       "statements": 15
     },
     "apps/api/src/queue/queue.lifecycle.ts": {
-      "lines": 435,
-      "functionLines": 34,
+      "lines": 431,
+      "functionLines": 30,
       "complexity": 9,
       "cognitive": 7,
       "depth": 2,
@@ -5690,7 +5690,7 @@
       "statements": 11
     },
     "apps/web/src/tv/episode/state.ts": {
-      "lines": 283,
+      "lines": 285,
       "functionLines": 30,
       "complexity": 9,
       "cognitive": 6,
@@ -8217,10 +8217,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.245,
+    "percentage": 0.24,
     "clones": 16,
-    "lines": 79280,
-    "tokens": 450303,
+    "lines": 80697,
+    "tokens": 458834,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
