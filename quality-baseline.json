@@ -2794,12 +2794,12 @@
       "cognitive": 1,
       "depth": 1,
       "params": 2,
-      "statements": 25
+      "statements": 27
     },
     "apps/api/src/queue/torrent-watchdog.service.ts": {
-      "lines": 323,
-      "functionLines": 51,
-      "complexity": 11,
+      "lines": 332,
+      "functionLines": 54,
+      "complexity": 14,
       "cognitive": 9,
       "depth": 2,
       "params": 5,
@@ -8219,8 +8219,8 @@
     "keyVersion": 2,
     "percentage": 0.24,
     "clones": 16,
-    "lines": 80697,
-    "tokens": 458834,
+    "lines": 80706,
+    "tokens": 458875,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
