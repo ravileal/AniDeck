@@ -325,7 +325,18 @@ Transmission para simular configurações de torrent sem rede/bytes; não altera
         virtual, falhas http-500/result-error/invalid-json/disconnect/delay por `onCall`,
         hash divergente, remove recusado e remoção externa via controle.
       - Suíte fake completa: `node --test scripts/fake-transmission-*.test.mjs` = 22/22 verdes.
-- [ ] FT-4 — integração HTTP real da API (`TransmissionClient`, `GET/POST /queue/:id/files`) — status: pending
+- [x] FT-4 — integração HTTP real da API (`TransmissionClient`, `GET/POST /queue/:id/files`) — status: done
+      - `pnpm -s exec nx test api -- --run test/queue/fake-transmission.http.spec.ts`:
+        **1 arquivo, 13 testes verdes** — `TransmissionClient` sobre TCP real (`season-pack-12` com 14
+        arquivos e `wanted` lido de `fileStats`, metadata atrasada 3×409 → 200 e timeout sem arquivos,
+        remoção seletiva com `deleteLocalData` true/false, hash ausente sem tocar o presente,
+        HTTP 500/result-error/invalid-json/disconnect/timeout como `TransmissionUnavailableError`
+        sem lista vazia, Basic auth errada 401 e rotação de sessão absorvida) e API completa
+        (`createQueueTestApp` com `TRANSMISSION_URL`): GET DTO indexado, 409 `torrent_not_live` →
+        200, POST `download.files-selected` com idempotência, 400 fora da faixa sem publicar, vizinho
+        `two-series-isolation` intacto nos snapshots do controle e 502 `transmission_unavailable`.
+      - Contrato do fake intacto: `node --test scripts/fake-transmission-*.test.mjs` = **22 testes
+        verdes (22/22)**; nenhum ajuste necessário em `tests/fake-transmission/*`.
 - [ ] FT-5 — matriz de cenários e invariantes de isolamento (torrent irmão, outra série, sem blocklist global) — status: pending
 - [ ] FT-6 — smoke opt-in do executor real contra o fake (`transmission-add.sh`, `torrent-health.sh`) — status: pending
 - [ ] FT-7 — docs (`tests/fake-transmission/README.md`, `docs/queue-e2e.md`, `README.md`, `docs/quality-gates.md`) — status: pending
