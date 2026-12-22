@@ -305,3 +305,18 @@ OQG-1. [in progress] Publicação de `download.queued` deixa de se perder quando
      - [done] Docs atualizados: `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/contracts.md`, `docs/runbook.md`; owner paths de wiring/harness registrados em `spec/59-download-queued-outbox.md` (M-2).
      - [done] Verificações finais: `node scripts/gate.sh` → `GATE: PASS` (8/10; player-contract/visual skipped por ambiente); `node scripts/contract-drift.mjs --strict` 0 new/4 known; `quality` PASS após `--update --force` restrito aos arquivos do diff; `format:check` verde; disco `/home` 14.7M→12.6M KiB livres (piso 11.01M).
    - [pending] Reviewer separado read-only + re-review; gate do gestor; merge/push/deploy só com ok do operador.
+
+# Frente Fake Transmission Server (test double — branch `feat/fake-transmission`)
+
+Plano: `docs/superpowers/plans/2026-12-22-fake-transmission-server.md`. Servidor HTTP fake do RPC do
+Transmission para simular configurações de torrent sem rede/bytes; não altera produção.
+
+- [ ] FT-1 — modelo de cenário + presets + testes de contrato do modelo — status: pending
+- [ ] FT-2 — servidor RPC fake (handshake/auth/campos/métodos) + cliente auxiliar — status: pending
+- [ ] FT-3 — metadata atrasada/ausente, relógio virtual, falhas e API de controle — status: pending
+- [ ] FT-4 — integração HTTP real da API (`TransmissionClient`, `GET/POST /queue/:id/files`) — status: pending
+- [ ] FT-5 — matriz de cenários e invariantes de isolamento (torrent irmão, outra série, sem blocklist global) — status: pending
+- [ ] FT-6 — smoke opt-in do executor real contra o fake (`transmission-add.sh`, `torrent-health.sh`) — status: pending
+- [ ] FT-7 — docs (`tests/fake-transmission/README.md`, `docs/queue-e2e.md`, `README.md`, `docs/quality-gates.md`) — status: pending
+- [ ] FT-8 — suíte focada + gate (`GATE: PASS`) + números reais no TODO/plano — status: pending
+- [ ] FT-9 — commit local explícito dos caminhos, sem push/merge/deploy — status: pending
