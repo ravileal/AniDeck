@@ -364,6 +364,23 @@ Transmission para simular configurações de torrent sem rede/bytes; não altera
         (sem segundo add, narrowing/label no existente) e `torrent-health.sh` (`no_peers`/`missing`,
         somente `torrent-get`). `bash -n` OK, `git diff --check` limpo, 0 containers restantes, porta
         efêmera fechada, `executor-smoke` ausente de `scripts/gate.sh` (opt-in). Commit `8228c7c6`.
-- [ ] FT-7 — docs (`tests/fake-transmission/README.md`, `docs/queue-e2e.md`, `README.md`, `docs/quality-gates.md`) — status: pending
-- [ ] FT-8 — suíte focada + gate (`GATE: PASS`) + números reais no TODO/plano — status: pending
-- [ ] FT-9 — commit local explícito dos caminhos, sem push/merge/deploy — status: pending
+- [x] FT-7 — docs (`tests/fake-transmission/README.md`, `docs/queue-e2e.md`, `README.md`, `docs/quality-gates.md`) — status: done
+      - `tests/fake-transmission/README.md` completo (o que é/não é, CLI, handshake/`torrent-get`/
+        `torrent-add` em `curl`, API `/__control/*`, schema de cenário comentado, tabela dos 23
+        presets, as três camadas de teste e garantias); `docs/queue-e2e.md` com a seção
+        "Fake Transmission vs Transmission real"; `README.md` (Verify) e `docs/quality-gates.md`
+        (passo `contracts` coleta `fake-transmission-*.test.mjs` por glob; smoke é opt-in).
+      - Comandos documentados conferidos: `node tests/fake-transmission/server.mjs --help` sai 0;
+        `node --test scripts/fake-transmission-*.test.mjs` = 22/22; as quatro docs citam o fake.
+- [x] FT-8 — suíte focada + gate (`GATE: PASS`) + números reais no TODO/plano — status: done
+      - Focado: `nx test api --run fake-transmission.http.spec.ts fake-transmission.safety.spec.ts` =
+        **2 arquivos, 42 testes verdes (13 + 29)**; contrato `node --test
+        scripts/fake-transmission-*.test.mjs` = **22/22**.
+      - Suíte API completa no gate: **2209 passed | 1 skipped**.
+      - `node scripts/gate.sh` → **`GATE: PASS`** (8/10: lint, format:check, vendor:check, typecheck,
+        quality, conformance, contracts, test; player-contract e visual skipped por ambiente — player
+        down e `VISUAL`≠1). `git diff --check` limpo.
+- [x] FT-9 — commit local explícito dos caminhos, sem push/merge/deploy — status: done
+      - 8 commits locais em `feat/fake-transmission` (setup/plano, cenários, servidor/cliente,
+        metadata/falhas, integração HTTP, smoke executor, matriz de segurança, docs); nenhum toque em
+        `main`, push, merge, deploy, compose ou imagem. Sem alteração de código de produção.

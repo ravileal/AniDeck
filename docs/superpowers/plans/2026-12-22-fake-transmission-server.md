@@ -606,3 +606,16 @@ A matriz criada aqui será usada pelo plano de correção de cobertura/fallback,
 - Episódio ausente ou ambíguo no pack: remover somente o torrent pausado quando seguro, tentar o próximo candidato ranqueado; excluir o hash apenas para aquele episódio/cadeia, nunca blocklist global nem remoção de torrent usado por episódio irmão.
 - Sem candidato utilizável: linha termina em `failed` com motivo legível; nenhuma linha fica presa em `published`; `download.queued` continua durável via `queue_outbox` (spec 59), sem publicar fora do outbox nem limpar outbox pendente fora da transação.
 - Preservar ranking/score atuais (verdict, bônus 32 para seeders >= 10, seeders, fetchedAt, id; zero-seeders fora) e provar por regressão que busca/download de outros episódios, séries e torrents continua funcionando, incluindo o caminho do executor real.
+- **Achado da matriz (confirmar e corrigir no plano seguinte):** com `TransmissionClient` real sobre o
+  fake, o watchdog troca um torrent `no_peers` por um candidato armazenado e saudável, mas o grab do
+  candidato é recusado por `GrabService.rejectEpisodeAlreadyActive` — a própria linha antiga ainda está
+  ativa no episódio, então `findActiveByEpisode` a encontra e o swap mantém o torrent (contrato
+  keep-instead-of-fail T39/S56) em vez de substituir. A suíte
+  `apps/api/test/queue/fake-transmission.safety.spec.ts` characterization pinna esse comportamento.
+  O plano de fallback precisa decidir se o swap deve excluir a própria linha da checagem de
+  `already_active` (ou transicioná-la antes do grab do substituto), mantendo a isolamento por
+  torrent/série/episódio já provada aqui.
+- **Assimetria temporada×hash a confirmar:** o cancel é hash-wide (um irmão de outra temporada mantém o
+  torrent e re-seleciona), mas `recomputeWantedAfterTerminal` é season-scoped (terminal de uma
+  temporada remove o torrent mesmo com a outra ativa no mesmo hash). A suíte characterization pinna os
+  dois lados; o plano de fallback deve alinhar a política de remoção.
