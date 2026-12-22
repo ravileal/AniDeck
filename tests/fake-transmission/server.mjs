@@ -8,6 +8,7 @@ import { buildPreset, normaliseScenario } from './scenario.mjs';
 const HASH_RE = /^[0-9a-f]{40}$/;
 
 const clone = (value) => structuredClone(value);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const findHashInFilename = (scenario, filename) => {
   if (typeof filename !== 'string') return null;
@@ -69,7 +70,8 @@ const updateQueuePositions = (state) => {
   });
 };
 
-const createRuntimeTorrent = (definition, id, overrides = {}) => {
+const createRuntimeTorrent = (definition, id, clockMs, overrides = {}) => {
+  const metadataConfig = definition.metadata;
   const torrent = {
     id,
     definition,
@@ -94,6 +96,13 @@ const createRuntimeTorrent = (definition, id, overrides = {}) => {
     sizeWhenDone: definition.sizeWhenDone,
     leftUntilDone: definition.leftUntilDone,
     percentDone: definition.percentDone,
+    metadata: {
+      pendingGets: 0,
+      addedClockMs: clockMs,
+      revealed: metadataConfig.never
+        ? false
+        : metadataConfig.afterGets === 0 && metadataConfig.afterMs === 0,
+    },
   };
   recomputeMetrics(torrent);
   if (definition.percentDone !== undefined) torrent.percentDone = definition.percentDone;
@@ -101,12 +110,67 @@ const createRuntimeTorrent = (definition, id, overrides = {}) => {
 };
 
 const addRuntimeTorrent = (state, definition, overrides = {}) => {
-  const torrent = createRuntimeTorrent(definition, state.nextId, overrides);
+  const torrent = createRuntimeTorrent(definition, state.nextId, state.clockMs, overrides);
   state.nextId += 1;
   state.torrents.set(torrent.infoHash, torrent);
   state.order.push(torrent.infoHash);
   updateQueuePositions(state);
+  applyTimeline(state, torrent);
   return torrent;
+};
+
+const applyTimelinePatch = (torrent, patch) => {
+  for (const key of ['status', 'rateDownload', 'rateUpload', 'peersConnected', 'error']) {
+    if (patch[key] !== undefined) torrent[key] = patch[key];
+  }
+  for (const key of ['errorString']) {
+    if (patch[key] !== undefined) torrent[key] = patch[key];
+  }
+  for (const key of ['addedDate', 'activityDate']) {
+    if (patch[key] !== undefined) torrent[key] = patch[key];
+  }
+  if (Array.isArray(patch.labels)) torrent.labels = [...patch.labels];
+  if (Array.isArray(patch.files)) {
+    for (const update of patch.files) {
+      const file = torrent.files[update.index];
+      if (!file) continue;
+      if (update.length !== undefined) file.length = update.length;
+      if (update.bytesCompleted !== undefined) {
+        file.bytesCompleted = Math.min(file.length, update.bytesCompleted);
+      }
+      if (update.wanted !== undefined) torrent.fileStats[update.index].wanted = update.wanted;
+    }
+    recomputeMetrics(torrent);
+    if (patch.percentDone !== undefined) scaleFilesToPercent(torrent, patch.percentDone);
+  } else if (patch.percentDone !== undefined) {
+    scaleFilesToPercent(torrent, patch.percentDone);
+  }
+};
+
+const applyTimeline = (state, torrent) => {
+  const elapsed = state.clockMs - torrent.metadata.addedClockMs;
+  for (const event of torrent.definition.timeline) {
+    if (event.atMs > elapsed) break;
+    applyTimelinePatch(torrent, event.patch);
+  }
+};
+
+const updateMetadataReveal = (state, torrent) => {
+  const config = torrent.definition.metadata;
+  if (torrent.metadata.revealed || config.never) return;
+  if (torrent.metadata.pendingGets < config.afterGets) return;
+  const elapsed = state.clockMs - torrent.metadata.addedClockMs;
+  if (elapsed >= config.afterMs) torrent.metadata.revealed = true;
+};
+
+const maybeAdvanceMetadataOnGet = (state, torrent) => {
+  const config = torrent.definition.metadata;
+  if (torrent.metadata.revealed || config.never) return;
+  if (torrent.metadata.pendingGets < config.afterGets) {
+    torrent.metadata.pendingGets += 1;
+    return;
+  }
+  updateMetadataReveal(state, torrent);
 };
 
 const buildInitialState = (scenario) => {
@@ -122,6 +186,7 @@ const buildInitialState = (scenario) => {
     sessionGeneration: 1,
     sessionSuccesses: 0,
     sessionFields: clone(scenario.session.fields),
+    methodCallCounts: new Map(),
   };
   for (const definition of scenario.torrents) {
     if (definition.present) addRuntimeTorrent(state, definition);
@@ -129,59 +194,66 @@ const buildInitialState = (scenario) => {
   return state;
 };
 
-const buildTorrentView = (torrent) => ({
-  id: torrent.id,
-  name: torrent.name,
-  hashString: torrent.definition.reportedHash ?? torrent.infoHash,
-  status: torrent.status,
-  percentDone: torrent.percentDone,
-  rateDownload: torrent.rateDownload,
-  rateUpload: torrent.rateUpload,
-  eta: -1,
-  addedDate: torrent.addedDate,
-  activityDate: torrent.activityDate,
-  peersConnected: torrent.peersConnected,
-  peersSendingToUs: torrent.peersConnected,
-  peersGettingFromUs: 0,
-  seedsConnected: torrent.peersConnected,
-  seedsSendingToUs: torrent.peersConnected,
-  trackers: [],
-  trackerStats: [],
-  error: torrent.error,
-  errorString: torrent.errorString,
-  downloadDir: torrent.downloadDir,
-  labels: [...torrent.labels],
-  files: torrent.files.map((file) => ({
-    name: file.name,
-    length: file.length,
-    bytesCompleted: file.bytesCompleted,
-  })),
-  fileStats: torrent.fileStats.map((stat) => ({
-    wanted: stat.wanted,
-    priority: stat.priority,
-    bytesCompleted: stat.bytesCompleted,
-  })),
-  wanted: torrent.fileStats.map((stat) => (stat.wanted ? 1 : 0)),
-  priorities: torrent.fileStats.map((stat) => stat.priority),
-  queuePosition: torrent.queuePosition,
-  bandwidthPriority: 0,
-  leftUntilDone: torrent.leftUntilDone,
-  sizeWhenDone: torrent.sizeWhenDone,
-  totalSize: torrent.totalSize,
-  doneDate: torrent.percentDone >= 1 ? torrent.activityDate : 0,
-  startDate: torrent.addedDate,
-  isFinished: torrent.percentDone >= 1,
-  metadataPercentComplete: 1,
-  magnetLink: `magnet:?xt=urn:btih:${torrent.infoHash}&dn=${encodeURIComponent(torrent.name)}`,
-  comment: '',
-  creator: 'fake-transmission',
-  dateCreated: torrent.addedDate,
-  isPrivate: false,
-  pieceCount: 0,
-  pieceSize: 0,
-  downloadLimit: torrent.downloadLimit,
-  downloadLimited: torrent.downloadLimited,
-});
+const buildTorrentView = (torrent) => {
+  const revealed = torrent.metadata.revealed;
+  return {
+    id: torrent.id,
+    name: torrent.name,
+    hashString: torrent.definition.reportedHash ?? torrent.infoHash,
+    status: torrent.status,
+    percentDone: revealed ? torrent.percentDone : 0,
+    rateDownload: torrent.rateDownload,
+    rateUpload: torrent.rateUpload,
+    eta: -1,
+    addedDate: torrent.addedDate,
+    activityDate: torrent.activityDate,
+    peersConnected: torrent.peersConnected,
+    peersSendingToUs: torrent.peersConnected,
+    peersGettingFromUs: 0,
+    seedsConnected: torrent.peersConnected,
+    seedsSendingToUs: torrent.peersConnected,
+    trackers: [],
+    trackerStats: [],
+    error: torrent.error,
+    errorString: torrent.errorString,
+    downloadDir: torrent.downloadDir,
+    labels: [...torrent.labels],
+    files: revealed
+      ? torrent.files.map((file) => ({
+          name: file.name,
+          length: file.length,
+          bytesCompleted: file.bytesCompleted,
+        }))
+      : [],
+    fileStats: revealed
+      ? torrent.fileStats.map((stat) => ({
+          wanted: stat.wanted,
+          priority: stat.priority,
+          bytesCompleted: stat.bytesCompleted,
+        }))
+      : [],
+    wanted: revealed ? torrent.fileStats.map((stat) => (stat.wanted ? 1 : 0)) : [],
+    priorities: revealed ? torrent.fileStats.map((stat) => stat.priority) : [],
+    queuePosition: torrent.queuePosition,
+    bandwidthPriority: 0,
+    leftUntilDone: revealed ? torrent.leftUntilDone : torrent.totalSize,
+    sizeWhenDone: revealed ? torrent.sizeWhenDone : torrent.totalSize,
+    totalSize: torrent.totalSize,
+    doneDate: revealed && torrent.percentDone >= 1 ? torrent.activityDate : 0,
+    startDate: torrent.addedDate,
+    isFinished: revealed && torrent.percentDone >= 1,
+    metadataPercentComplete: revealed ? 1 : 0,
+    magnetLink: `magnet:?xt=urn:btih:${torrent.infoHash}&dn=${encodeURIComponent(torrent.name)}`,
+    comment: '',
+    creator: 'fake-transmission',
+    dateCreated: torrent.addedDate,
+    isPrivate: false,
+    pieceCount: 0,
+    pieceSize: 0,
+    downloadLimit: torrent.downloadLimit,
+    downloadLimited: torrent.downloadLimited,
+  };
+};
 
 const torrentStateView = (state, torrent) => ({
   ...buildTorrentView(torrent),
@@ -236,6 +308,7 @@ const methodTorrentGet = (state, args) => {
     return { result: 'no fields specified', arguments: {} };
   }
   const selected = resolveSelectedTorrents(state, args);
+  for (const torrent of selected) maybeAdvanceMetadataOnGet(state, torrent);
   const torrents = selected.map((torrent) => projectFields(buildTorrentView(torrent), args.fields));
   return { result: 'success', arguments: { torrents } };
 };
@@ -511,6 +584,7 @@ const readRequestBody = (request) =>
   });
 
 const sendJson = (response, status, payload, extraHeaders = {}) => {
+  if (response.destroyed) return;
   const body = JSON.stringify(payload);
   response.writeHead(status, {
     'content-type': 'application/json',
@@ -521,6 +595,7 @@ const sendJson = (response, status, payload, extraHeaders = {}) => {
 };
 
 const sendText = (response, status, body, extraHeaders = {}) => {
+  if (response.destroyed) return;
   response.writeHead(status, {
     'content-type': 'text/plain',
     'content-length': Buffer.byteLength(body),
@@ -575,6 +650,12 @@ const handleControl = async (stateRef, request, response, pathname) => {
       return;
     }
     stateRef.state.clockMs += payload.ms;
+    for (const hash of stateRef.state.order) {
+      const torrent = stateRef.state.torrents.get(hash);
+      if (!torrent) continue;
+      applyTimeline(stateRef.state, torrent);
+      updateMetadataReveal(stateRef.state, torrent);
+    }
     sendJson(response, 200, stateSnapshot(stateRef.state));
     return;
   }
@@ -638,6 +719,56 @@ const handleRpc = async (stateRef, request, response) => {
       : {};
   const argsSnapshot = clone(args);
   const seq = state.calls.length + 1;
+  const methodCount = (state.methodCallCounts.get(method) ?? 0) + 1;
+  state.methodCallCounts.set(method, methodCount);
+  const matchingFault = state.scenario.faults.find((fault) => {
+    if (fault.method !== '*' && fault.method !== method) return false;
+    if (fault.onCall === null) return true;
+    return fault.onCall === (fault.method === '*' ? seq : methodCount);
+  });
+
+  if (matchingFault) {
+    if (matchingFault.kind === 'delay') {
+      await sleep(matchingFault.delayMs);
+    } else if (matchingFault.kind === 'http-500') {
+      state.calls.push({
+        seq,
+        method,
+        arguments: argsSnapshot,
+        outcome: 'fault:http-500',
+      });
+      sendText(response, matchingFault.status, 'Internal Server Error');
+      return;
+    } else if (matchingFault.kind === 'result-error') {
+      state.calls.push({
+        seq,
+        method,
+        arguments: argsSnapshot,
+        outcome: matchingFault.result,
+      });
+      sendJson(response, 200, { result: matchingFault.result, arguments: {} });
+      return;
+    } else if (matchingFault.kind === 'invalid-json') {
+      state.calls.push({
+        seq,
+        method,
+        arguments: argsSnapshot,
+        outcome: 'fault:invalid-json',
+      });
+      sendText(response, 200, '{invalid-json');
+      return;
+    } else if (matchingFault.kind === 'disconnect') {
+      state.calls.push({
+        seq,
+        method,
+        arguments: argsSnapshot,
+        outcome: 'fault:disconnect',
+      });
+      request.socket.destroy();
+      return;
+    }
+  }
+
   let result;
   try {
     result = executeMethod(state, method, args);

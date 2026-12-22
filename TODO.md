@@ -318,7 +318,13 @@ Transmission para simular configurações de torrent sem rede/bytes; não altera
       - `node --test scripts/fake-transmission-server.test.mjs`: 8 testes verdes (8/8) — handshake
         409, auth 401, rotação de sessão, projeção de campos, add/duplicado/erro, set/start/stop/
         queue/remove seletivo, controle/state/reset, CLI com port-file + SIGTERM e shape da fixture.
-- [ ] FT-3 — metadata atrasada/ausente, relógio virtual, falhas e API de controle — status: pending
+- [x] FT-3 — metadata atrasada/ausente, relógio virtual, falhas e API de controle — status: done
+      - `node --test scripts/fake-transmission-faults.test.mjs`: 8 testes verdes (8/8) — metadata
+        atrasada por 3 gets e revelada no 4º, timeout sem inventar arquivos, timeline idempotente
+        (25%/1024 B/s em 1000 ms; 100%/status 6/0 B/s em 4000 ms), `metadata.afterMs` por relógio
+        virtual, falhas http-500/result-error/invalid-json/disconnect/delay por `onCall`,
+        hash divergente, remove recusado e remoção externa via controle.
+      - Suíte fake completa: `node --test scripts/fake-transmission-*.test.mjs` = 22/22 verdes.
 - [ ] FT-4 — integração HTTP real da API (`TransmissionClient`, `GET/POST /queue/:id/files`) — status: pending
 - [ ] FT-5 — matriz de cenários e invariantes de isolamento (torrent irmão, outra série, sem blocklist global) — status: pending
 - [ ] FT-6 — smoke opt-in do executor real contra o fake (`transmission-add.sh`, `torrent-health.sh`) — status: pending
