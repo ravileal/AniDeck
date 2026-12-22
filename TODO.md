@@ -384,3 +384,39 @@ Transmission para simular configurações de torrent sem rede/bytes; não altera
       - 8 commits locais em `feat/fake-transmission` (setup/plano, cenários, servidor/cliente,
         metadata/falhas, integração HTTP, smoke executor, matriz de segurança, docs); nenhum toque em
         `main`, push, merge, deploy, compose ou imagem. Sem alteração de código de produção.
+
+# Frente Pack Coverage & Fallback (DBZ) (branch `feat/pack-coverage-fallback`)
+
+Plano: `docs/superpowers/plans/2026-12-22-pack-coverage-fallback.md`; spec
+`spec/62-pack-coverage-fallback.md`. Quando a lista REAL de arquivos de um release não serve os
+episódios pedidos pela linha (episódio faltando ou duplicado/ambíguo), a linha não pode ficar
+presa em `published`: remover só o torrent pausado, cair no próximo candidato ranqueado ou
+terminar `failed` com motivo legível — sem tocar outro torrent, episódio, temporada ou série.
+Corrige na mesma frente os dois bugs latentes de que o fallback depende (`already_active` na
+linha em substituição e remoção season-scoped de torrent compartilhado em
+`recomputeWantedAfterTerminal`).
+
+## Pack Coverage & Fallback
+
+- [ ] PC-1 — Worktree `feat/pack-coverage-fallback` (base `feat/fake-transmission`) + spec 62 +
+      seção do TODO + commit docs explícito — status: pending
+- [ ] PC-2 — `classifyCoverage` puro (`apps/api/src/queue/pack-coverage.ts`): matcher
+      compartilhado + regra de versão `vN` + `coverageReason`; testes RED→GREEN em
+      `apps/api/test/queue/pack-coverage.spec.ts` (incluindo a forma DBZ: 291 arquivos, E08
+      ausente, E18 duplicado) — status: pending
+- [ ] PC-3 — `QueueCoverageService.checkRow` (`coverage.service.ts`): falha legível da linha sem
+      blocklist global; `not_ready` nunca falha; remoção entry-only do torrent pausado; testes
+      sobre o harness fake (`coverage.fallback.spec.ts`) — status: pending
+- [ ] PC-4 — Fallback para o próximo candidato ranqueado + fix `already_active`
+      (`excludeDownloadId` em `grab.service.ts`/`torrent-swap.service.ts`); sem candidato →
+      `failed` com `pack_missing_episode:<n>`; characterization de swap atualizada — status: pending
+- [ ] PC-5 — Cobertura no watchdog (`torrent-watchdog.service.ts`): veredito de cobertura
+      preempta health para a linha; linha `not_ready` intocada; testes RED→GREEN — status: pending
+- [ ] PC-6 — Alinhamento season×hash em `active-episodes.ts`: REMOVE hash-wide (temporada irmã
+      ativa mantém o torrent), republish season-scoped; extensão de `wanted-recompute.spec.ts` —
+      status: pending
+- [ ] PC-7 — Docs: `README.md`/`docs/architecture.md`/`docs/contracts.md` (motivos `failed`
+      `pack_missing_episode`/`pack_ambiguous_episode`, regra de versão, exclusão row-local,
+      alinhamento season×hash, executor como rede de segurança) — status: pending
+- [ ] PC-8 — Verificação final: suites focadas + `node scripts/gate.sh` → `GATE: PASS` + números
+      reais no TODO + commit final explícito (sem push/merge/deploy) — status: pending
