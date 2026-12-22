@@ -10,7 +10,7 @@ import { fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
 import type { TorrentFile } from './transmission.port.js';
 
 /** Basename of a torrent file name: the pack folder must not leak an episode into every file. */
-const torrentBasename = (name: string): string =>
+export const torrentBasename = (name: string): string =>
   name.replace(/\\/g, '/').split('/').pop()?.trim() ?? '';
 
 /** One season's episode targets: the files naming any of them are wanted. */

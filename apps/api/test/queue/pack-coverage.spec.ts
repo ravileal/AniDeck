@@ -1,0 +1,257 @@
+import { describe, expect, it } from 'vitest';
+import type { CoverageVerdict } from '../../src/queue/pack-coverage.js';
+import { classifyCoverage, coverageReason } from '../../src/queue/pack-coverage.js';
+import type { TorrentFile } from '../../src/queue/transmission.port.js';
+import type { EpisodeFileTarget } from '../../src/queue/transmission.wanted.js';
+
+/**
+ * Pack Coverage & Fallback (plan `2026-12-22-pack-coverage-fallback`, task 2): the pure
+ * classifier that reads a torrent's REAL file list against the episodes a queue row asked for.
+ * Every rule of the approved design gets a case here: single covered, missing, the `vN` version
+ * rule (resolved and unresolved), the disjointness of the three buckets, the folder-leak guard,
+ * season scoping, the measured DBZ shape (291 files, E08 absent, E18 duplicated as `v2`) and the
+ * `coverageReason` strings. Measured with positive AND negative assertions on every verdict.
+ */
+
+const file = (index: number, name: string): TorrentFile => ({
+  index,
+  name,
+  size: 1_000_000,
+  bytesCompleted: 0,
+  wanted: true,
+});
+
+const seasonTarget = (season: number, episodes: number[]): EpisodeFileTarget => ({
+  season,
+  episodes,
+});
+
+const range = (start: number, end: number): number[] =>
+  Array.from({ length: end - start + 1 }, (_, index) => start + index);
+
+/**
+ * The measured production shape (release 1147, `[King Cold] Dragon Ball Z 1-291`): 291 files,
+ * 290 unique episodes, E08 absent, E18 duplicated as a `v2` re-encode — the same list the
+ * `pack-missing-e08-duplicate-e18` preset of `tests/fake-transmission/scenario.mjs` serves.
+ */
+const dbzFiles = (): TorrentFile[] => {
+  const folder = '[King Cold] Dragon Ball Z 1-291 [BD 1080p]';
+  const files: TorrentFile[] = [];
+  for (const episode of range(1, 291)) {
+    if (episode === 8) continue;
+    const code = `S01E${String(episode).padStart(2, '0')}`;
+    files.push(file(files.length, `${folder}/Dragon Ball Z - ${code}.mkv`));
+    if (episode === 18) files.push(file(files.length, `${folder}/Dragon Ball Z - S01E18v2.mkv`));
+  }
+  return files;
+};
+
+/** Every bucket pairwise disjoint — an episode can never sit in two verdicts at once. */
+const expectDisjoint = (verdict: CoverageVerdict): void => {
+  const covered = new Set(verdict.covered);
+  const missing = new Set(verdict.missing);
+  const ambiguous = new Set(verdict.ambiguous.map((entry) => entry.episode));
+  for (const episode of verdict.covered) {
+    expect(missing.has(episode)).toBe(false);
+    expect(ambiguous.has(episode)).toBe(false);
+  }
+  for (const episode of verdict.missing) {
+    expect(covered.has(episode)).toBe(false);
+    expect(ambiguous.has(episode)).toBe(false);
+  }
+};
+
+describe('classifyCoverage', () => {
+  it('covers every target when the pack holds exactly one file per episode', () => {
+    const files = [
+      file(0, 'Show/Show - S01E01.mkv'),
+      file(1, 'Show/Show - S01E02.mkv'),
+      file(2, 'Show/Show - S01E03.mkv'),
+    ];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [1, 2, 3])]);
+    expect(verdict.covered).toEqual([1, 2, 3]);
+    expect(verdict.missing).toEqual([]);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBeNull();
+    expectDisjoint(verdict);
+  });
+
+  it('marks the episode no file names as missing and the reason names it', () => {
+    const files = [file(0, 'Show - S01E01.mkv'), file(1, 'Show - S01E03.mkv')];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [1, 2, 3])]);
+    expect(verdict.covered).toEqual([1, 3]);
+    expect(verdict.missing).toEqual([2]);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBe('pack_missing_episode:2');
+    expectDisjoint(verdict);
+  });
+
+  it('misses every target episode when the file list is empty', () => {
+    const verdict = classifyCoverage([], [seasonTarget(1, [1, 2])]);
+    expect(verdict.covered).toEqual([]);
+    expect(verdict.missing).toEqual([1, 2]);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBe('pack_missing_episode:1');
+  });
+
+  it('answers a clean verdict when the row asks for nothing', () => {
+    const verdict = classifyCoverage([file(0, 'Show - S01E01.mkv')], []);
+    expect(verdict).toEqual({ covered: [], missing: [], ambiguous: [] });
+    expect(coverageReason(verdict)).toBeNull();
+  });
+
+  it('resolves a version duplicate to the highest version and stays covered', () => {
+    const files = [file(4, 'Show - S01E01.mkv'), file(9, 'Show - S01E01v2.mkv')];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [1])]);
+    expect(verdict.covered).toEqual([1]);
+    expect(verdict.missing).toEqual([]);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBeNull();
+  });
+
+  it('never lets a duplicate cover a DIFFERENT missing episode', () => {
+    const files = [file(0, 'Show - S01E01.mkv'), file(1, 'Show - S01E01v2.mkv')];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [1, 2])]);
+    expect(verdict.covered).toEqual([1]);
+    expect(verdict.missing).toEqual([2]);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBe('pack_missing_episode:2');
+    expectDisjoint(verdict);
+  });
+
+  it('resolves v2 + v3 without the unsuffixed original, and v10 over v9 numerically', () => {
+    const withoutOriginal = classifyCoverage(
+      [file(0, 'Show - S01E01v2.mkv'), file(1, 'Show - S01E01v3.mkv')],
+      [seasonTarget(1, [1])],
+    );
+    expect(withoutOriginal.covered).toEqual([1]);
+    expect(withoutOriginal.ambiguous).toEqual([]);
+
+    const numeric = classifyCoverage(
+      [file(0, 'Show - S01E02v9.mkv'), file(1, 'Show - S01E02v10.mkv')],
+      [seasonTarget(1, [2])],
+    );
+    expect(numeric.covered).toEqual([2]);
+    expect(numeric.ambiguous).toEqual([]);
+  });
+
+  it('marks two distinct files for one episode ambiguous with chosen null', () => {
+    const files = [file(3, 'Show - S01E03.mkv'), file(42, 'Show - S01E03 [BD].mkv')];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [3])]);
+    expect(verdict.covered).toEqual([]);
+    expect(verdict.missing).toEqual([]);
+    expect(verdict.ambiguous).toEqual([{ season: 1, episode: 3, indices: [3, 42], chosen: null }]);
+    expect(coverageReason(verdict)).toBe('pack_ambiguous_episode:3');
+    expectDisjoint(verdict);
+  });
+
+  it('marks two files with the identical basename ambiguous (a version tie)', () => {
+    const files = [file(0, 'Folder A/Show - S01E04.mkv'), file(1, 'Folder B/Show - S01E04.mkv')];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [4])]);
+    expect(verdict.covered).toEqual([]);
+    expect(verdict.ambiguous).toEqual([{ season: 1, episode: 4, indices: [0, 1], chosen: null }]);
+    expect(coverageReason(verdict)).toBe('pack_ambiguous_episode:4');
+  });
+
+  it('marks a version duplicate with a different extension ambiguous', () => {
+    const files = [file(0, 'Show - S01E05.mkv'), file(1, 'Show - S01E05v2.avi')];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [5])]);
+    expect(verdict.covered).toEqual([]);
+    expect(verdict.ambiguous).toEqual([{ season: 1, episode: 5, indices: [0, 1], chosen: null }]);
+  });
+
+  it('never lets a folder name leak an episode into every file', () => {
+    const folder = '[Group] Show S01E08 Complete';
+    const files = [
+      file(0, `${folder}/Show - S01E01.mkv`),
+      file(1, `${folder}/Show - S01E02.mkv`),
+      file(2, `${folder}/Show - S01E03.mkv`),
+    ];
+    const verdict = classifyCoverage(files, [seasonTarget(1, range(1, 8))]);
+    expect(verdict.covered).toEqual([1, 2, 3]);
+    expect(verdict.missing).toEqual([4, 5, 6, 7, 8]);
+    expect(verdict.covered).not.toContain(8);
+    expect(verdict.ambiguous).toEqual([]);
+    expectDisjoint(verdict);
+  });
+
+  it('classifies per season: another season never covers the target season', () => {
+    const files = [file(0, 'Show - S02E05.mkv'), file(1, 'Show - S01E05.mkv')];
+    const seasonTwo = classifyCoverage(files, [seasonTarget(2, [5])]);
+    expect(seasonTwo.covered).toEqual([5]);
+    expect(seasonTwo.missing).toEqual([]);
+
+    const seasonOne = classifyCoverage([file(0, 'Show - S02E05.mkv')], [seasonTarget(1, [5])]);
+    expect(seasonOne.covered).toEqual([]);
+    expect(seasonOne.missing).toEqual([5]);
+    expect(coverageReason(seasonOne)).toBe('pack_missing_episode:5');
+  });
+
+  it('classifies the DBZ shape: 291 files, E08 missing, E18 resolved by the version rule', () => {
+    const files = dbzFiles();
+    expect(files).toHaveLength(291);
+    const verdict = classifyCoverage(files, [seasonTarget(1, range(1, 291))]);
+    expect(verdict.missing).toEqual([8]);
+    expect(verdict.covered).not.toContain(8);
+    expect(verdict.covered).toHaveLength(290);
+    expect(verdict.covered).toContain(18);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBe('pack_missing_episode:8');
+    expectDisjoint(verdict);
+  });
+
+  it('keeps verdicts deterministic and leaves the inputs untouched', () => {
+    const files = [
+      file(0, 'Show - S01E01.mkv'),
+      file(1, 'Show - S01E02.mkv'),
+      file(2, 'Show - S01E02v2.mkv'),
+      file(3, 'Show - S01E04.mkv'),
+      file(4, 'Show - S01E04 [BD].mkv'),
+    ];
+    const targets = [seasonTarget(1, [1, 2, 3, 4])];
+    const filesBefore = JSON.stringify(files);
+    const targetsBefore = JSON.stringify(targets);
+    const first = classifyCoverage(files, targets);
+    const second = classifyCoverage(files, targets);
+    expect(second).toEqual(first);
+    expect(JSON.stringify(files)).toBe(filesBefore);
+    expect(JSON.stringify(targets)).toBe(targetsBefore);
+  });
+});
+
+describe('coverageReason', () => {
+  it('is null when every episode is covered', () => {
+    const verdict = classifyCoverage([file(0, 'Show - S01E01.mkv')], [seasonTarget(1, [1])]);
+    expect(coverageReason(verdict)).toBeNull();
+  });
+
+  it('names the lowest missing episode when several are missing', () => {
+    const verdict = classifyCoverage([], [seasonTarget(1, [7, 4])]);
+    expect(verdict.missing).toEqual([4, 7]);
+    expect(coverageReason(verdict)).toBe('pack_missing_episode:4');
+  });
+
+  it('names the ambiguous episode when only duplicates fail', () => {
+    const verdict = classifyCoverage(
+      [file(0, 'Show - S01E06.mkv'), file(1, 'Show - S01E06 [BD].mkv')],
+      [seasonTarget(1, [6])],
+    );
+    expect(coverageReason(verdict)).toBe('pack_ambiguous_episode:6');
+  });
+
+  it('prefers the missing episode over the ambiguous one', () => {
+    const files = [
+      file(0, 'Show - S01E06.mkv'),
+      file(1, 'Show - S01E06 [BD].mkv'),
+      file(2, 'Show - S01E07.mkv'),
+    ];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [6, 7, 8])]);
+    expect(verdict.missing).toEqual([8]);
+    expect(verdict.ambiguous).toHaveLength(1);
+    expect(coverageReason(verdict)).toBe('pack_missing_episode:8');
+  });
+
+  it('is null for a clean empty verdict', () => {
+    expect(coverageReason({ covered: [], missing: [], ambiguous: [] })).toBeNull();
+  });
+});
