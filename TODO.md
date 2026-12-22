@@ -314,7 +314,10 @@ Transmission para simular configurações de torrent sem rede/bytes; não altera
 - [x] FT-1 — modelo de cenário + presets + testes de contrato do modelo — status: done
       - `node --test scripts/fake-transmission-scenarios.test.mjs`: 6 testes verdes (6/6); 23 presets
         normalizados (291 arquivos no pack DBZ, 290 episódios únicos, E08 ausente, E18 duplicado).
-- [ ] FT-2 — servidor RPC fake (handshake/auth/campos/métodos) + cliente auxiliar — status: pending
+- [x] FT-2 — servidor RPC fake (handshake/auth/campos/métodos) + cliente auxiliar — status: done
+      - `node --test scripts/fake-transmission-server.test.mjs`: 8 testes verdes (8/8) — handshake
+        409, auth 401, rotação de sessão, projeção de campos, add/duplicado/erro, set/start/stop/
+        queue/remove seletivo, controle/state/reset, CLI com port-file + SIGTERM e shape da fixture.
 - [ ] FT-3 — metadata atrasada/ausente, relógio virtual, falhas e API de controle — status: pending
 - [ ] FT-4 — integração HTTP real da API (`TransmissionClient`, `GET/POST /queue/:id/files`) — status: pending
 - [ ] FT-5 — matriz de cenários e invariantes de isolamento (torrent irmão, outra série, sem blocklist global) — status: pending
