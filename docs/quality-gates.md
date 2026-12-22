@@ -32,7 +32,12 @@ mede duas coisas na mesma passada.
 1. **Os medidores se provam.** Todo `scripts/*.test.mjs` roda com `node --test
    --test-concurrency=1` e com heap limitado a 3 GB. Três suítes existiam e nunca executavam
    (`check-player-contract.test.mjs`, `contract-drift.test.mjs`, `change-coupling.test.mjs`): um
-   teste que não roda é uma promessa que ninguém cobra.
+   teste que não roda é uma promessa que ninguém cobra. A coleta é por glob, então qualquer
+   `scripts/*.test.mjs` novo entra sozinho — é o caso das três suítes do fake Transmission
+   (`fake-transmission-scenarios.test.mjs`, `fake-transmission-server.test.mjs`,
+   `fake-transmission-faults.test.mjs`), que provam o double de RPC em `tests/fake-transmission/`
+   sem nenhum registro manual. O smoke do executor real **não** está aqui: ele precisa de Docker e
+   roda opt-in (`tests/fake-transmission/executor-smoke.sh`).
 2. **A deriva é uma catraca.** `node scripts/contract-drift.mjs --strict` sai `1` **só** para um
    achado que `contracts-drift-baseline.json` não registra. As 5 divergências que o repositório ainda
    carrega são deliberadas (justificadas em `contracts/README.md` §Deliberate loosening) e não pintam

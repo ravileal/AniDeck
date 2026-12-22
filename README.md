@@ -108,6 +108,18 @@ every `scripts/*.test.mjs` and the contract-drift ratchet (`--strict` against
 `contracts-drift-baseline.json`, so only a *new* divergence fails); see
 [docs/quality-gates.md](docs/quality-gates.md).
 
+The Transmission RPC test double lives in `tests/fake-transmission/` (scenario model, presets, a
+deterministic in-memory server and a control API). Its contract suites
+(`scripts/fake-transmission-*.test.mjs`) are collected by the `contracts` step automatically, and the
+API integration/safety specs drive the real `TransmissionClient` over HTTP against it. An opt-in
+smoke runs the **real** executor scripts against the double inside `hub-executor:local`; it is not
+part of the gate. See [tests/fake-transmission/README.md](tests/fake-transmission/README.md).
+
+```bash
+node --test scripts/fake-transmission-*.test.mjs   # the double's own contract (also runs in the gate)
+bash tests/fake-transmission/executor-smoke.sh     # opt-in real-executor smoke; needs Docker
+```
+
 The E2E is read-mostly: it boots or validates the stack, walks one deterministic 64 KiB
 torrent through series → release → grab → hub → executor → Transmission → done hook → api
 import → `media.imported` → web, and removes its fixture at the end. `--keep` leaves the

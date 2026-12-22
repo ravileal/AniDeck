@@ -337,8 +337,33 @@ Transmission para simular configurações de torrent sem rede/bytes; não altera
         `two-series-isolation` intacto nos snapshots do controle e 502 `transmission_unavailable`.
       - Contrato do fake intacto: `node --test scripts/fake-transmission-*.test.mjs` = **22 testes
         verdes (22/22)**; nenhum ajuste necessário em `tests/fake-transmission/*`.
-- [ ] FT-5 — matriz de cenários e invariantes de isolamento (torrent irmão, outra série, sem blocklist global) — status: pending
-- [ ] FT-6 — smoke opt-in do executor real contra o fake (`transmission-add.sh`, `torrent-health.sh`) — status: pending
+- [x] FT-5 — matriz de cenários e invariantes de isolamento (torrent irmão, outra série, sem blocklist global) — status: done
+      - `pnpm -s exec nx test api -- --run test/queue/fake-transmission.safety.spec.ts`:
+        **1 arquivo, 29 testes verdes (29/29)** — leitura da matriz de configurações via
+        `GET /queue/:id/files` (10 presets + `pack-missing-e08-duplicate-e18` com 291 arquivos,
+        290 episódios únicos, E08 ausente e E18 duplicado; classificação por `selectedFileIndices`),
+        metadata atrasada/ausente (`torrent_not_live` até liberar, vizinho intacto), torrent
+        compartilhado entre episódios (`recomputeWantedAfterTerminal` republisha o irmão e só remove
+        no último terminal, `deleteLocalData=false`), duas temporadas no mesmo hash (cancel mantém o
+        torrent e re-seleciona o irmão), cancelamento isola o vizinho (`two-series-isolation`),
+        watchdog/swap real sobre o fake, grab de outra série continua publicando `download.queued`,
+        identidade/remoção (remove recusado, remoção externa → `torrent_missing`, hash inexistente não
+        altera o fake), mesmo hash em dois indexers (um único torrent, cancel mantém o irmão),
+        retry/cancel lifecycle e completo vs. parcial.
+      - **Achado sinalizado (correção é do plano seguinte):** no swap real o grab do candidato é
+        barrado por `GrabService.rejectEpisodeAlreadyActive` (a própria linha antiga ainda está ativa
+        no episódio), então o watchdog **mantém** o torrent (contrato keep-instead-of-fail T39/S56) em
+        vez de trocar; a suíte characterization pinna esse comportamento e as invariantes de
+        isolamento valem de qualquer forma.
+- [x] FT-6 — smoke opt-in do executor real contra o fake (`transmission-add.sh`, `torrent-health.sh`) — status: done
+      - `bash tests/fake-transmission/executor-smoke.sh` com Docker + `hub-executor:local` + scripts
+        reais do media-stack montados `:ro`: **`EXECUTOR_SMOKE: PASS`, 7/7 casos** — narrowing
+        `season-pack-12` (E02/E04 wanted, vizinho intacto), pack DBZ sem E08 (exit 3, pausado, sem
+        `torrent-set`), duplicado E03 (baseline `ambiguous`, ambos wanted), metadata atrasada
+        (`afterGets=2`, exit 0, seleção E01), metadata timeout (exit 3, pausado), `add-duplicate`
+        (sem segundo add, narrowing/label no existente) e `torrent-health.sh` (`no_peers`/`missing`,
+        somente `torrent-get`). `bash -n` OK, `git diff --check` limpo, 0 containers restantes, porta
+        efêmera fechada, `executor-smoke` ausente de `scripts/gate.sh` (opt-in). Commit `8228c7c6`.
 - [ ] FT-7 — docs (`tests/fake-transmission/README.md`, `docs/queue-e2e.md`, `README.md`, `docs/quality-gates.md`) — status: pending
 - [ ] FT-8 — suíte focada + gate (`GATE: PASS`) + números reais no TODO/plano — status: pending
 - [ ] FT-9 — commit local explícito dos caminhos, sem push/merge/deploy — status: pending

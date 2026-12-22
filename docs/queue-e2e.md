@@ -9,6 +9,21 @@ Não roda no gate normal (`node scripts/gate.sh`): ele precisa de daemon Docker,
 de um tracker local e de ~360 MiB de fixture, que a CI não tem. Por isso é
 opt-in explícito.
 
+## Fake Transmission vs Transmission real
+
+Há dois clientes de teste para a fila, com papéis distintos e complementares:
+
+| | `tests/fake-transmission/` (double) | `scripts/e2e-queue.sh` (real) |
+| --- | --- | --- |
+| O que simula | O **RPC** do Transmission: metadados, `files`/`fileStats`, progresso, swarm, fila | Um cliente BitTorrent de verdade + tracker local + bytes reais |
+| Velocidade | Milissegundos, determinístico, roda no gate (`contracts` + testes da API) | Segundos, precisa de Docker/fixture, opt-in |
+| Prova | Contrato da API sobre socket HTTP real (`TransmissionClient`, rotas de fila, watchdog/cancel/retry) sem rede | O fio inteiro: grab → hub → executor → Transmission → done hook → import |
+| Limite | Não move bytes nem fala tracker/BitTorrent | Não cobre a matriz de configurações de torrent (pack faltando/duplicado, metadata atrasada, falhas de RPC) |
+
+O double **não substitui** o E2E real: ele cobre a superfície de configurações e falhas que o
+Transmission real não reproduz de forma determinística. O E2E real continua sendo a prova de fio.
+Detalhes, schema de cenário, presets e a API de controle: [`tests/fake-transmission/README.md`](../tests/fake-transmission/README.md).
+
 ## Como rodar
 
 ```bash
