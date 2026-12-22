@@ -1,3 +1,51 @@
+# Frente Playback identity ULP (spec 60 — branch `fix/playback-mtime-identity`)
+
+Spec: `spec/60-playback-mtime-identity.md`. Bug medido em prod: `playbackIdentityMatches` compara
+`mtimeMs` com `===` e o round-trip do storage perde 1 ULP de float64 → linhas `ready` leem
+`unverified` na série (Tokyo Revengers S04E03/E10; 4 de 45 linhas com desvio ±0.000244140625 ms).
+
+- [x] MTI-1 — teste RED de regressão (1 ULP nas duas direções → veredito válido; substituição real
+      e size/path divergentes → inválido; anti-regressão `ready` preservada) — status: done
+      - RED medido (22/12/2026, antes do fix): `nx test api -- --run src/player/player.failures.spec.ts
+        src/player/player.probes.spec.ts` → **2 arquivos, 5 failed | 16 passed (21 testes)**.
+        Falhas: (1) `verdictFromPlayback` 1 ULP abaixo → `null` em vez de `{ok:true}`; (2) 1 ULP
+        acima → idem; (3) `playbackIdentityMatches` direto com 1 ULP → `false`; (4) `settleFilePlayback`
+        previous `ready` (fração) + identity integral + `player_unreachable` transiente → rebaixou para
+        `player_unavailable` em vez de manter `ready` (o bug de prod exato: `Expected ready / Received
+        player_unavailable, mtimeMs 1796403139285 vs 1796403139285.38`); (5) `fileIdentityOf` gravou
+        `mtimeMs` fracionário (`Number.isInteger` false). Os 16 passes são as guardas (substituição
+        real +2 s, size/path divergente, mapeamento de estados, anti-regressão com identidade real
+        alterada) — passam antes e depois do fix de propósito.
+- [x] MTI-2 — fix: comparação tolerante a ULP em `playbackIdentityMatches` + `fileIdentityOf` com
+      `mtimeMs` inteiro — status: done
+      - `playbackIdentityMatches`: `Math.round` dos dois lados antes de comparar (guarda `!== null`
+        preservada — row nunca-verificada não pode casar); decisão documentada no comentário da
+        função (escolha do spec: arredondar p/ ms inteiros; tolerância efetiva < 1 ms na fronteira,
+        desvio medido 0.00024 ms; substituição real por segundos ainda diverge).
+      - `fileIdentityOf`: grava `mtimeMs: Math.round(stats.mtimeMs)` (inteiro, round-tripa limpo).
+      - `fileMtime` (chaves de cache/verdict em memória): também arredonda — mesma base temporal
+        inteira; sem isso `verdictFor` compararia identity inteira vs stat fracionário e descartaria
+        todo verdict lembrado (regressão da spec 58). Coberto por `player.service.spec.ts` (15
+        arquivos/206 testes do player verdes).
+- [x] MTI-3 — suites api do player verdes + `node scripts/gate.sh` PASS + TODO/spec com números
+      reais + commit local explícito — status: done
+      - Focado player (`nx test api -- --run src/player`): 15 arquivos / 206 testes verdes.
+      - API completa (`nx test api`): 181 passed | 1 skipped arquivos (182), 2167 passed |
+        1 skipped testes (2168).
+      - Quality: 2 violações `lines` medidas (player.failures.ts 289 > baseline 277; player.probes.ts
+        288 > baseline 278 — os blocos de comentário do spec 60) → `quality.mjs --update --force`
+        restrito aos arquivos tocados (+2 specs novas só com métricas não-isentas) → `QUALITY: PASS`.
+      - Gate: `node scripts/gate.sh` → **`GATE: PASS`** (8/10 steps green: lint, format:check,
+        vendor:check, typecheck, quality, conformance, contracts, test; player-contract skipped
+        player down; visual/tv-nav/tv-anim skipped sem `VISUAL=1`). Step `test` por projeto: api
+        181 passed | 1 skipped arquivos (2167 passed | 1 skipped testes), web 103/1543, indexers
+        28 passed | 1 skipped (797 passed | 1 skipped), event-hub 6/39, domain 7/51.
+      - `pnpm -s format:check` ok; `git diff --check` exit 0.
+      - Commit local explícito (caminhos explícitos, branch `fix/playback-mtime-identity`, sem
+        push/merge/deploy): fix + 2 specs novas + TODO + spec 60 + `quality-baseline.json`.
+
+---
+
 # TODO: TV como front padrão; desktop removido
 
 ## Passos

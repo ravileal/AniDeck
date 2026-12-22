@@ -53,7 +53,11 @@ export const fileIdentityOf = (libraryPath: string, path: string): PlayerFileIde
   try {
     const stats = statSync(target);
     if (!stats.isFile()) return null;
-    return { path: target, size: stats.size, mtimeMs: stats.mtimeMs };
+    // Spec 60: the identity is recorded with an integral `mtimeMs` (rounded to the millisecond),
+    // so the value persisted in `episode_files.playback_mtime` round-trips through the storage
+    // without losing the last float64 bit. `playbackIdentityMatches` rounds both sides, so
+    // pre-fraction rows stay valid until the next re-probe rewrites them.
+    return { path: target, size: stats.size, mtimeMs: Math.round(stats.mtimeMs) };
   } catch {
     return null;
   }
@@ -268,10 +272,16 @@ export class PlayerProbes {
   }
 }
 
-/** `mtime` of a file already proven to be a regular file; `0` when it vanished in the meantime. */
+/**
+ * `mtime` of a file already proven to be a regular file; `0` when it vanished in the meantime.
+ *
+ * Rounded to whole milliseconds — the same integral clock `fileIdentityOf` records (spec 60). The
+ * remembered verdict (`verdictFor`) and the probe cache are keyed against it, and an integral
+ * stored identity would never equal the raw fractional stat value under a strict comparison.
+ */
 const fileMtime = (path: string): number => {
   try {
-    return statSync(path).mtimeMs;
+    return Math.round(statSync(path).mtimeMs);
   } catch {
     return 0;
   }

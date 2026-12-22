@@ -116,6 +116,17 @@ export const playerFileOk = (): PlayerFileVerdict => ({ ok: true, reason: null }
 /**
  * Whether a persisted playback record was recorded against this exact file identity. A changed
  * path, size or mtime is a changed file: the old verdict cannot speak for it (spec 58).
+ *
+ * The `mtimeMs` comparison rounds both sides to whole milliseconds before comparing (spec 60) —
+ * this is the single point of decision for that rule. A persisted `mtimeMs` travels through a
+ * storage round-trip that can lose the last float64 bit: measured in production as exactly
+ * ±0.000244140625 ms (1 ULP at the 2^40 magnitude of an epoch-ms timestamp), which strict `===`
+ * read as a changed file and demoted `ready` rows to `unverified`. Comparing at the millisecond
+ * granularity the storage and the file clock can honestly state absorbs every such deviation (the
+ * measured one is ~0.00024 ms), while a real replacement — mtime moving by seconds, or `size`/`path`
+ * changing — still invalidates the verdict. New verdicts record an integral `mtimeMs`
+ * (`fileIdentityOf`) so they round-trip without loss; pre-fraction rows stay valid through this
+ * rule until the next re-probe rewrites them clean.
  */
 export const playbackIdentityMatches = (
   playback: EpisodeFilePlayback | null | undefined,
@@ -125,7 +136,8 @@ export const playbackIdentityMatches = (
   playback !== undefined &&
   playback.path === identity.path &&
   playback.size === identity.size &&
-  playback.mtimeMs === identity.mtimeMs;
+  playback.mtimeMs !== null &&
+  Math.round(playback.mtimeMs) === Math.round(identity.mtimeMs);
 
 /** The public verdict a valid persisted playback record represents; `null` means unverified. */
 export const verdictFromPlayback = (

@@ -1937,8 +1937,15 @@
       "params": 3,
       "statements": 3
     },
+    "apps/api/src/player/player.failures.spec.ts": {
+      "complexity": 4,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 9
+    },
     "apps/api/src/player/player.failures.ts": {
-      "lines": 277,
+      "lines": 289,
       "functionLines": 31,
       "complexity": 10,
       "cognitive": 8,
@@ -1973,8 +1980,15 @@
       "params": 0,
       "statements": 0
     },
+    "apps/api/src/player/player.probes.spec.ts": {
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 8
+    },
     "apps/api/src/player/player.probes.ts": {
-      "lines": 278,
+      "lines": 288,
       "functionLines": 27,
       "complexity": 11,
       "cognitive": 10,
@@ -8219,8 +8233,8 @@
     "keyVersion": 2,
     "percentage": 0.24,
     "clones": 16,
-    "lines": 80706,
-    "tokens": 458875,
+    "lines": 80728,
+    "tokens": 458901,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
