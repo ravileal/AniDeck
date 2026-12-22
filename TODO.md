@@ -400,10 +400,28 @@ linha em substituição e remoção season-scoped de torrent compartilhado em
 
 - [ ] PC-1 — Worktree `feat/pack-coverage-fallback` (base `feat/fake-transmission`) + spec 62 +
       seção do TODO + commit docs explícito — status: pending
-- [ ] PC-2 — `classifyCoverage` puro (`apps/api/src/queue/pack-coverage.ts`): matcher
+- [x] PC-2 — `classifyCoverage` puro (`apps/api/src/queue/pack-coverage.ts`): matcher
       compartilhado + regra de versão `vN` + `coverageReason`; testes RED→GREEN em
       `apps/api/test/queue/pack-coverage.spec.ts` (incluindo a forma DBZ: 291 arquivos, E08
-      ausente, E18 duplicado) — status: pending
+      ausente, E18 duplicado) — status: done
+      - Commit `e90b7b0f`: `pack-coverage.ts` + spec + `torrentBasename` exportado de
+        `transmission.wanted.ts` (dono único do convênio de basename; sem reimplantar matcher).
+        Regra de versão: basename idêntico exceto `vN` final (mesma extensão, mesmo core,
+        versão máxima única; sem sufixo = v1, comparação numérica) → covered; empate, extensão
+        mista ou core distinto → ambiguous com `chosen: null`. Buckets disjuntos por construção.
+      - RED medido: `Cannot find module '../../src/queue/pack-coverage.js'` (1 suite falhou,
+        0 testes). GREEN: 19/19 focais (`nx test api --skip-nx-cache -- --run
+        test/queue/pack-coverage.spec.ts`), incluindo forma DBZ (291 arquivos → covered 290 com
+        E18 resolvido por v2, missing [8], reason `pack_missing_episode:8`), guarda de folder
+        leak, escopo por temporada, disjunção, determinismo/imutabilidade.
+      - Ratchet de qualidade cobrou layering (cognitivo 14 > cap 12 no primeiro gate) → refactor
+        em camadas planas, `QUALITY: PASS` sem exceção no baseline. Consumidor direto
+        (`wanted-recompute.spec.ts`) 9/9.
+      - API completa com `--skip-nx-cache` (cache do Nx é compartilhado entre worktrees):
+        **184 passed | 1 skipped arquivos (185), 2228 passed | 1 skipped testes (2229)**,
+        EXIT=0. `node scripts/gate.sh` → **`GATE: PASS`** (8/10; player-contract e visual
+        skipped por ambiente). Observação pré-existente (não tocada): warning de chave duplicada
+        `torrent_path` em `test/series/delete.spec.ts:170`.
 - [ ] PC-3 — `QueueCoverageService.checkRow` (`coverage.service.ts`): falha legível da linha sem
       blocklist global; `not_ready` nunca falha; remoção entry-only do torrent pausado; testes
       sobre o harness fake (`coverage.fallback.spec.ts`) — status: pending
