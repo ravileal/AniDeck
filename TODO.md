@@ -311,7 +311,9 @@ OQG-1. [in progress] Publicação de `download.queued` deixa de se perder quando
 Plano: `docs/superpowers/plans/2026-12-22-fake-transmission-server.md`. Servidor HTTP fake do RPC do
 Transmission para simular configurações de torrent sem rede/bytes; não altera produção.
 
-- [ ] FT-1 — modelo de cenário + presets + testes de contrato do modelo — status: pending
+- [x] FT-1 — modelo de cenário + presets + testes de contrato do modelo — status: done
+      - `node --test scripts/fake-transmission-scenarios.test.mjs`: 6 testes verdes (6/6); 23 presets
+        normalizados (291 arquivos no pack DBZ, 290 episódios únicos, E08 ausente, E18 duplicado).
 - [ ] FT-2 — servidor RPC fake (handshake/auth/campos/métodos) + cliente auxiliar — status: pending
 - [ ] FT-3 — metadata atrasada/ausente, relógio virtual, falhas e API de controle — status: pending
 - [ ] FT-4 — integração HTTP real da API (`TransmissionClient`, `GET/POST /queue/:id/files`) — status: pending
