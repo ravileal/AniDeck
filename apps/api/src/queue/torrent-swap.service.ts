@@ -5,7 +5,12 @@ import type { QueueRepository, ReleaseRepository } from '../db/ports.js';
 import type { DownloadSwap, QueueItem } from '../db/types.js';
 import { ReleasesService } from '../releases/releases.service.js';
 import type { ReleaseDto } from '../releases/releases.dto.js';
-import { providesEpisode, selectBestReleaseForEpisode } from '../series/series.selection.js';
+import {
+  providesEpisode,
+  selectBestReleaseForEpisode,
+  selectBestReleaseForEpisodeCoverage,
+  type SelectableRelease,
+} from '../series/series.selection.js';
 import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { BadTorrentHealthVerdict, TorrentHealth } from './dto/torrent-health.dto.js';
 import { GrabService } from './grab.service.js';
@@ -310,41 +315,51 @@ export class TorrentSwapService {
 }
 
 /**
+ * Shared logic for picking a candidate release for a set of episodes.
+ * The lowest episode that still has a candidate decides the release.
+ */
+const pickCandidate = (
+  releases: readonly ReleaseDto[],
+  episodes: readonly number[],
+  excluded: ReadonlySet<string>,
+  selector: (usable: readonly SelectableRelease[], episode: number) => SelectableRelease | null,
+): Candidate | null => {
+  const usable = releases.filter(
+    (release) => release.infoHash === null || !excluded.has(normaliseInfoHash(release.infoHash)),
+  ) as unknown as readonly SelectableRelease[];
+  const ordered = [...new Set(episodes)].sort((left, right) => left - right);
+
+  for (const episode of ordered) {
+    const release = selector(usable, episode);
+    if (release === null) continue;
+    const covered = ordered.filter((number) => providesEpisode(release, number));
+    return { release: release as ReleaseDto, episodes: covered.length === 0 ? [episode] : covered };
+  }
+  return null;
+};
+
+/**
  * One candidate for a coverage failure, using the single selection rule WITHOUT health checks.
  * The lowest episode that still has a candidate decides the release; the grabbed episode list is
  * the subset of the row's own list the release really provides. A release whose infohash is
  * excluded is never an option.
+ * Uses coverage-aware selection that doesn't filter by verdict.
  */
 const chooseForCoverage = (
   releases: readonly ReleaseDto[],
   episodes: readonly number[],
   excluded: ReadonlySet<string>,
-): Candidate | null => {
-  const usable = releases.filter(
-    (release) => release.infoHash === null || !excluded.has(normaliseInfoHash(release.infoHash)),
+): Candidate | null =>
+  pickCandidate(
+    releases,
+    episodes,
+    excluded,
+    (usable, episode) =>
+      selectBestReleaseForEpisodeCoverage(
+        usable as unknown as readonly SelectableRelease[],
+        episode,
+      ) as ReleaseDto | null,
   );
-  const ordered = [...new Set(episodes)].sort((left, right) => left - right);
-
-  for (const episode of ordered) {
-    const release = bestForEpisode(usable, episode, {
-      verdict: 'healthy',
-      found: true,
-      peersConnected: 10,
-      status: 4,
-      statusName: 'downloading',
-      percent: 100,
-      rateDownload: 0,
-      ageSeconds: 0,
-      idleSeconds: 0,
-      trackers: [],
-      reason: 'coverage',
-    } satisfies TorrentHealth);
-    if (release === null) continue;
-    const covered = ordered.filter((number) => providesEpisode(release, number));
-    return { release, episodes: covered.length === 0 ? [episode] : covered };
-  }
-  return null;
-};
 
 /**
  * One candidate for the dropped row's episodes, using the single selection rule.
@@ -358,20 +373,10 @@ const choose = (
   episodes: readonly number[],
   excluded: ReadonlySet<string>,
   health: TorrentHealth,
-): Candidate | null => {
-  const usable = releases.filter(
-    (release) => release.infoHash === null || !excluded.has(normaliseInfoHash(release.infoHash)),
+): Candidate | null =>
+  pickCandidate(releases, episodes, excluded, (usable, episode) =>
+    bestForEpisode(usable as unknown as readonly ReleaseDto[], episode, health),
   );
-  const ordered = [...new Set(episodes)].sort((left, right) => left - right);
-
-  for (const episode of ordered) {
-    const release = bestForEpisode(usable, episode, health);
-    if (release === null) continue;
-    const covered = ordered.filter((number) => providesEpisode(release, number));
-    return { release, episodes: covered.length === 0 ? [episode] : covered };
-  }
-  return null;
-};
 
 /**
  * The best release for one episode that also beats the current torrent's health (S56).

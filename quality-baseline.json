@@ -2781,7 +2781,7 @@
       "statements": 16
     },
     "apps/api/src/queue/torrent-swap.service.ts": {
-      "lines": 431,
+      "lines": 436,
       "functionLines": 80,
       "complexity": 12,
       "cognitive": 8,
@@ -3906,7 +3906,7 @@
       "statements": 13
     },
     "apps/api/src/series/series.selection.ts": {
-      "lines": 221,
+      "lines": 247,
       "functionLines": 17,
       "complexity": 8,
       "cognitive": 6,
@@ -8249,10 +8249,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.3,
-    "clones": 20,
-    "lines": 81233,
-    "tokens": 461531,
+    "percentage": 0.289,
+    "clones": 19,
+    "lines": 81264,
+    "tokens": 461591,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -8280,7 +8280,7 @@
         "tokens": 94,
         "lines": 9,
         "instances": 2,
-        "where": "apps/api/src/queue/torrent-swap.service.ts:247-255 <-> apps/api/src/queue/torrent-swap.service.ts:279-287"
+        "where": "apps/api/src/queue/torrent-swap.service.ts:252-260 <-> apps/api/src/queue/torrent-swap.service.ts:284-292"
       },
       {
         "key": "47e1e9e8725ac5b2",
@@ -8329,7 +8329,7 @@
         "tokens": 89,
         "lines": 15,
         "instances": 2,
-        "where": "apps/api/src/queue/torrent-swap.service.ts:178-192 <-> apps/api/src/queue/torrent-swap.service.ts:88-102"
+        "where": "apps/api/src/queue/torrent-swap.service.ts:183-197 <-> apps/api/src/queue/torrent-swap.service.ts:93-107"
       },
       {
         "key": "a4c665bce02b5ee1",
@@ -8343,7 +8343,7 @@
         "tokens": 100,
         "lines": 17,
         "instances": 2,
-        "where": "apps/api/src/queue/torrent-swap.service.ts:125-141 <-> apps/api/src/queue/torrent-swap.service.ts:212-228"
+        "where": "apps/api/src/queue/torrent-swap.service.ts:130-146 <-> apps/api/src/queue/torrent-swap.service.ts:217-233"
       },
       {
         "key": "c3f9c4ccc426e6b2",
@@ -8351,13 +8351,6 @@
         "lines": 16,
         "instances": 2,
         "where": "apps/web/src/tv/tv.css:281-296 <-> apps/web/src/tv/tvSeries.css:333-347"
-      },
-      {
-        "key": "d2560c8cc7a94e90",
-        "tokens": 82,
-        "lines": 9,
-        "instances": 2,
-        "where": "apps/api/src/queue/torrent-swap.service.ts:321-329 <-> apps/api/src/queue/torrent-swap.service.ts:360-368"
       },
       {
         "key": "d46f52c33bb471b6",

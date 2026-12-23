@@ -59,6 +59,14 @@ export const coversEpisode = (release: SelectableRelease, episode: number): bool
 };
 
 /**
+ * Coverage-aware version of `coversEpisode` that doesn't filter by verdict.
+ * Used when a release was rejected for a different episode (e.g., episode_mismatch)
+ * but still covers the episode we need for fallback.
+ */
+export const coversEpisodeForCoverage = (release: SelectableRelease, episode: number): boolean =>
+  providesEpisode(release, episode);
+
+/**
  * The one "nobody can download this" predicate (T23.1): a release the indexer reported with **zero**
  * seeders. `null` is not dead — it is "this feed does not report a count" (TokyoTosho), and the old
  * persist flattened the two into the same `0`. Every path that offers, ranks or grabs a release asks
@@ -151,6 +159,24 @@ export const selectBestReleaseForEpisode = (
   releases: readonly SelectableRelease[],
   episode: number,
 ): SelectableRelease | null => rankReleasesForEpisode(releases, episode)[0] ?? null;
+
+/**
+ * Coverage-aware version: ranks releases that cover the episode, regardless of verdict.
+ * Used for fallback when a release was rejected for a different episode but still covers this one.
+ */
+export const rankReleasesForEpisodeCoverage = (
+  releases: readonly SelectableRelease[],
+  episode: number,
+): SelectableRelease[] =>
+  releases
+    .filter((release) => coversEpisodeForCoverage(release, episode) && !isDeadRelease(release))
+    .sort(compareReleases);
+
+/** Coverage-aware version: best release for one episode, regardless of verdict. */
+export const selectBestReleaseForEpisodeCoverage = (
+  releases: readonly SelectableRelease[],
+  episode: number,
+): SelectableRelease | null => rankReleasesForEpisodeCoverage(releases, episode)[0] ?? null;
 
 /** A release that carries more than one episode (season pack or batch). */
 export const isPackRelease = (release: SelectableRelease): boolean => {
