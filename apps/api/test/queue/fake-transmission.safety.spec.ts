@@ -572,9 +572,9 @@ describe('fake-transmission safety — shared torrent across seasons (item 4)', 
     await expect(app.db.queue.findById(rowS2.id)).resolves.toMatchObject({ state: 'published' });
   });
 
-  it('characterization: a season terminal recompute is season-scoped (documented asymmetry)', async () => {
-    // The cancel path is hash-wide (a sibling season keeps the torrent); the terminal recompute is
-    // season-scoped. This pins today's behaviour so the next plan's fallback work sees it explicitly.
+  it('characterization: terminal recompute is now hash-wide for removal, season-scoped for republish', async () => {
+    // PC-6 fix: removal decision is now hash-wide (sibling season keeps the torrent),
+    // but republish remains season-scoped. This test verifies the corrected behavior.
     const hash = sha1('shared-hash-two-seasons');
     const fake = await startFake('shared-hash-two-seasons');
     const app = await bootWith(fake);
@@ -604,10 +604,16 @@ describe('fake-transmission safety — shared torrent across seasons (item 4)', 
       terminated,
     );
 
-    // Season 1's union is empty once rowS1 is terminal, even though season 2 is still active.
+    // Season 1's union is empty, but Season 2 is still active → torrent is KEPT (hash-wide removal).
     const state = await fake.client.state();
-    expect(state.torrents.map((torrent) => torrent.infoHash)).not.toContain(hash);
-    expect(state.removed).toEqual([{ infoHash: hash, deleteLocalData: false }]);
+    expect(state.torrents.map((torrent) => torrent.infoHash)).toContain(hash);
+    expect(state.removed).toEqual([]);
+    // The season-scoped republish for Season 1 should have been skipped (no active episodes in S1).
+    // No download.files-selected should be published for the empty union.
+    const filesSelectedCalls = app.publisher.calls.filter(
+      (c) => c.topic === 'download.files-selected',
+    );
+    expect(filesSelectedCalls.length).toBe(0);
   });
 });
 
