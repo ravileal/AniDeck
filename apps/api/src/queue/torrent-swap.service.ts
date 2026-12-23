@@ -218,7 +218,7 @@ export class TorrentSwapService {
 
       // Remove the old torrent entry-only (deleteLocalData: false — payload stays as cache).
       if (item.infoHash !== null && item.infoHash.trim() !== '') {
-        await this.removeTorrent(item.infoHash);
+        await this.removeTorrent(item.infoHash, false);
       }
       await this.queue.transition(item.id, 'swapped', {
         lastError: `${TORRENT_SWAPPED}:${coverageReason}`,
@@ -369,9 +369,9 @@ export class TorrentSwapService {
   }
 
   /** Step 1: best-effort payload removal; a dead client must not cancel the swap. */
-  private async removeTorrent(infoHash: string): Promise<void> {
+  private async removeTorrent(infoHash: string, deleteLocalData = true): Promise<void> {
     try {
-      await this.transmission.removeTorrent(infoHash, true);
+      await this.transmission.removeTorrent(infoHash, deleteLocalData);
     } catch (error) {
       this.logger.warn(`could not remove torrent ${infoHash} before the swap: ${describe(error)}`);
     }

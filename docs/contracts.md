@@ -35,11 +35,12 @@ is not always the knob an operator sets.
 | `LOG_LEVEL` | `info` | pino-style level strings |
 | `WATCHED_REMAINING_RATIO` | `0.15` | remaining fraction (`(1 - position/duration) <= ratio`) below which an episode counts as watched; read at call time in `db/config.ts`, so changing it re-judges the library without a backfill. An unparseable value or one outside `[0,1]` falls back to `0.15` instead of failing the boot; not set by either deployment |
 | `TORRENT_WATCHDOG` | `1` | `0` disables the peer-health probe (and therefore every swap), and pauses the hub activity |
-| `TORRENT_WATCHDOG_MIN_AGE_SECONDS` | `180` | a queue row younger than this is never judged |
+| `TORRENT_WATCHDOG_MIN_AGE_SECONDS` | `60` | a queue row younger than this is never judged |
 | `TORRENT_WATCHDOG_STRIKES` | `2` | consecutive bad verdicts before a swap |
 | `TORRENT_WATCHDOG_MAX_SWAPS` | `2` | swaps allowed per chain; past it the row fails |
 | `TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` | `20000` | budget of one synchronous `POST /run` |
-| `TORRENT_RECONCILE_MIN_AGE_SECONDS` | `180` | grace window of the orphan reconcile: a `queued`/`published` row whose torrent the client does not list fails with `torrent_missing` only after this long in its state. `0` is legal and fails a row the executor has not added yet; neither deployment sets it. A row whose durable `download.queued` outbox is still `pending` is never failed as an orphan (spec 59) |
+| `TORRENT_WATCHDOG_STALL_SECONDS` | `60` | while healthy but under 90%, no progress for this long triggers the stall fallback (`0` disables) |
+| `TORRENT_RECONCILE_MIN_AGE_SECONDS` | `60` | grace window of the orphan reconcile: a `queued`/`published` row whose torrent the client does not list fails with `torrent_missing` only after this long in its state. `0` is legal and fails a row the executor has not added yet; neither deployment sets it. A row whose durable `download.queued` outbox is still `pending` is never failed as an orphan (spec 59) |
 | `OUTBOX_RETRY_BASE_MS` | `5000` | first backoff after a failed durable `download.queued` delivery (ms); each retry doubles up to `OUTBOX_RETRY_MAX_MS`; `next_attempt_at` is persisted so a restart keeps the delay. Positive integer; invalid fails the boot naming the variable (spec 59) |
 | `OUTBOX_RETRY_MAX_MS` | `3600000` | cap of the persisted exponential outbox backoff (ms); positive integer; invalid fails the boot naming the variable (spec 59) |
 | `OUTBOX_MAX_ATTEMPTS` | `20` | failed attempts before the outbox and queue row become `failed` (`last_error='hub_unavailable'`, visible to manual retry); positive integer; invalid fails the boot naming the variable (spec 59) |
@@ -744,7 +745,24 @@ both cases the affected rows keep their strikes untouched and no swap can follow
 `no_peers`/`idle`/`missing`, and `stopped` while incomplete, add one. A paused and incomplete
 torrent downloads nothing — the add command leaves it paused when metadata never arrived (T31.2) —
 so it is never health: `stopped` is the fix for a row that stayed `published` for days while every
-tick read it as good and zeroed its strikes (T39). At `TORRENT_WATCHDOG_STRIKES` the watchdog drops
+tick read it as good and zeroed its strikes (T39). While a healthy torrent is making progress
+(`rate_download > 0`) or already at/above 90%, strikes reset to 0. Under 90% with no progress for
+`TORRENT_WATCHDOG_STALL_SECONDS` (comparing consecutive probe snapshots), the watchdog runs the
+stall fallback (`torrent_stalled:<percent>%_<seconds>s`); `0` disables it.
+
+**Pack coverage preempts health (spec 62).** For every due row (`published` or `downloading`), the
+watchdog first reads the torrent's real file list and classifies it against the season's active
+requested episodes (`activeEpisodesForHash`). `not_ready` (`listFiles === []`, absent torrent or
+metadata still being fetched) leaves the row untouched. A pack missing or ambiguously naming an
+episode fails coverage with `pack_missing_episode:<n>` / `pack_ambiguous_episode:<n>`: the loop
+removes the torrent entry-only (`deleteLocalData:false`), attempts a fallback to the next covering
+candidate through `GrabService` (same chain, `excludeDownloadId` so `already_active` skips the row
+being replaced; the fallback grab does not blocklist the hash), or ends the row `failed` with the
+legible reason when no candidate exists. A torrent still needed by another active row/season is
+kept (hash-wide guard). Coverage failure preempts the health verdict and applies to rows already in
+`downloading` as well.
+
+At `TORRENT_WATCHDOG_STRIKES` the watchdog drops
 the torrent (Transmission removal, best effort) and picks the best remaining candidate for the
 row's episodes (the one selection rule, excluding the current and every hash the `blocklist`
 refuses for a non-transient reason; one refresh only when nothing usable is stored) and queues it

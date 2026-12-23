@@ -40,6 +40,12 @@ describe('nyaa-season-terms — franchise-specific season terms', () => {
       expect(terms).toContain('291 episodes');
     });
 
+    it('returns DBZ season 2 terms (AniList franchise season)', () => {
+      const terms = getFranchiseSeasonTerms('dragon ball z', 2);
+      expect(terms).toContain('1-291');
+      expect(terms).toContain('291 episodes');
+    });
+
     it('returns SAO S3 terms', () => {
       const terms = getFranchiseSeasonTerms('sword art online', 3);
       expect(terms).toContain('Alicization');

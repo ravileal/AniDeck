@@ -693,6 +693,111 @@ describe('QueueCoverageService.checkRow — fallback (Task 4)', () => {
 // never a false positive: not_ready stays not_ready, a complete pack is untouched.
 // =====================================================================================
 
+describe('QueueCoverageService.checkRow — downloading rows ("reanimação")', () => {
+  const WATCHDOG_OFF = { TORRENT_WATCHDOG: '0' };
+
+  /**
+   * "Reanimação" for rows already in `downloading`: a partially downloaded pack that does not serve
+   * the requested episode must fall back exactly like a `published` row, leaving no stuck download.
+   */
+  it('reanimates a downloading row whose pack misses an episode', async () => {
+    const dbzHash = sha1('pack-missing-e08-duplicate-e18');
+    const candidateHash = sha1('pack-missing-e08-duplicate-e18-down-candidate');
+    const dbzPreset = buildPreset('pack-missing-e08-duplicate-e18') as PresetScenario;
+    const fake = await startFake({
+      torrents: [
+        ...dbzPreset.torrents,
+        {
+          infoHash: candidateHash,
+          name: '[Group] Dragon Ball Z - S01E08',
+          files: [{ name: 'Dragon Ball Z - S01E08.mkv', length: 350_000_000 }],
+          status: 4,
+          peersConnected: 20,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const dbzSeries = await mkSeries(app, 'Dragon Ball Z');
+
+    await app.db.releases.insertMany([
+      {
+        seriesId: dbzSeries.id,
+        indexer: 'nyaa',
+        title: '[SubsPlease] Dragon Ball Z - 08 (1080p) [DOWNLOADING]',
+        guid: `https://nyaa.si/view/${9_000_000 + nextUid()}`,
+        infoHash: candidateHash,
+        size: 1_000_000_000,
+        seeders: 60,
+        category: 'Anime - English-translated',
+        parsed: { resolution: '1080p', season: 1, episodes: [8] },
+        score: 80,
+        verdict: 'accepted',
+        reasons: ['resolution_1080p'],
+      },
+    ]);
+
+    // ANTES: row is already downloading a pack that misses E08.
+    const row = await seedRow(app, {
+      seriesId: dbzSeries.id,
+      season: 1,
+      episodes: range(1, 26),
+      hash: dbzHash,
+      state: 'downloading',
+    });
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({ state: 'downloading' });
+
+    const outcome = await coverage(app).checkRow(row);
+
+    // DEPOIS: coverage fails with the legible reason and the row falls back to the candidate.
+    expect(outcome).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({
+      state: 'swapped',
+      lastError: 'torrent_swapped:pack_missing_episode:8',
+    });
+    const newRow = (await app.db.queue.list({ state: 'published' })).find(
+      (r) => r.id !== row.id && r.seriesId === dbzSeries.id,
+    );
+    expect(newRow?.infoHash).toBe(candidateHash);
+    expect(newRow?.episodes).toContain(8);
+    expect(
+      app.publisher.calls.some(
+        (c) => c.topic === 'download.queued' && c.payload.info_hash === candidateHash,
+      ),
+    ).toBe(true);
+
+    // Old downloading torrent is removed entry-only; the payload stays as cache.
+    const after = await fake.client.state();
+    expect(after.removed).toEqual([{ infoHash: dbzHash, deleteLocalData: false }]);
+    expect(await blocklistRows(app)).toEqual([]);
+  });
+
+  it('leaves a downloading row with a complete pack on the downloading path', async () => {
+    const hash = sha1('season-pack-12');
+    const fake = await startFake('season-pack-12');
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const series = await mkSeries(app, 'Complete Downloading Show');
+    const row = await seedRow(app, {
+      seriesId: series.id,
+      season: 1,
+      episodes: range(1, 12),
+      hash,
+      state: 'downloading',
+    });
+    const before = await fake.client.state();
+
+    const outcome = await coverage(app).checkRow(row);
+
+    expect(outcome).toEqual({ status: 'ok' });
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({
+      state: 'downloading',
+      lastError: null,
+    });
+    const after = await fake.client.state();
+    expect(after.removed).toEqual([]);
+    expect(snapshot(torrentOf(after, hash))).toEqual(snapshot(torrentOf(before, hash)));
+  });
+});
+
 describe('QueueCoverageService.checkRow — no false positive', () => {
   it('answers not_ready while metadata is withheld and never fails the row', async () => {
     const hash = sha1('metadata-delayed');

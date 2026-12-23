@@ -17,12 +17,12 @@ export interface FranchiseSeasonTerms {
 
 /** Known franchises with unique season identifiers (subtitle, episode range, etc.) */
 export const FRANCHISE_SEASON_TERMS: ReadonlyMap<string, FranchiseSeasonTerms> = new Map([
-  // Dragon Ball Z (AniList season 2 = DBZ, 291 episodes)
   [
     'dragon ball z',
     {
       seasonTerms: new Map([
-        [1, ['1-291', '291 episodes']], // AniList season 1 = DBZ (but DB is separate)
+        [1, ['1-291', '291 episodes']],
+        [2, ['1-291', '291 episodes']], // DBZ: AniList season 2, 1 alias
       ]),
     },
   ],

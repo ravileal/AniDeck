@@ -281,7 +281,11 @@ which stay retryable; the first two defer the row back to `downloading` until th
 or the requested episode files of a pack — actually land on disk). A later
 grab of a blocklisted infohash answers `409 {"error":"release_blocked"}`. "No peers right now"
 is transient too, so the watchdog never blocklists a hash for it (T39): the swap chain bounds
-the retries, and a release that lost its seeds for a few minutes can be grabbed again.
+the retries, and a release that lost its seeds for a few minutes can be grabbed again. A selected
+pack whose real file list misses or ambiguously names a requested episode (including for rows
+already `downloading`) is caught by the watchdog's pack coverage check (spec 62): the torrent entry
+is removed without deleting data and the row falls back to the next ranked candidate or ends
+`failed` with `pack_missing_episode:<n>` / `pack_ambiguous_episode:<n>`.
 
 ## Non-goals for v1
 

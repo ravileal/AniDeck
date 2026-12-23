@@ -247,19 +247,27 @@ Rules encoded around the table:
 A torrent that nobody seeds sits at 3 % forever, so the api probes it instead of waiting. The clock
 lives in the hub: the `torrent-watchdog-tick` activity publishes `torrent.watchdog.tick` every 60 s
 and delivers it to the api, which runs one pass at a time over the `published`/`downloading` rows
-older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, asks the hub's synchronous `POST /run` for the
-`torrent-health` of **all** their infohashes in one command (one disposable container per pass), and
-records each verdict snapshot plus a strike count. With nothing in `queued`/`published`/`downloading`
-a pass pauses the activity, and a grab or a retry resumes it; the boot reconciles the state so a
-restart never leaves the clock frozen. A hub failure is a failed probe, not a failure: strikes stay
-untouched and nothing is swapped — and only the rows a partial answer left out keep their strikes.
+older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS` (default 60). For every due row the pass first checks
+pack coverage (real torrent file list against the season's active episodes, spec 62): a missing or
+ambiguous episode preempts health, removes the torrent entry-only and falls back to the next ranked
+candidate or fails the row with `pack_missing_episode:<n>` / `pack_ambiguous_episode:<n>`; a torrent
+still used by another active row keeps the payload. Rows that pass coverage then get the hub's
+synchronous `POST /run` for the `torrent-health` of **all** their infohashes in one command (one
+disposable container per pass), and the verdict snapshot plus a strike count is recorded. Healthy
+rows at or above 90% or making progress reset strikes; below 90% with no progress for
+`TORRENT_WATCHDOG_STALL_SECONDS` (default 60, `0` disables) triggers the stall fallback. With
+nothing in `queued`/`published`/`downloading` a pass pauses the activity, and a grab or a retry
+resumes it; the boot reconciles the state so a restart never leaves the clock frozen. A hub failure
+is a failed probe, not a failure: strikes stay untouched and nothing is swapped — and only the rows
+a partial answer left out keep their strikes.
 
 `healthy`/`complete`/`stopped` reset the strikes; `no_peers`/`idle`/`missing` add one. At
-`TORRENT_WATCHDOG_STRIKES` the api removes the torrent, blocks its infohash, picks the best remaining
-candidate through the one selection rule, and queues it through `GrabService` (chain fields on the
-new row, old row `swapped`). Past `TORRENT_WATCHDOG_MAX_SWAPS` (or with no candidate) the old row
-fails with `no_healthy_peers` and the airing scan owns the episodes again. Every attempt lands in
-`download_swaps`, which backs both the chain history and the notification feed.
+`TORRENT_WATCHDOG_STRIKES` the api removes the torrent, picks the best remaining candidate through
+the one selection rule, and queues it through `GrabService` (chain fields on the new row, old row
+`swapped`). Past `TORRENT_WATCHDOG_MAX_SWAPS` (or with no candidate) the old row fails with
+`no_healthy_peers` and the airing scan owns the episodes again. A hash is never blocklisted for a
+transient health or coverage failure. Every attempt lands in `download_swaps`, which backs both the
+chain history and the notification feed.
 
 ## Storage layout
 

@@ -139,4 +139,75 @@ describe('REPRO: DBZ E08 Watchdog Coverage Failure', () => {
     expect(afterFake.torrents.map((t: any) => t.infoHash)).not.toContain(hash);
     expect(afterFake.removed).toEqual([{ infoHash: hash, deleteLocalData: false }]);
   }, 60000);
+
+  it('watchdog reanimates a downloading row whose pack misses E08', async () => {
+    const fake = await startFakeTransmissionServer({ scenario: 'pack-missing-e08-duplicate-e18' });
+    const app = await bootWith(fake, WATCHDOG_ENV);
+
+    const hash = '2b841902298e6f8ca42e06537c5a0216936c7fd4';
+    const series = await app.db.series.create({
+      anilistId: 999998,
+      titleRomaji: 'Dragon Ball Z Downloading',
+      format: 'TV',
+      rootFolder: '/library/Dragon Ball Z Downloading',
+      episodesTotal: 291,
+      monitored: true,
+    });
+    const [release] = await app.db.releases.insertMany([
+      {
+        seriesId: series.id,
+        indexer: 'nyaa',
+        title: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+        guid: 'https://nyaa.si/view/2186298',
+        infoHash: hash,
+        size: 37044092928,
+        seeders: 11,
+        category: 'Anime - English-translated',
+        parsed: {
+          resolution: '1080p',
+          season: 1,
+          episodes: Array.from({ length: 291 }, (_, i) => i + 1),
+          subs: 'eng',
+        },
+        score: 53,
+        verdict: 'accepted',
+        reasons: ['resolution_1080p'],
+      },
+    ]);
+    const created = await app.db.queue.create({
+      seriesId: series.id,
+      releaseId: release.id,
+      season: 1,
+      episodes: Array.from({ length: 26 }, (_, i) => i + 1),
+      magnet: `magnet:?xt=urn:btih:${hash}`,
+      torrentUrl: null,
+      infoHash: hash,
+    });
+    const published = await app.db.queue.transition(created.id, 'published', { lastError: null });
+    if (published === null) throw new Error('queue item disappeared while seeding');
+    const downloading = await app.db.queue.transition(published.id, 'downloading', {});
+    if (downloading === null) throw new Error('queue item disappeared while downloading');
+
+    const health = healthPortReturning({
+      [hash]: {
+        ...quietHealthyHealth,
+        statusName: 'downloading',
+        percent: 12,
+        rateDownload: 100,
+      },
+    });
+    const watchdog = app.app.get(TorrentWatchdogService);
+    (watchdog as any).health = health;
+
+    await watchdog.runOnce(new Date());
+
+    // Coverage preempts health even for rows already downloading.
+    const failedRow = await app.db.queue.findById(downloading.id);
+    expect(failedRow?.state).toBe('failed');
+    expect(failedRow?.lastError).toContain('pack_missing_episode:8');
+
+    const afterFake = await fake.client.state();
+    expect(afterFake.torrents.map((t: any) => t.infoHash)).not.toContain(hash);
+    expect(afterFake.removed).toEqual([{ infoHash: hash, deleteLocalData: false }]);
+  }, 60000);
 });

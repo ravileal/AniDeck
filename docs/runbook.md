@@ -382,10 +382,15 @@ stable fields:
 ### 3.7 The torrent watchdog (T28.3)
 
 The hub's `torrent-watchdog-tick` activity (60 s) delivers `torrent.watchdog.tick` to the api, which
-probes every in-flight torrent older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS` and swaps it when the
-hub's `torrent-health` keeps answering `no_peers`/`idle`/`missing` for `TORRENT_WATCHDOG_STRIKES`
-probes. The api pauses the activity when nothing is in flight, so a paused activity with an empty
-queue is the expected state — not a fault; a grab resumes it. Watch the clock, one chain and the feed:
+checks pack coverage first for every in-flight (`published` or `downloading`) torrent older than
+`TORRENT_WATCHDOG_MIN_AGE_SECONDS` (default 60) and then probes health, swapping when the hub's
+`torrent-health` keeps answering `no_peers`/`idle`/`missing` for `TORRENT_WATCHDOG_STRIKES` probes
+or when a download below 90% makes no progress for `TORRENT_WATCHDOG_STALL_SECONDS` (default 60).
+A coverage failure (missing/ambiguous episode) preempts health, removes the torrent entry-only and
+falls back to the next ranked candidate, or fails the row with `pack_missing_episode:<n>` /
+`pack_ambiguous_episode:<n>`. The api pauses the activity when nothing is in flight, so a paused
+activity with an empty queue is the expected state — not a fault; a grab resumes it. Watch the
+clock, one chain and the feed:
 
 ```bash
 curl -s 'http://127.0.0.1:8481/api/v1/queue/swaps?sinceHours=24' | python3 -m json.tool

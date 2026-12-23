@@ -6,7 +6,6 @@ import type { QueueItem } from '../db/types.js';
 import { activeEpisodesForHash, activeRowsForHash } from './active-episodes.js';
 import { classifyCoverage, coverageReason } from './pack-coverage.js';
 import type { EpisodeFileTarget } from './transmission.wanted.js';
-import { torrentBasename } from './transmission.wanted.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
 import type { TransmissionPort } from './transmission.port.js';
 import { TorrentSwapService, type CoverageSwapOptions } from './torrent-swap.service.js';
@@ -61,10 +60,6 @@ export class QueueCoverageService {
     if (infoHash === '') return { status: 'not_ready' };
     const hash = normaliseInfoHash(infoHash);
 
-    console.log(
-      `[COVERAGE DEBUG] checkRow called for item ${item.id}, hash ${hash}, season ${item.season}, episodes ${item.episodes}`,
-    );
-
     // If this hash was removed for coverage before, transition the row to failed
     // with the cached reason (the torrent is already gone, no candidate exists).
     const cachedReason = this.removedForCoverage.get(hash);
@@ -74,25 +69,12 @@ export class QueueCoverageService {
     }
 
     const files = await this.transmission.listFiles(hash);
-    console.log(`[COVERAGE DEBUG] listFiles returned ${files.length} files for hash ${hash}`);
     if (files.length === 0) return { status: 'not_ready' };
 
     const episodes = await activeEpisodesForHash(this.queue, hash, item.season);
-    console.log(
-      `[COVERAGE DEBUG] activeEpisodesForHash returned: ${JSON.stringify(episodes)} for hash ${hash}, season ${item.season}`,
-    );
     const targets: readonly EpisodeFileTarget[] = [{ season: item.season, episodes }];
-    console.log(`[COVERAGE DEBUG] targets: ${JSON.stringify(targets)}`);
-    console.log(
-      `[COVERAGE DEBUG] files count: ${files.length}, first few: ${files
-        .slice(0, 3)
-        .map((f) => torrentBasename(f.name))
-        .join(', ')}`,
-    );
     const verdict = classifyCoverage(files, targets);
-    console.log(`[COVERAGE DEBUG] classifyCoverage verdict: ${JSON.stringify(verdict)}`);
     const reason = coverageReason(verdict);
-    console.log(`[COVERAGE DEBUG] coverageReason: ${reason}`);
     if (reason === null) return { status: 'ok' };
 
     // Coverage failure: before removing the torrent, check if ANY OTHER active row
