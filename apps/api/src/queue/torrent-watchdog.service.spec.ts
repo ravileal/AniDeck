@@ -188,7 +188,9 @@ const build = (
       byHash: new Map(hashes.map((hash) => [hash, answer])),
     };
   });
-  const swap = vi.fn(async () => (options.swapKept ? null : { id: 'swap-1' }));
+  const swap = vi.fn(async (_item, _health) => {
+    return options.swapKept ? null : { id: 'swap-1' };
+  });
   const swaps = { swap } as unknown as TorrentSwapService;
 
   const wake = vi.fn(async () => undefined);

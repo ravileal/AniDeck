@@ -34,6 +34,16 @@ export interface CoverageSwapOptions {
   failOnNoCandidate: boolean;
 }
 
+/** Options for the stall-aware swap path (progress-based fallback). */
+export interface StallSwapOptions {
+  /** The stall reason (e.g., 'torrent_stalled:45%_60s'). */
+  stallReason: string;
+  /** The download id of the row being replaced, so the fallback grab skips it in already_active check. */
+  excludeDownloadId: string;
+  /** When true, fail the row instead of keeping the torrent when no candidate is found. */
+  failOnNoCandidate: boolean;
+}
+
 /** A candidate release plus the episodes of the dropped row it can actually serve. */
 interface Candidate {
   release: ReleaseDto;
@@ -238,6 +248,93 @@ export class TorrentSwapService {
       this.logger.warn(`could not grab a replacement for download ${item.id}: ${describe(error)}`);
       if (failOnNoCandidate) {
         await this.queue.transition(item.id, 'failed', { lastError: coverageReason });
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Stall-aware swap (progress-based fallback): used when a healthy torrent shows no download
+   * progress for the configured stall threshold and is below 90%.
+   * Unlike the health-based swap, this path:
+   * - Does NOT check health verdicts; the stall is definitive.
+   * - Passes `excludeDownloadId` so the fallback grab skips the row being replaced.
+   * - When `failOnNoCandidate` is true, transitions the row to `failed` with the stall reason.
+   * - Does NOT blocklist the dropped hash (transient stall is never a permanent refusal).
+   */
+  async swapForStall(item: QueueItem, options: StallSwapOptions): Promise<DownloadSwap | null> {
+    const { stallReason, excludeDownloadId, failOnNoCandidate } = options;
+    const now = new Date().toISOString();
+    const from = await this.provenance(item);
+
+    const candidate = await this.pickForCoverage(item); // Same candidate selection as coverage
+    if (candidate === null) {
+      if (failOnNoCandidate) {
+        this.logger.warn(
+          `no usable candidate for series ${item.seriesId} episodes ${item.episodes.join(',')}; ` +
+            `failing download ${item.id} with stall reason: ${stallReason}`,
+        );
+        await this.queue.transition(item.id, 'failed', { lastError: stallReason });
+        return null;
+      }
+      this.logger.warn(
+        `no usable candidate for series ${item.seriesId} episodes ${item.episodes.join(',')}; ` +
+          `keeping download ${item.id} and its torrent`,
+      );
+      return null;
+    }
+
+    const chainId = item.chainId ?? item.id;
+    try {
+      const outcome = await this.grabs.grab(
+        { releaseId: candidate.release.id, episodes: candidate.episodes },
+        {
+          chainId,
+          swapIndex: (item.swapIndex ?? 0) + 1,
+          swapReason: stallReason,
+          excludeDownloadId,
+        },
+      );
+
+      const next =
+        (await this.queue.adoptIntoChain(outcome.item.id, {
+          chainId,
+          swapIndex: (item.swapIndex ?? 0) + 1,
+          swapReason: stallReason,
+        })) ?? outcome.item;
+
+      // Remove the old torrent entry-only (deleteLocalData: false — payload stays as cache).
+      if (item.infoHash !== null && item.infoHash.trim() !== '') {
+        await this.removeTorrent(item.infoHash);
+      }
+      await this.queue.transition(item.id, 'swapped', {
+        lastError: `${TORRENT_SWAPPED}:${stallReason}`,
+      });
+      this.logger.log(
+        `swapped download ${item.id} (${stallReason}) for ${next.id} ` +
+          `on release ${candidate.release.id}`,
+      );
+
+      return this.queue.recordSwap({
+        downloadId: item.id,
+        nextDownloadId: next.id,
+        seriesId: item.seriesId,
+        season: item.season,
+        episodes: [...item.episodes],
+        fromInfoHash: item.infoHash,
+        fromTitle: from.title,
+        fromIndexer: from.indexer,
+        toInfoHash: candidate.release.infoHash,
+        toTitle: candidate.release.title,
+        toIndexer: candidate.release.indexer,
+        reason: stallReason,
+        details: { stallReason },
+        createdAt: now,
+      });
+    } catch (error) {
+      this.logger.warn(`could not grab a replacement for download ${item.id}: ${describe(error)}`);
+      if (failOnNoCandidate) {
+        await this.queue.transition(item.id, 'failed', { lastError: stallReason });
       }
       return null;
     }

@@ -21,6 +21,7 @@ import { TORRENT_HEALTH_PORT } from './torrent-health.port.js';
 import type { TorrentHealthPort } from './torrent-health.port.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
 import type { TransmissionPort } from './transmission.port.js';
+import { parseTorrentHealthSnapshot } from './dto/torrent-health.dto.js';
 
 /** States that mean "a download is on the way": any of them keeps the hub clock awake (T28.5). */
 export const IN_FLIGHT_STATES = ['queued', 'published', 'downloading'] as const;
@@ -49,14 +50,24 @@ export const JUDGEMENT_TALLY: Readonly<Record<Judgement, { probed: number; swaps
 
 const nextStrikes = (bad: boolean, row: QueueItem): number => (bad ? (row.strikes ?? 0) + 1 : 0);
 
+/** Minimum percent to consider a torrent "almost done" and exempt from stall fallback. */
+const ALMOST_DONE_PERCENT = 90;
+
+/** Fallback reason prefix for stall-based swaps. */
+export const TORRENT_STALLED = 'torrent_stalled';
+
 /**
  * The torrent watchdog (T28.3), clocked by the hub (T28.5): one delivery, one pass, no timer here.
  * It sleeps when nothing is in flight and wakes on a grab or boot. At most one pass runs at a time;
  * rows whose torrent left the client fail before any judgement (T-orphan). One batch probes all due
- * hashes (T30.1). `healthy`/`complete`/`stopped` at 100% reset strikes, and a finished torrent on
- * an import-eligible row goes through `QueueEventService.complete()`; bad verdicts accrue strikes,
- * swap at the threshold or fail once the chain is exhausted. `null` probes and paused rows (T43)
- * change nothing. A throw is logged and never pauses the clock.
+ * hashes (T30.1).
+ *
+ * Strategy:
+ * - Coverage failure (missing/ambiguous episode) → immediate fallback via QueueCoverageService
+ * - Healthy torrent with progress (rateDownload > 0) → reset strikes, update healthDetails
+ * - Healthy torrent at >= 90% → reset strikes, update healthDetails
+ * - Healthy torrent < 90% with no progress for TORRENT_WATCHDOG_STALL_SECONDS → fallback swap
+ * - Bad verdict (no_peers, idle, missing, stopped<100%) → accrue strikes, swap at threshold
  */
 @Injectable()
 export class TorrentWatchdogService implements OnModuleInit {
@@ -261,55 +272,128 @@ export class TorrentWatchdogService implements OnModuleInit {
     // S56: a download the probe calls healthy but has not seen move (rate 0, idle past the
     // stall threshold) accrues strikes like a bad verdict.
     const bad = isBadHealth(health) || isStalledDownload(health);
-    const strikes = nextStrikes(bad, row);
+
+    // Read previous health snapshot for progress comparison.
+    const prevHealth =
+      row.healthDetails !== null && row.healthDetails !== undefined
+        ? parseTorrentHealthSnapshot(row.healthDetails)
+        : null;
+
+    // Progress tracking logic:
+    // - If percent >= 90%: almost done, reset strikes, update healthDetails
+    // - If rateDownload > 0: progress made, reset strikes, update healthDetails
+    // - If healthy (not bad) but no progress: check stall threshold
+    // - If bad verdict: accrue strikes as before
+
+    let strikes = nextStrikes(bad, row);
+    let judgement: Judgement = 'probed';
+
+    // Finished torrent (100%): domain work, no hub event.
+    if (isFinished(row, health)) {
+      const hash = (row.infoHash ?? '').trim();
+      const name = (await this.transmission.listFiles(hash))[0]?.name.split('/')[0];
+      const dir = this.config.downloadsPath;
+      // Update health with zero strikes for finished torrent BEFORE complete,
+      // so the snapshot reflects the final state.
+      strikes = 0;
+      const updated = await this.queue.updateHealth(row.id, {
+        verdict: health.verdict,
+        checkedAt: now.toISOString(),
+        details: { ...health },
+        strikes,
+      });
+      if (updated !== null) {
+        await this.events.complete({ download_id: updated.id, hash, name, dir });
+      }
+      return 'probed';
+    }
+
+    // published -> downloading transition when probe witnesses progress.
+    // Use the current row reference (may have been updated by updateHealth above).
+    if (row.state === 'published' && (health.percent > 0 || health.rateDownload > 0)) {
+      await this.queue.transition(row.id, 'downloading', {});
+    }
+
+    // Progress tracking for healthy torrents.
+    if (!bad) {
+      const hasProgress = health.rateDownload > 0;
+      const almostDone = health.percent >= ALMOST_DONE_PERCENT;
+
+      if (hasProgress || almostDone) {
+        // Progress or almost done: reset strikes, update health snapshot.
+        strikes = 0;
+        judgement = 'probed';
+      } else {
+        // Healthy but no progress: check stall threshold.
+        const stallSeconds = this.config.torrentWatchdogStallSeconds;
+        if (stallSeconds > 0 && prevHealth !== null) {
+          const prevCheckedAt = new Date(row.healthCheckedAt ?? 0).getTime();
+          const nowMs = now.getTime();
+          const idleMs = nowMs - prevCheckedAt;
+          const prevRate = prevHealth.rateDownload ?? 0;
+
+          // Stall if no progress since last check and we've exceeded the stall window.
+          if (prevRate === 0 && health.rateDownload === 0 && idleMs >= stallSeconds * 1000) {
+            this.logger.warn(
+              `download ${row.id} stalled at ${health.percent}% for ${Math.round(idleMs / 1000)}s ` +
+                `(stall threshold: ${stallSeconds}s); triggering fallback swap`,
+            );
+            const stallReason = `${TORRENT_STALLED}:${Math.round(health.percent)}%_${stallSeconds}s`;
+            const swapped = await this.swaps.swapForStall(row, {
+              stallReason,
+              excludeDownloadId: row.id,
+              failOnNoCandidate: true,
+            });
+            if (swapped !== null) {
+              judgement = 'swap';
+            } else {
+              // No candidate: fail the row with stall reason.
+              await this.queue.transition(row.id, 'failed', { lastError: stallReason });
+              await this.recomputeWanted(row);
+              judgement = 'fail';
+            }
+          }
+        }
+      }
+    }
+
+    // Update health snapshot (always, so we have a baseline for next run).
     const updated = await this.queue.updateHealth(row.id, {
       verdict: health.verdict,
       checkedAt: now.toISOString(),
       details: { ...health },
       strikes,
     });
+
     // The row vanished between the probe and the write: there is nothing to judge or swap.
     if (updated === null) return 'none';
+
+    // Use the updated row for subsequent operations (the mock replaces the object reference).
     const current = updated;
 
-    // The probe is the only witness for a torrent already at 100%: domain work, no hub event.
-    if (isFinished(current, health)) {
-      const hash = (current.infoHash ?? '').trim();
-      const name = (await this.transmission.listFiles(hash))[0]?.name.split('/')[0];
-      const dir = this.config.downloadsPath;
-      await this.events.complete({ download_id: current.id, hash, name, dir });
-      return 'probed';
+    // Bad verdict path: accrue strikes, swap at threshold.
+    if (bad && judgement === 'probed') {
+      if (strikes < this.config.torrentWatchdogStrikes) return 'probed';
+
+      // S56 teto: cap is the ONLY health failure — chain exhausted at threshold has nowhere healthy left to go.
+      const chainId = current.chainId ?? current.id;
+      const performed = await this.queue.countSwapsInChain(chainId);
+      if (performed >= this.config.torrentWatchdogMaxSwaps) {
+        this.logger.warn(
+          `chain ${chainId} exhausted ${performed} swap(s); marking ${current.id} failed`,
+        );
+        await this.queue.transition(current.id, 'failed', { lastError: NO_HEALTHY_PEERS });
+        await this.recomputeWanted(current);
+        return 'fail';
+      }
+
+      const swapped = await this.swaps.swap(current, health);
+      if (swapped === null) return this.keepProbing(row, health, now);
+      await this.recomputeWanted(row);
+      return 'swap';
     }
 
-    // DL-13: o acompanhamento emite published -> downloading uma vez quando
-    // o probe testemunha progresso (percentual ou taxa) num item publicado
-    // com torrent em voo. O guarda de estado impede repetir por amostra e
-    // regredir; pausados nem chegam aqui (dueRows os exclui). Concluir so'
-    // no 100% segue no isFinished acima (DL-03).
-    if (current.state === 'published' && (health.percent > 0 || health.rateDownload > 0)) {
-      await this.queue.transition(current.id, 'downloading', {});
-    }
-
-    if (!bad || strikes < this.config.torrentWatchdogStrikes) return 'probed';
-
-    // S56 teto: this cap is the ONLY health failure — a chain that already performed the maximum
-    // number of real swaps and is still bad at the threshold has nowhere healthy left to go.
-    // A kept torrent records no swap, so it never consumes the cap and never reaches this branch.
-    const chainId = current.chainId ?? current.id;
-    const performed = await this.queue.countSwapsInChain(chainId);
-    if (performed >= this.config.torrentWatchdogMaxSwaps) {
-      this.logger.warn(
-        `chain ${chainId} exhausted ${performed} swap(s); marking ${current.id} failed`,
-      );
-      await this.queue.transition(current.id, 'failed', { lastError: NO_HEALTHY_PEERS });
-      await this.recomputeWanted(current);
-      return 'fail';
-    }
-
-    const swapped = await this.swaps.swap(current, health);
-    if (swapped === null) return this.keepProbing(current, health, now);
-    await this.recomputeWanted(current);
-    return 'swap';
+    return judgement;
   }
 
   /**

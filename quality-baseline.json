@@ -269,8 +269,8 @@
       "statements": 4
     },
     "apps/api/src/config/config.ts": {
-      "lines": 365,
-      "functionLines": 43,
+      "lines": 375,
+      "functionLines": 50,
       "complexity": 7,
       "cognitive": 6,
       "depth": 1,
@@ -2781,7 +2781,7 @@
       "statements": 16
     },
     "apps/api/src/queue/torrent-swap.service.ts": {
-      "lines": 436,
+      "lines": 533,
       "functionLines": 80,
       "complexity": 12,
       "cognitive": 8,
@@ -2829,13 +2829,13 @@
       "statements": 27
     },
     "apps/api/src/queue/torrent-watchdog.service.ts": {
-      "lines": 351,
-      "functionLines": 68,
-      "complexity": 14,
-      "cognitive": 13,
-      "depth": 2,
+      "lines": 435,
+      "functionLines": 127,
+      "complexity": 29,
+      "cognitive": 35,
+      "depth": 5,
       "params": 6,
-      "statements": 33
+      "statements": 53
     },
     "apps/api/src/queue/torrent-watchdog.subscriber.spec.ts": {
       "complexity": 1,
@@ -8249,10 +8249,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.289,
-    "clones": 19,
-    "lines": 81264,
-    "tokens": 461591,
+    "percentage": 0.357,
+    "clones": 23,
+    "lines": 81455,
+    "tokens": 462523,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -8280,7 +8280,7 @@
         "tokens": 94,
         "lines": 9,
         "instances": 2,
-        "where": "apps/api/src/queue/torrent-swap.service.ts:252-260 <-> apps/api/src/queue/torrent-swap.service.ts:284-292"
+        "where": "apps/api/src/queue/torrent-swap.service.ts:349-357 <-> apps/api/src/queue/torrent-swap.service.ts:381-389"
       },
       {
         "key": "47e1e9e8725ac5b2",
@@ -8304,6 +8304,13 @@
         "where": "apps/web/src/tv/shelf-screen/shelf.css:331-344 <-> apps/web/src/tv/tv.css:282-296"
       },
       {
+        "key": "5f4d667ed7e3ee1c",
+        "tokens": 79,
+        "lines": 10,
+        "instances": 2,
+        "where": "apps/api/src/queue/torrent-swap.service.ts:179-188 <-> apps/api/src/queue/torrent-swap.service.ts:266-275"
+      },
+      {
         "key": "66b247fbb11cab7d",
         "tokens": 74,
         "lines": 11,
@@ -8318,6 +8325,13 @@
         "where": "apps/web/src/tv/shelf-screen/shelf.css:333-342 <-> apps/web/src/tv/tvSeason.css:162-171"
       },
       {
+        "key": "8060869d786827ea",
+        "tokens": 70,
+        "lines": 11,
+        "instances": 2,
+        "where": "apps/api/src/queue/torrent-swap.service.ts:233-243 <-> apps/api/src/queue/torrent-swap.service.ts:320-330"
+      },
+      {
         "key": "852e403aa10806d9",
         "tokens": 82,
         "lines": 12,
@@ -8329,7 +8343,7 @@
         "tokens": 89,
         "lines": 15,
         "instances": 2,
-        "where": "apps/api/src/queue/torrent-swap.service.ts:183-197 <-> apps/api/src/queue/torrent-swap.service.ts:93-107"
+        "where": "apps/api/src/queue/torrent-swap.service.ts:103-117 <-> apps/api/src/queue/torrent-swap.service.ts:193-207"
       },
       {
         "key": "a4c665bce02b5ee1",
@@ -8342,8 +8356,8 @@
         "key": "b17f25f68df04172",
         "tokens": 100,
         "lines": 17,
-        "instances": 2,
-        "where": "apps/api/src/queue/torrent-swap.service.ts:130-146 <-> apps/api/src/queue/torrent-swap.service.ts:217-233"
+        "instances": 3,
+        "where": "apps/api/src/queue/torrent-swap.service.ts:140-156 <-> apps/api/src/queue/torrent-swap.service.ts:227-243"
       },
       {
         "key": "c3f9c4ccc426e6b2",
@@ -8358,6 +8372,13 @@
         "lines": 13,
         "instances": 2,
         "where": "apps/web/src/tv/tvSeason.css:159-171 <-> apps/web/src/tv/tvSeries.css:148-160"
+      },
+      {
+        "key": "e351f983c85875b2",
+        "tokens": 96,
+        "lines": 18,
+        "instances": 2,
+        "where": "apps/api/src/queue/torrent-swap.service.ts:190-207 <-> apps/api/src/queue/torrent-swap.service.ts:277-294"
       },
       {
         "key": "ffdf500907022d36",

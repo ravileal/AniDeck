@@ -435,6 +435,7 @@ const config = {
   torrentWatchdogStrikes: 2,
   torrentWatchdogMaxSwaps: 2,
   torrentWatchdogProbeTimeoutMs: 20_000,
+  torrentWatchdogStallSeconds: 60,
   torrentReconcileMinAgeSeconds: 180,
   playerEnabled: false,
   playerUrl: '',

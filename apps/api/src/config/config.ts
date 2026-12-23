@@ -39,11 +39,12 @@ export const CONFIG_DEFAULTS = Object.freeze({
   libraryScanOnBoot: true,
   logLevel: 'info' as LogLevel,
   torrentWatchdog: true,
-  torrentWatchdogMinAgeSeconds: 180,
+  torrentWatchdogMinAgeSeconds: 60,
   torrentWatchdogStrikes: 2,
   torrentWatchdogMaxSwaps: 2,
   torrentWatchdogProbeTimeoutMs: 20_000,
-  torrentReconcileMinAgeSeconds: 180,
+  torrentWatchdogStallSeconds: 60,
+  torrentReconcileMinAgeSeconds: 60,
   /** T36: the liveplay player is opt-in per stack; `PLAYER_ENABLED=0` answers 503 on every playback. */
   playerEnabled: false,
   /** Public player origin the web embeds; empty means "the bundle has to know it" (VITE_PLAYER_URL). */
@@ -104,6 +105,8 @@ export interface AppConfig {
   readonly torrentWatchdogMaxSwaps: number;
   /** Budget of one synchronous `POST /run` call to the hub. */
   readonly torrentWatchdogProbeTimeoutMs: number;
+  /** No-progress threshold (seconds) before triggering a fallback swap on a healthy torrent. */
+  readonly torrentWatchdogStallSeconds: number;
   /** How long a `queued`/`published` row may be missing from the client before it fails. */
   readonly torrentReconcileMinAgeSeconds: number;
   /** T36: whether the playback routes answer at all (`PLAYER_ENABLED=1` on a stack with a player). */
@@ -190,7 +193,7 @@ const readWatchdogSection = (env: ConfigEnv, problems: string[]) => {
     key: 'TORRENT_WATCHDOG_MIN_AGE_SECONDS',
     fallback: CONFIG_DEFAULTS.torrentWatchdogMinAgeSeconds,
     min: 0,
-    max: 86_400,
+    max: 60,
   });
   const torrentWatchdogStrikes = readInteger(env, problems, {
     key: 'TORRENT_WATCHDOG_STRIKES',
@@ -210,11 +213,17 @@ const readWatchdogSection = (env: ConfigEnv, problems: string[]) => {
     min: 1_000,
     max: 120_000,
   });
+  const torrentWatchdogStallSeconds = readInteger(env, problems, {
+    key: 'TORRENT_WATCHDOG_STALL_SECONDS',
+    fallback: CONFIG_DEFAULTS.torrentWatchdogStallSeconds,
+    min: 0,
+    max: 300,
+  });
   const torrentReconcileMinAgeSeconds = readInteger(env, problems, {
     key: 'TORRENT_RECONCILE_MIN_AGE_SECONDS',
     fallback: CONFIG_DEFAULTS.torrentReconcileMinAgeSeconds,
     min: 0,
-    max: 86_400,
+    max: 60,
   });
 
   return {
@@ -223,6 +232,7 @@ const readWatchdogSection = (env: ConfigEnv, problems: string[]) => {
     torrentWatchdogStrikes,
     torrentWatchdogMaxSwaps,
     torrentWatchdogProbeTimeoutMs,
+    torrentWatchdogStallSeconds,
     torrentReconcileMinAgeSeconds,
   };
 };

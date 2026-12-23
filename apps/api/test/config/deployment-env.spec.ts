@@ -475,14 +475,24 @@ const BOOT_SCAN_SAFE: SafeDefault = {
 };
 
 /**
- * T-orphan — neither stack sets it, and both should behave the same way: a row whose torrent has
- * been absent from the client for three minutes is not coming back, and `0` would accuse a row the
+ * T-orphan — neither stack sets it, and both stacks should behave the same way: a row whose torrent has
+ * been absent from the client for one minute is not coming back, and `0` would accuse a row the
  * executor has not added yet.
  */
 const RECONCILE_WINDOW_SAFE: SafeDefault = {
   field: 'torrentReconcileMinAgeSeconds',
-  value: 180,
-  why: 'the 180 s grace window is the behaviour both stacks want; `0` would fail a row the executor has not added yet',
+  value: 60,
+  why: 'the 60 s grace window is the behaviour both stacks want; `0` would fail a row the executor has not added yet',
+};
+
+/**
+ * Stall threshold — neither stack sets it, and both should behave the same way: a healthy torrent
+ * that shows no download progress for one minute and is below 90% triggers a fallback swap.
+ */
+const STALL_WINDOW_SAFE: SafeDefault = {
+  field: 'torrentWatchdogStallSeconds',
+  value: 60,
+  why: '60 s no-progress threshold matches the min-age default; `0` disables stall-based swaps',
 };
 
 /** Spec 59 — the durable outbox defaults are the documented retry behaviour both stacks boot on. */
@@ -510,6 +520,7 @@ const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> 
     OUTBOX_RETRY_BASE_MS: OUTBOX_BASE_SAFE,
     OUTBOX_RETRY_MAX_MS: OUTBOX_MAX_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
+    TORRENT_WATCHDOG_STALL_SECONDS: STALL_WINDOW_SAFE,
   },
   production: {
     CORS_ORIGINS: CORS_SAFE,
@@ -519,6 +530,7 @@ const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> 
     OUTBOX_RETRY_BASE_MS: OUTBOX_BASE_SAFE,
     OUTBOX_RETRY_MAX_MS: OUTBOX_MAX_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
+    TORRENT_WATCHDOG_STALL_SECONDS: STALL_WINDOW_SAFE,
     // Opt-in and documented, never enabled by the stack that ships: the media server has no library
     // pointed at it, so a value here would only create names nothing reads.
     MEDIA_LINKS_DIR: MEDIA_LINKS_SAFE,
@@ -877,7 +889,7 @@ if (PRODUCTION !== null) {
 describe('the census', () => {
   it('counts every variable the api reads, and where it reads it', () => {
     // 31 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
-    expect(CONFIG_KEYS).toHaveLength(31);
+    expect(CONFIG_KEYS).toHaveLength(32);
     expect(CONFIG_KEYS).toEqual(
       expect.arrayContaining([
         'ANIME_INPLACE',
