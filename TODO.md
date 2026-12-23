@@ -422,9 +422,37 @@ linha em substituição e remoção season-scoped de torrent compartilhado em
         EXIT=0. `node scripts/gate.sh` → **`GATE: PASS`** (8/10; player-contract e visual
         skipped por ambiente). Observação pré-existente (não tocada): warning de chave duplicada
         `torrent_path` em `test/series/delete.spec.ts:170`.
-- [ ] PC-3 — `QueueCoverageService.checkRow` (`coverage.service.ts`): falha legível da linha sem
+- [x] PC-3 — `QueueCoverageService.checkRow` (`coverage.service.ts`): falha legível da linha sem
       blocklist global; `not_ready` nunca falha; remoção entry-only do torrent pausado; testes
-      sobre o harness fake (`coverage.fallback.spec.ts`) — status: pending
+      sobre o harness fake (`coverage.fallback.spec.ts`) — status: done
+      - Commit `ce47b278`: `coverage.service.ts` + `coverage.fallback.spec.ts` + registro no
+        `app.module.ts` (+2 linhas: import e provider) + `quality-baseline.json` (app.module.ts
+        130→132, justificado no corpo do commit). `checkRow(item)`: `listFiles(hash)` → `[]` vira
+        `not_ready` (nunca falha, nunca remove); senão `classifyCoverage` com target
+        SINGLE-season (`{ season: item.season, episodes: activeEpisodesForHash(hash, season) }` —
+        resolve o achado carry-over do review do Task 2: a cobertura de uma linha nunca depende
+        dos arquivos de outra temporada); `coverageReason` não-nulo → `removeTorrent(hash, false)`
+        (entry-only, payload fica como cache) + veredito legível `failed`/`ambiguous` com o motivo.
+        Sem blocklist global; a transição `failed`/`swapped` da linha e o fallback grab são do
+        Task 4 — o serviço nunca escreve a linha da fila.
+      - RED medido: (1) `Cannot find module '../../src/queue/coverage.service.js'` (1 suite falhou,
+        0 testes); (2) com stub `checkRow → ok` registrado: **6 failed | 2 passed (8)** com
+        `expected { status: 'ok' } to deeply equal { status: 'failed', … }` (os 2 passes são os
+        guardas `ok`). GREEN: **8/8** focais (`nx test api --skip-nx-cache -- --run
+        test/queue/coverage.fallback.spec.ts`).
+      - Cobertura (positiva E negativa, antes/durante/depois): DBZ (291 arquivos, E08 ausente, E18
+        resolvido por v2) → `failed`/`pack_missing_episode:8`, remoção `deleteLocalData:false`,
+        vizinho byte-idêntico, blocklist vazio, linha própria ainda `published` (Task 3 não
+        transiciona); duplicado genuíno → `ambiguous`/`pack_ambiguous_episode:3`; metadata
+        atrasada → `not_ready` sem transição/remoção; pack completo → `ok` com um único
+        `torrent-get` (zero ops mutantes); season-scope (S02E01 nunca cobre S1E01; S01E05 cobre
+        S1E05) e union do hash compartilhado ({5,8} julgado junto; irmão sem o episódio pedido
+        reprova a linha).
+      - API completa com `--skip-nx-cache`: **185 passed | 1 skipped arquivos (186), 2236 passed |
+        1 skipped testes (2237)** (Task 2 era 2228; +8 novos). `node scripts/gate.sh` →
+        **`GATE: PASS`** (8/10; player-contract e visual skipped por ambiente). `quality` PASS com
+        baseline mínimo (só a linha do app.module.ts; o `--update --force` amplo foi revertido para
+        não tocar `pack-coverage.ts`, que o Task 2 manteve fora do baseline de propósito).
 - [ ] PC-4 — Fallback para o próximo candidato ranqueado + fix `already_active`
       (`excludeDownloadId` em `grab.service.ts`/`torrent-swap.service.ts`); sem candidato →
       `failed` com `pack_missing_episode:<n>`; characterization de swap atualizada — status: pending
