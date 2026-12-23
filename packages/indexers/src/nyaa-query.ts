@@ -53,17 +53,29 @@ export function buildNyaaMultiSubSearchTerm(title: string): string {
   return `${title} Multi`;
 }
 
+import { buildFranchiseSeasonSearchTerms } from './nyaa-season-terms.js';
+
 /**
  * The queries one search issues per category: the alias itself, then the season-qualified alias
  * when the caller knows the season, then the multi-sub term. Three requests per category at most —
  * one extra pass for the season and one for multi-sub — so a caller with four aliases still spends
  * three requests per category, not twelve (T15.1).
+ *
+ * Additionally, for known franchises, adds UNIQUE season subtitle terms (e.g., "Alicization" for SAO S3,
+ * "1-291" for DBZ) to reach packs the standard season term misses.
  */
 export function searchTerms(title: string, season: number | undefined): string[] {
   const terms = [title];
   if (season !== undefined && Number.isInteger(season) && season > 0) {
     const seasonTerm = buildNyaaSeasonSearchTerm(title, season);
     if (seasonTerm !== title) terms.push(seasonTerm);
+  }
+  // Add franchise-specific unique season subtitles (e.g., "Alicization", "1-291")
+  if (season !== undefined && Number.isInteger(season) && season > 0) {
+    const franchiseTerms = buildFranchiseSeasonSearchTerms(title, season);
+    for (const term of franchiseTerms) {
+      if (!terms.includes(term)) terms.push(term);
+    }
   }
   terms.push(buildNyaaMultiSubSearchTerm(title));
   return terms;

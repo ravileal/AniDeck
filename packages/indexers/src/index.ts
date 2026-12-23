@@ -43,6 +43,13 @@ export {
   buildNyaaSearchUrl,
   buildNyaaSeasonSearchTerm,
 } from './nyaa.js';
+
+export {
+  FRANCHISE_SEASON_TERMS,
+  getFranchiseKey,
+  getFranchiseSeasonTerms,
+  buildFranchiseSeasonSearchTerms,
+} from './nyaa-season-terms.js';
 export { NYAA_BROWSE_PAGE_SIZE, buildNyaaBrowseUrl, parseNyaaBrowsePage } from './nyaa-browse.js';
 export { TOKYOTOSHO_BASE_URL, TokyoToshoIndexer, buildTokyoToshoSearchUrl } from './tokyotosho.js';
 export type { ImplementedIndexerId, ResearchOnlyIndexer } from './registry.js';

@@ -174,8 +174,13 @@ export class TorrentWatchdogService implements OnModuleInit {
     let swaps = 0;
 
     if (due.length === 0) {
+      console.log(`[WATCHDOG DEBUG] No due rows for this tick`);
       return { ok: true, skipped: false, inFlight: rows.length, probed, swaps };
     }
+
+    console.log(
+      `[WATCHDOG DEBUG] Due rows: ${due.length} - ${due.map((r) => `${r.id} (${r.infoHash})`).join(', ')}`,
+    );
 
     // One probe for the whole pass: N rows cost one container, not N. A hub problem (null) leaves
     // every strike untouched; a hash the answer skips is that row's failed probe only.
@@ -198,7 +203,13 @@ export class TorrentWatchdogService implements OnModuleInit {
 
     for (const row of due) {
       // PC-5: Coverage check runs BEFORE health probe. A coverage failure preempts health.
+      console.log(
+        `[WATCHDOG DEBUG] Calling coverage.checkRow for row ${row.id}, hash ${row.infoHash}, season ${row.season}, episodes ${row.episodes}`,
+      );
       const coverageOutcome = await this.coverage.checkRow(row);
+      console.log(
+        `[WATCHDOG DEBUG] coverageOutcome for row ${row.id}: ${JSON.stringify(coverageOutcome)}`,
+      );
 
       if (coverageOutcome.status === 'not_ready') {
         // Torrent/metadata not ready yet — skip health probe, leave row alone.
@@ -248,6 +259,7 @@ export class TorrentWatchdogService implements OnModuleInit {
    * here — and before any probe could rewrite its reason with a health verdict.
    */
   private async inFlightRows(now: Date): Promise<QueueItem[]> {
+    console.log(`[WATCHDOG DEBUG] inFlightRows called`);
     // T-orphan: a row whose torrent left the client is not in flight, whatever its state says.
     // Reconciling before the list is built keeps the pass to one client read and makes the answer
     // honest for its two callers, the tick and the boot.
@@ -261,10 +273,14 @@ export class TorrentWatchdogService implements OnModuleInit {
       now,
     );
     const lists = await Promise.all(IN_FLIGHT_STATES.map((state) => this.queue.list({ state })));
-    return lists
+    const rows = lists
       .flat()
       .filter((row) => row.infoHash !== null && row.infoHash.trim() !== '')
       .filter((row) => !isPaused(row));
+    console.log(
+      `[WATCHDOG DEBUG] inFlightRows returning ${rows.length} rows: ${rows.map((r) => `${r.id} state=${r.state} hash=${r.infoHash}`).join(', ')}`,
+    );
+    return rows;
   }
 
   /** One verdict and its bookkeeping: persist, reset/accrue strikes, swap or fail at the threshold. */

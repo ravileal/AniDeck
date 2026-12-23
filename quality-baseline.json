@@ -2238,13 +2238,13 @@
       "statements": 24
     },
     "apps/api/src/queue/coverage.service.ts": {
-      "lines": 122,
-      "functionLines": 64,
+      "lines": 140,
+      "functionLines": 81,
       "complexity": 11,
       "cognitive": 9,
       "depth": 1,
       "params": 3,
-      "statements": 28
+      "statements": 35
     },
     "apps/api/src/queue/download-completed.controller.ts": {
       "lines": 33,
@@ -2829,7 +2829,7 @@
       "statements": 27
     },
     "apps/api/src/queue/torrent-watchdog.service.ts": {
-      "lines": 435,
+      "lines": 451,
       "functionLines": 127,
       "complexity": 29,
       "cognitive": 35,
@@ -7752,7 +7752,7 @@
       "statements": 1
     },
     "packages/indexers/src/index.ts": {
-      "lines": 156,
+      "lines": 163,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -7779,13 +7779,22 @@
       "statements": 8
     },
     "packages/indexers/src/nyaa-query.ts": {
-      "lines": 113,
+      "lines": 125,
+      "functionLines": 16,
+      "complexity": 10,
+      "cognitive": 11,
+      "depth": 3,
+      "params": 2,
+      "statements": 10
+    },
+    "packages/indexers/src/nyaa-season-terms.ts": {
+      "lines": 210,
       "functionLines": 9,
-      "complexity": 5,
-      "cognitive": 4,
+      "complexity": 3,
+      "cognitive": 3,
       "depth": 2,
       "params": 2,
-      "statements": 6
+      "statements": 5
     },
     "packages/indexers/src/nyaa.ts": {
       "lines": 214,
@@ -8249,10 +8258,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.357,
+    "percentage": 0.356,
     "clones": 23,
-    "lines": 81455,
-    "tokens": 462523,
+    "lines": 81718,
+    "tokens": 463633,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
