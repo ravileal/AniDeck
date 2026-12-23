@@ -39,3 +39,5 @@ Leia `/home/ravi/AGENTS-DEVELOPMENT.md` inteiro antes de comecar.
 - [ ] Documentação explica o que o fake é e o que não é, comandos reproduzíveis, schema de cenário, presets e matriz.
 - [ ] `node scripts/gate.sh` imprime `GATE: PASS`; `git diff --check` limpo; `TODO.md` com números reais e status `done`; commits locais em caminhos explícitos.
 - [ ] Nenhum código de produção, compose/deploy ou teste existente foi alterado para acomodar o fake.
+
+Harness usado pelo spec 62 (pack coverage fallback).

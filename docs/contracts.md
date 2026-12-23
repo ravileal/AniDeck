@@ -1249,6 +1249,15 @@ indexers returned no approved release and offers a fresh search, `409 release_bl
 api's stored blocklist reason, `409 already_active` says another download is already fetching that
 episode (T53), `502 indexers_unavailable` says the indexers did not answer, `503 player_disabled`
 says the player is off the air, and a transport/hub failure says the tracker/hub did not answer.
+**Pack coverage failures:** `pack_missing_episode:<n>` says the pack lacks the requested episode
+`<n>`; `pack_ambiguous_episode:<n>` says the pack has multiple files for episode `<n>` (no
+version rule resolves it). **Swap failures:** `torrent_swapped:pack_missing_episode:<n>` or
+`torrent_swapped:pack_ambiguous_episode:<n>` says the row was swapped due to coverage failure.
+**Watchdog failures:** `no_healthy_peers` says the chain exhausted its swaps with a bad torrent;
+`torrent_missing` says the client no longer has the torrent; `hub_unavailable` says the hub
+was unreachable. **User actions:** `cancelled_by_user` says the user cancelled. **Swap failures:**
+`torrent_swapped:<verdict>` says the row was swapped due to health verdict. **Orphan failure:**
+`torrent_missing` says the client no longer has the torrent. **User cancel:** `cancelled_by_user`.
 Every reason is its own sentence with its own next step, and the TV reads the **same** table (T53):
 one reason can never be two different sentences on two screens. An unmonitored episode is no longer
 a refusal: an explicit download always goes ahead (T53), and the `/watch` route — the one the TV's
