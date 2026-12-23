@@ -398,8 +398,12 @@ linha em substituição e remoção season-scoped de torrent compartilhado em
 
 ## Pack Coverage & Fallback
 
-- [ ] PC-1 — Worktree `feat/pack-coverage-fallback` (base `feat/fake-transmission`) + spec 62 +
-      seção do TODO + commit docs explícito — status: pending
+- [x] PC-1 — Worktree `feat/pack-coverage-fallback` (base `feat/fake-transmission`) + spec 62 +
+      seção do TODO + commit docs explícito — status: done
+      - Worktree `feat/pack-coverage-fallback` baseada em `feat/fake-transmission` (HEAD `d70e26cc`).
+      - Spec `spec/62-pack-coverage-fallback.md` com `Leia /home/ravi/AGENTS-DEVELOPMENT.md inteiro antes de começar.`
+      - Commit docs `47d13e0c`: spec 62 + cópia do plano + seção `## Pack Coverage & Fallback` no TODO.md.
+      - Gate: `GATE: PASS` (8/10).
 - [x] PC-2 — `classifyCoverage` puro (`apps/api/src/queue/pack-coverage.ts`): matcher
       compartilhado + regra de versão `vN` + `coverageReason`; testes RED→GREEN em
       `apps/api/test/queue/pack-coverage.spec.ts` (incluindo a forma DBZ: 291 arquivos, E08
