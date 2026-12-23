@@ -31,6 +31,7 @@ import { QueueStreamService } from './queue/queue.stream.service.js';
 import { SubtitleStatusController } from './queue/subtitle-status.controller.js';
 import { TorrentHealthAdapter } from './queue/torrent-health.adapter.js';
 import { TORRENT_HEALTH_PORT } from './queue/torrent-health.port.js';
+import { QueueCoverageService } from './queue/coverage.service.js';
 import { TorrentSwapService } from './queue/torrent-swap.service.js';
 import { TorrentWatchdogService } from './queue/torrent-watchdog.service.js';
 import { TorrentWatchdogSubscriber } from './queue/torrent-watchdog.subscriber.js';
@@ -109,6 +110,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     // by `torrent.watchdog.tick` and `TorrentWatchdogClock` is the only writer of that activity.
     { provide: HUB_COMMAND_PORT, useClass: HubCommandClient },
     { provide: TORRENT_HEALTH_PORT, useClass: TorrentHealthAdapter },
+    QueueCoverageService,
     TorrentSwapService,
     TorrentWatchdogService,
     // T6.2: the real importer and the modules it asks (T4.3 shipped `StubImporter` behind the port).
