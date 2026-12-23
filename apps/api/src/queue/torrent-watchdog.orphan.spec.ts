@@ -109,12 +109,21 @@ const build = (rows: QueueItem[], options: { held?: string[] | Error; since?: st
   const health = { probe } as unknown as TorrentHealthPort;
   const swaps = { swap: vi.fn(async () => ({ id: 'swap-1' })) } as unknown as TorrentSwapService;
   const clock = { wake: vi.fn(async () => undefined), sleep: vi.fn(async () => undefined) };
+  const coverage = {
+    checkRow: vi.fn().mockResolvedValue({ status: 'ok' }),
+    logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    removedForCoverage: new Map(),
+    queue: {},
+    transmission: {},
+    swap: {},
+  } as any; // eslint-disable-line @typescript-eslint/no-explicit-any
   const service = new TorrentWatchdogService(
     queue,
     health,
     swaps,
     clock as unknown as TorrentWatchdogClock,
     config(),
+    coverage,
   );
   // The client is property-injected on the real class; a directly built instance gets it here.
   Object.assign(service, { transmission });

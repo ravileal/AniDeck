@@ -18,6 +18,7 @@ import { NO_HEALTHY_PEERS, TorrentSwapService } from './torrent-swap.service.js'
 import type { TorrentHealthPort } from './torrent-health.port.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
+import { QueueCoverageService } from './coverage.service.js';
 import { JUDGEMENT_TALLY, TorrentWatchdogService } from './torrent-watchdog.service.js';
 
 /**
@@ -131,6 +132,7 @@ interface Harness {
     listFiles: ReturnType<typeof vi.fn>;
     removeTorrent: ReturnType<typeof vi.fn>;
   };
+  coverage: { checkRow: ReturnType<typeof vi.fn> };
 }
 
 const build = (
@@ -193,6 +195,15 @@ const build = (
   const sleep = vi.fn(async () => undefined);
   const clock = { wake, sleep } as unknown as TorrentWatchdogClock;
 
+  const coverage = {
+    checkRow: vi.fn().mockResolvedValue({ status: 'ok' }),
+    logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    removedForCoverage: new Map(),
+    queue: {},
+    transmission: {},
+    swap: {},
+  } as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
   const importer = {
     import: vi.fn(async (_item: QueueItem, _payload: DownloadCompletedPayload) => ({
       imported: true,
@@ -212,6 +223,7 @@ const build = (
     swaps,
     clock,
     options.config ?? config(),
+    coverage,
   );
   // T-orphan: the reconcile asks the client which torrents it holds. Here the client holds every
   // row this spec lists, so no case below is about a missing torrent by accident. The events seam
@@ -249,6 +261,7 @@ const build = (
     importer,
     publish,
     transmission,
+    coverage,
   };
 };
 
@@ -909,6 +922,10 @@ describe('TorrentWatchdogService module wiring', () => {
         { provide: TorrentWatchdogClock, useValue: { wake: harness.wake, sleep: harness.sleep } },
         { provide: APP_CONFIG, useValue: config() },
         { provide: TRANSMISSION_PORT, useValue: harness.transmission },
+        {
+          provide: QueueCoverageService,
+          useValue: { checkRow: vi.fn().mockResolvedValue({ status: 'ok' }) },
+        },
         {
           provide: QueueEventService,
           useFactory: () =>

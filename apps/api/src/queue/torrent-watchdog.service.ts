@@ -10,6 +10,7 @@ import type { QueueItem } from '../db/types.js';
 import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
 import { isFinished } from './queue.completion-recovery.js';
+import { QueueCoverageService } from './coverage.service.js';
 import { QueueEventService } from './queue.events.js';
 import { reconcileMissingTorrents } from './queue.reconcile.js';
 import { recomputeWantedAfterTerminal } from './active-episodes.js';
@@ -91,6 +92,7 @@ export class TorrentWatchdogService implements OnModuleInit {
     @Inject(TorrentSwapService) private readonly swaps: TorrentSwapService,
     @Inject(TorrentWatchdogClock) private readonly clock: TorrentWatchdogClock,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(QueueCoverageService) private readonly coverage: QueueCoverageService,
   ) {}
 
   /**
@@ -184,6 +186,23 @@ export class TorrentWatchdogService implements OnModuleInit {
     }
 
     for (const row of due) {
+      // PC-5: Coverage check runs BEFORE health probe. A coverage failure preempts health.
+      const coverageOutcome = await this.coverage.checkRow(row);
+
+      if (coverageOutcome.status === 'not_ready') {
+        // Torrent/metadata not ready yet — skip health probe, leave row alone.
+        continue;
+      }
+
+      if (coverageOutcome.status === 'failed' || coverageOutcome.status === 'ambiguous') {
+        // Coverage failure already handled by QueueCoverageService (swap or fail with legible reason).
+        // Count as a swap/fail in the tick tally.
+        swaps += 1;
+        probed += 1;
+        continue;
+      }
+
+      // coverageOutcome.status === 'ok' — proceed with health probe.
       const health = batch.byHash.get((row.infoHash ?? '').trim().toLowerCase());
       if (health === undefined) {
         this.logger.warn(
