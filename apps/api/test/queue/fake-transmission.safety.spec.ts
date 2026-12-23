@@ -657,14 +657,16 @@ describe('fake-transmission safety — cancel isolation (item 5)', () => {
 // =====================================================================================
 
 describe('fake-transmission safety — watchdog swap isolation (items 6 and 11)', () => {
-  // CHARACTERIZATION of the current swap path. The watchdog probes torrent A as `no_peers` and a
-  // healthier stored candidate exists, but the replacement grab is refused by
+  // CHARACTERIZATION of the HEALTH-BASED swap path (watchdog). The watchdog probes torrent A as
+  // `no_peers` and a healthier stored candidate exists, but the replacement grab is refused by
   // `GrabService.rejectEpisodeAlreadyActive`: the row being replaced is itself still active on that
   // episode, so `findActiveByEpisode` finds it and the grab throws `already_active`. The swap service
   // therefore answers null and KEEPS the torrent (the documented T39/S56 "keep instead of fail"
-  // contract) — no removal, no transition, no blocklist. The isolation invariants below hold
-  // regardless; the "keeps torrent A" assertions pin today's behaviour so the fallback plan sees the
-  // already_active asymmetry explicitly instead of rediscovering it.
+  // contract) — no removal, no transition, no blocklist.
+  //
+  // NOTE: This characterization describes the HEALTH path only. The COVERAGE path (Task 4) now passes
+  // `excludeDownloadId` to the grab, so a coverage failure will swap/fail instead of keeping the
+  // torrent. The isolation invariants below hold regardless of which path is taken.
   it('a bad torrent never touches the healthy neighbour and is kept, not failed', async () => {
     const hashA = sha1('safety-swap-a');
     const hashC = sha1('safety-swap-c');
@@ -741,8 +743,9 @@ describe('fake-transmission safety — watchdog swap isolation (items 6 and 11)'
     expect(storedA?.state).not.toBe('failed');
     expect(['downloading', 'published', 'swapped']).toContain(storedA?.state);
 
-    // CHARACTERIZATION (today's behaviour): the replacement grab is refused by already_active, so
+    // CHARACTERIZATION (health path behaviour): the replacement grab is refused by already_active, so
     // torrent A is KEPT and no replacement row/event for hashC is produced.
+    // The coverage path (Task 4) avoids this by passing excludeDownloadId.
     expect(after.torrents.map((torrent) => torrent.infoHash)).toContain(hashA);
     expect(after.removed).toEqual([]);
     expect(app.publisher.calls.filter((call) => call.topic === 'download.queued')).toEqual([]);

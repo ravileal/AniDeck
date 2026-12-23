@@ -16,6 +16,7 @@ import { TorrentSwapService } from './torrent-swap.service.js';
 import type { TorrentHealthPort } from './torrent-health.port.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import { TorrentWatchdogService } from './torrent-watchdog.service.js';
+import { QueueCoverageService } from './coverage.service.js';
 import type { TransmissionPort } from './transmission.port.js';
 
 /**
@@ -391,12 +392,16 @@ const makeWatchdog = (fake: FakeQueue, swapImpl: (item: QueueItem) => Promise<un
     wake: vi.fn(async () => undefined),
     sleep: vi.fn(async () => undefined),
   } as unknown as TorrentWatchdogClock;
+  const coverage = {
+    checkRow: vi.fn().mockResolvedValue({ status: 'ok' }),
+  } as unknown as QueueCoverageService;
   const service = new TorrentWatchdogService(
     fake.queue,
     { probe } as unknown as TorrentHealthPort,
     { swap } as unknown as TorrentSwapService,
     clock,
     config(),
+    coverage,
   );
   const publish = vi.fn(async () => ({ eventId: 88, status: 202 }));
   const transmission = makeTransmission();

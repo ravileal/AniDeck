@@ -2810,7 +2810,7 @@
       "cognitive": 3,
       "depth": 2,
       "params": 3,
-      "statements": 10
+      "statements": 11
     },
     "apps/api/src/queue/torrent-watchdog.rows.ts": {
       "lines": 65,
@@ -2829,13 +2829,13 @@
       "statements": 27
     },
     "apps/api/src/queue/torrent-watchdog.service.ts": {
-      "lines": 332,
-      "functionLines": 54,
+      "lines": 351,
+      "functionLines": 68,
       "complexity": 14,
-      "cognitive": 9,
+      "cognitive": 13,
       "depth": 2,
-      "params": 5,
-      "statements": 26
+      "params": 6,
+      "statements": 33
     },
     "apps/api/src/queue/torrent-watchdog.subscriber.spec.ts": {
       "complexity": 1,
@@ -8249,10 +8249,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.301,
+    "percentage": 0.3,
     "clones": 20,
-    "lines": 81197,
-    "tokens": 461419,
+    "lines": 81216,
+    "tokens": 461488,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

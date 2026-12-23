@@ -71,8 +71,14 @@ export const recomputeWantedAfterTerminal = async (
     const infoHash = terminated.infoHash?.trim() ?? '';
     if (infoHash === '') return;
     const normalised = normaliseInfoHash(infoHash);
-    const active = await activeEpisodesForHash(deps.queue, normalised, terminated.season);
-    if (active.length > 0) {
+
+    // PC-6: REMOVE decision is hash-wide — if ANY season has active rows, keep the torrent.
+    // The republish remains season-scoped (only the terminated row's season).
+    const activeThisSeason = await activeEpisodesForHash(deps.queue, normalised, terminated.season);
+    const activeAnySeason = await activeRowsForHash(deps.queue, normalised);
+
+    if (activeThisSeason.length > 0) {
+      // Season has active episodes: republish the season-scoped wanted set.
       if (deps.publisher === null || deps.publisher === undefined) {
         deps.warn(
           `no event publisher configured; wanted set of download ${terminated.id} not republished after its terminal transition`,
@@ -85,9 +91,9 @@ export const recomputeWantedAfterTerminal = async (
           download_id: terminated.id,
           info_hash: normalised,
           season: terminated.season,
-          episodes: [...active],
+          episodes: [...activeThisSeason],
         } satisfies DownloadEpisodesSelectedPayload,
-        { idempotencyKey: `${terminated.id}:files:e${active.join('-')}` },
+        { idempotencyKey: `${terminated.id}:files:e${activeThisSeason.join('-')}` },
       );
       if (published.eventId === null) {
         deps.warn(
@@ -96,6 +102,17 @@ export const recomputeWantedAfterTerminal = async (
       }
       return;
     }
+
+    // No active episodes in this season. Check if ANY other season has active rows.
+    if (activeAnySeason.length > 0) {
+      // Another season still needs this torrent: keep it, do not remove.
+      deps.warn(
+        `download ${terminated.id} season ${terminated.season} ended but torrent ${normalised} retained for other active season(s)`,
+      );
+      return;
+    }
+
+    // No active rows in ANY season: safe to remove the torrent entry-only.
     if (deps.transmission === null || deps.transmission === undefined) {
       deps.warn(
         `no download client configured; torrent entry of download ${terminated.id} not removed after its terminal transition`,
