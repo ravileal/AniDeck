@@ -3,7 +3,7 @@ import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
-import { activeEpisodesForHash } from './active-episodes.js';
+import { activeEpisodesForHash, activeRowsForHash } from './active-episodes.js';
 import { classifyCoverage, coverageReason } from './pack-coverage.js';
 import type { EpisodeFileTarget } from './transmission.wanted.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
@@ -59,9 +59,23 @@ export class QueueCoverageService {
     const reason = coverageReason(verdict);
     if (reason === null) return { status: 'ok' };
 
-    // Coverage failure: remove ONLY this torrent, entry-only (deleteLocalData false — the paused
-    // payload stays as cache). The row is then failed/swapped by Task 4; this service never writes
-    // the queue row, and never a global blocklist.
+    // Coverage failure: before removing the torrent, check if ANY OTHER active row
+    // (different row ID, any season) still depends on this hash. If so, keep the
+    // torrent (entry-only removal is skipped) but still return the coverage failure
+    // verdict/reason for Task 4.
+    const allActiveRows = await activeRowsForHash(this.queue, hash);
+    const otherActiveRows = allActiveRows.filter((row) => row.id !== item.id);
+    if (otherActiveRows.length > 0) {
+      this.logger.warn(
+        `download ${item.id} cannot be served by torrent ${hash} (${reason}); ` +
+          `torrent retained because ${otherActiveRows.length} other active row(s) still need it`,
+      );
+      return verdict.missing.length > 0
+        ? { status: 'failed', reason }
+        : { status: 'ambiguous', reason };
+    }
+
+    // No other active rows depend on this hash: safe to remove entry-only.
     await this.transmission.removeTorrent(hash, false);
     this.logger.warn(
       `download ${item.id} cannot be served by torrent ${hash} (${reason}); ` +

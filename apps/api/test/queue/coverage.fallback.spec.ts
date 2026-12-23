@@ -379,6 +379,90 @@ describe('QueueCoverageService.checkRow — season scope', () => {
 });
 
 // =====================================================================================
+// Cross-season isolation: a coverage failure in one season must NOT remove a torrent
+// that another season's active row still depends on. The verdict/reason is kept for
+// Task 4, but the torrent stays (entry-only removal is skipped).
+// =====================================================================================
+
+describe('QueueCoverageService.checkRow — cross-season isolation', () => {
+  it('keeps the torrent when S1 fails but S2 has an active row on the same hash', async () => {
+    const hash = sha1('shared-hash-two-seasons');
+    const fake = await startFake('shared-hash-two-seasons');
+    const app = await bootWith(fake);
+    const series = await mkSeries(app, 'Shared Seasons Show');
+    // ANTES: two rows on the same hash, different seasons. S1 asks episode 1 (absent),
+    // S2 asks episode 1 (present as S02E01). Both rows are published.
+    const rowS1 = await seedRow(app, {
+      seriesId: series.id,
+      season: 1,
+      episodes: [1],
+      hash,
+      state: 'published',
+    });
+    const rowS2 = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [1],
+      hash,
+      state: 'published',
+    });
+    const before = await fake.client.state();
+    const torrentBefore = snapshot(torrentOf(before, hash));
+
+    // S1 check: coverage fails (episode 1 missing in season 1), but S2 still needs the torrent.
+    const outcomeS1 = await coverage(app).checkRow(rowS1);
+
+    // DEPOIS: S1 gets the failure verdict for Task 4, but the torrent is NOT removed
+    // because S2's active row depends on it. S2's row and torrent survive byte-identical.
+    expect(outcomeS1).toEqual({ status: 'failed', reason: 'pack_missing_episode:1' });
+    const afterS1 = await fake.client.state();
+    expect(afterS1.removed).toEqual([]);
+    expect(afterS1.torrents.map((t) => t.infoHash)).toContain(hash);
+    expect(snapshot(torrentOf(afterS1, hash))).toEqual(torrentBefore);
+    await expect(app.db.queue.findById(rowS1.id)).resolves.toMatchObject({ state: 'published' });
+    await expect(app.db.queue.findById(rowS2.id)).resolves.toMatchObject({ state: 'published' });
+    expect(await blocklistRows(app)).toEqual([]);
+  });
+
+  it('keeps the torrent when S2 fails but S1 has an active row on the same hash', async () => {
+    const hash = sha1('shared-hash-two-seasons');
+    const fake = await startFake('shared-hash-two-seasons');
+    const app = await bootWith(fake);
+    const series = await mkSeries(app, 'Shared Seasons Show');
+    // ANTES: S1 asks episode 5 (present as S01E05), S2 asks episode 2 (absent).
+    const rowS1 = await seedRow(app, {
+      seriesId: series.id,
+      season: 1,
+      episodes: [5],
+      hash,
+      state: 'published',
+    });
+    const rowS2 = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [2],
+      hash,
+      state: 'published',
+    });
+    const before = await fake.client.state();
+    const torrentBefore = snapshot(torrentOf(before, hash));
+
+    // S2 check: coverage fails (episode 2 missing in season 2), but S1 still needs the torrent.
+    const outcomeS2 = await coverage(app).checkRow(rowS2);
+
+    // DEPOIS: S2 gets the failure verdict, torrent stays because S1's active row depends on it.
+    expect(outcomeS2).toEqual({ status: 'failed', reason: 'pack_missing_episode:2' });
+    const afterS2 = await fake.client.state();
+    expect(afterS2.removed).toEqual([]);
+    expect(afterS2.torrents.map((t) => t.infoHash)).toContain(hash);
+    expect(snapshot(torrentOf(afterS2, hash))).toEqual(torrentBefore);
+    await expect(app.db.queue.findById(rowS1.id)).resolves.toMatchObject({ state: 'published' });
+    await expect(app.db.queue.findById(rowS2.id)).resolves.toMatchObject({ state: 'published' });
+    expect(await blocklistRows(app)).toEqual([]);
+  });
+});
+
+// =====================================================================================
 // Shared hash: the season's active union is what the torrent is judged on.
 // =====================================================================================
 
@@ -413,7 +497,7 @@ describe('QueueCoverageService.checkRow — shared hash union', () => {
     expect(after.torrents.map((torrent) => torrent.infoHash)).toContain(hash);
   });
 
-  it("fails a row whose sibling's episode the shared pack cannot serve", async () => {
+  it("fails a row whose sibling's episode the shared pack cannot serve, but keeps the torrent for the sibling", async () => {
     const hash = sha1('shared-hash-partial');
     const fake = await startFake({
       torrents: [
@@ -436,22 +520,28 @@ describe('QueueCoverageService.checkRow — shared hash union', () => {
       hash,
       state: 'published',
     });
-    await seedRow(app, {
+    const rowB = await seedRow(app, {
       seriesId: series.id,
       season: 2,
       episodes: [8],
       hash,
       state: 'published',
     });
+    const before = await fake.client.state();
+    const torrentBefore = snapshot(torrentOf(before, hash));
 
     const outcome = await coverage(app).checkRow(rowA);
 
-    // DEPOIS: the torrent is judged on the union {5, 8}; episode 8 is missing, so even row A —
-    // whose own episode the pack serves — earns the legible failure, entry-only removal, no
-    // blocklist. (The sibling's own end-state is Task 4's; the torrent removal is hash-wide.)
+    // DEPOIS: the torrent is judged on the union {5, 8}; episode 8 is missing, so row A earns
+    // the legible failure. But the torrent is NOT removed because row B (same season, same hash)
+    // is still active and needs it. The verdict/reason is kept for Task 4; removal is skipped.
     expect(outcome).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
     const after = await fake.client.state();
-    expect(after.removed).toEqual([{ infoHash: hash, deleteLocalData: false }]);
+    expect(after.removed).toEqual([]);
+    expect(after.torrents.map((t) => t.infoHash)).toContain(hash);
+    expect(snapshot(torrentOf(after, hash))).toEqual(torrentBefore);
+    await expect(app.db.queue.findById(rowA.id)).resolves.toMatchObject({ state: 'published' });
+    await expect(app.db.queue.findById(rowB.id)).resolves.toMatchObject({ state: 'published' });
     expect(await blocklistRows(app)).toEqual([]);
   });
 });
