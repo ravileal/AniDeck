@@ -931,6 +931,12 @@ for (const deployment of DEPLOYMENTS) {
       }
     });
 
+    it('defaults the watchdog min age to the code default', () => {
+      const entry = deployment.api.get('TORRENT_WATCHDOG_MIN_AGE_SECONDS');
+      expect(entry, `${deployment.id} sets TORRENT_WATCHDOG_MIN_AGE_SECONDS`).toBeDefined();
+      expect(Number(effectiveValue(entry!))).toBe(CODE_DEFAULTS.torrentWatchdogMinAgeSeconds);
+    });
+
     it('hands ANIME_INPLACE to the api wherever it changes the downloader', () => {
       expect(unpinned(inPlaceFindings(deployment))).toEqual([]);
     });
