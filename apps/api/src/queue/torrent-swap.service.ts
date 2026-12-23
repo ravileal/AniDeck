@@ -19,6 +19,16 @@ export const NO_HEALTHY_PEERS = 'no_healthy_peers';
 /** `last_error` prefix of a row the watchdog replaced (the suffix is the verdict). */
 export const TORRENT_SWAPPED = 'torrent_swapped';
 
+/** Options for the coverage-aware swap path (Task 4). */
+export interface CoverageSwapOptions {
+  /** The coverage failure reason (e.g., 'pack_missing_episode:8'). */
+  coverageReason: string;
+  /** The download id of the row being replaced, so the fallback grab skips it in already_active check. */
+  excludeDownloadId: string;
+  /** When true, fail the row instead of keeping the torrent when no candidate is found. */
+  failOnNoCandidate: boolean;
+}
+
 /** A candidate release plus the episodes of the dropped row it can actually serve. */
 interface Candidate {
   release: ReleaseDto;
@@ -138,6 +148,124 @@ export class TorrentSwapService {
     }
   }
 
+  /**
+   * Coverage-aware swap (Task 4): used when a row's torrent cannot serve the episodes it claims.
+   * Unlike the health-based swap, this path:
+   * - Does NOT check health verdicts; the coverage failure is definitive.
+   * - Passes `excludeDownloadId` so the fallback grab skips the row being replaced.
+   * - When `failOnNoCandidate` is true, transitions the row to `failed` with the coverage reason
+   *   instead of keeping the torrent (the coverage failure is definitive, not transient).
+   * - Does NOT blocklist the dropped hash (T39: transient absence of episodes is never a permanent refusal).
+   */
+  async swapForCoverage(
+    item: QueueItem,
+    options: CoverageSwapOptions,
+  ): Promise<DownloadSwap | null> {
+    const { coverageReason, excludeDownloadId, failOnNoCandidate } = options;
+    const now = new Date().toISOString();
+    const from = await this.provenance(item);
+
+    const candidate = await this.pickForCoverage(item);
+    if (candidate === null) {
+      if (failOnNoCandidate) {
+        this.logger.warn(
+          `no usable candidate for series ${item.seriesId} episodes ${item.episodes.join(',')}; ` +
+            `failing download ${item.id} with coverage reason: ${coverageReason}`,
+        );
+        await this.queue.transition(item.id, 'failed', { lastError: coverageReason });
+        return null;
+      }
+      this.logger.warn(
+        `no usable candidate for series ${item.seriesId} episodes ${item.episodes.join(',')}; ` +
+          `keeping download ${item.id} and its torrent`,
+      );
+      return null;
+    }
+
+    const chainId = item.chainId ?? item.id;
+    try {
+      const outcome = await this.grabs.grab(
+        { releaseId: candidate.release.id, episodes: candidate.episodes },
+        {
+          chainId,
+          swapIndex: (item.swapIndex ?? 0) + 1,
+          swapReason: coverageReason,
+          excludeDownloadId,
+        },
+      );
+
+      const next =
+        (await this.queue.adoptIntoChain(outcome.item.id, {
+          chainId,
+          swapIndex: (item.swapIndex ?? 0) + 1,
+          swapReason: coverageReason,
+        })) ?? outcome.item;
+
+      // Remove the old torrent entry-only (deleteLocalData: false — payload stays as cache).
+      if (item.infoHash !== null && item.infoHash.trim() !== '') {
+        await this.removeTorrent(item.infoHash);
+      }
+      await this.queue.transition(item.id, 'swapped', {
+        lastError: `${TORRENT_SWAPPED}:${coverageReason}`,
+      });
+      this.logger.log(
+        `swapped download ${item.id} (${coverageReason}) for ${next.id} ` +
+          `on release ${candidate.release.id}`,
+      );
+
+      return this.queue.recordSwap({
+        downloadId: item.id,
+        nextDownloadId: next.id,
+        seriesId: item.seriesId,
+        season: item.season,
+        episodes: [...item.episodes],
+        fromInfoHash: item.infoHash,
+        fromTitle: from.title,
+        fromIndexer: from.indexer,
+        toInfoHash: candidate.release.infoHash,
+        toTitle: candidate.release.title,
+        toIndexer: candidate.release.indexer,
+        reason: coverageReason,
+        details: { coverageReason },
+        createdAt: now,
+      });
+    } catch (error) {
+      this.logger.warn(`could not grab a replacement for download ${item.id}: ${describe(error)}`);
+      if (failOnNoCandidate) {
+        await this.queue.transition(item.id, 'failed', { lastError: coverageReason });
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Pick the best candidate for a coverage failure.
+   * Unlike the health-based pick, this does NOT check health verdicts — any candidate
+   * that covers the episodes and isn't blocked is acceptable. The selection rule still
+   * applies (verdict, score, seeders, fetchedAt, id).
+   */
+  private async pickForCoverage(item: QueueItem): Promise<Candidate | null> {
+    const blocked = await this.queue.listBlockedInfoHashes(item.seriesId);
+    const excluded = new Set(blocked.map(normaliseInfoHash));
+    if (item.infoHash !== null && item.infoHash.trim() !== '') {
+      excluded.add(normaliseInfoHash(item.infoHash));
+    }
+
+    const stored = await this.releases.list(item.seriesId, { refresh: false });
+    const fromStored = chooseForCoverage(stored, item.episodes, excluded);
+    if (fromStored !== null) return fromStored;
+
+    try {
+      const refreshed = await this.releases.list(item.seriesId, { refresh: true });
+      return chooseForCoverage(refreshed, item.episodes, excluded);
+    } catch (error) {
+      this.logger.warn(
+        `release refresh failed while swapping for coverage download ${item.id}: ${describe(error)}`,
+      );
+      return null;
+    }
+  }
+
   /** Step 1: best-effort payload removal; a dead client must not cancel the swap. */
   private async removeTorrent(infoHash: string): Promise<void> {
     try {
@@ -180,6 +308,43 @@ export class TorrentSwapService {
     };
   }
 }
+
+/**
+ * One candidate for a coverage failure, using the single selection rule WITHOUT health checks.
+ * The lowest episode that still has a candidate decides the release; the grabbed episode list is
+ * the subset of the row's own list the release really provides. A release whose infohash is
+ * excluded is never an option.
+ */
+const chooseForCoverage = (
+  releases: readonly ReleaseDto[],
+  episodes: readonly number[],
+  excluded: ReadonlySet<string>,
+): Candidate | null => {
+  const usable = releases.filter(
+    (release) => release.infoHash === null || !excluded.has(normaliseInfoHash(release.infoHash)),
+  );
+  const ordered = [...new Set(episodes)].sort((left, right) => left - right);
+
+  for (const episode of ordered) {
+    const release = bestForEpisode(usable, episode, {
+      verdict: 'healthy',
+      found: true,
+      peersConnected: 10,
+      status: 4,
+      statusName: 'downloading',
+      percent: 100,
+      rateDownload: 0,
+      ageSeconds: 0,
+      idleSeconds: 0,
+      trackers: [],
+      reason: 'coverage',
+    } satisfies TorrentHealth);
+    if (release === null) continue;
+    const covered = ordered.filter((number) => providesEpisode(release, number));
+    return { release, episodes: covered.length === 0 ? [episode] : covered };
+  }
+  return null;
+};
 
 /**
  * One candidate for the dropped row's episodes, using the single selection rule.

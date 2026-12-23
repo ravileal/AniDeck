@@ -88,7 +88,13 @@ export class GrabService {
     // (`imported`/`importing`/`failed`/`cancelled`/`swapped`) never blocks it: the file it produced
     // is gone, or the user gave up on that attempt — and "baixar de novo" is exactly the request a
     // terminal row used to make impossible.
-    await this.rejectEpisodeAlreadyActive(release.seriesId, season, episodesOverride);
+    // Pass excludeDownloadId so a coverage fallback grab is not refused by the row being replaced.
+    await this.rejectEpisodeAlreadyActive(
+      release.seriesId,
+      season,
+      episodesOverride,
+      chain?.excludeDownloadId,
+    );
 
     const activeEpisodes = sortedUnique([
       ...(await activeEpisodesForHash(this.deps.database.queue, release.infoHash, season)),
@@ -184,11 +190,15 @@ export class GrabService {
    * grab keeps the bulk download's own per-episode skip rule, which already knows which episodes
    * are covered. The `state` and `downloadId` ride in the body so the screen can name the download
    * it found instead of a generic "já está na fila".
+   *
+   * When `excludeDownloadId` is provided, the row with that id is skipped — this allows a coverage
+   * fallback grab to replace its own row without being refused by `already_active`.
    */
   private async rejectEpisodeAlreadyActive(
     seriesId: number,
     season: number,
     requested: readonly number[] | undefined,
+    excludeDownloadId?: string,
   ): Promise<void> {
     if (requested === undefined) return;
     for (const episode of sortedUnique(requested)) {
@@ -198,6 +208,7 @@ export class GrabService {
         episode,
       );
       if (occupied === null) continue;
+      if (excludeDownloadId && occupied.id === excludeDownloadId) continue;
       throw new ConflictException({
         error: 'already_active',
         downloadId: occupied.id,

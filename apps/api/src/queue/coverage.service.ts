@@ -8,6 +8,7 @@ import { classifyCoverage, coverageReason } from './pack-coverage.js';
 import type { EpisodeFileTarget } from './transmission.wanted.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
 import type { TransmissionPort } from './transmission.port.js';
+import { TorrentSwapService, type CoverageSwapOptions } from './torrent-swap.service.js';
 
 /**
  * What `checkRow` decided about one row's torrent. `reason` is the legible failure string
@@ -19,12 +20,11 @@ export interface CoverageOutcome {
 }
 
 /**
- * The coverage pass (plan `2026-12-22-pack-coverage-fallback`, task 3): read a row's torrent REAL
+ * The coverage pass (plan `2026-12-22-pack-coverage-fallback`, tasks 3–4): read a row's torrent REAL
  * file list, classify it against the episodes still asked of that hash, and on a coverage failure
- * remove ONLY the paused torrent entry-only and answer a legible reason. No global blocklist row
- * is ever written — a coverage failure is row-local, this row's fallback only — and the row's own
- * `failed`/`swapped` transition and the fallback grab are Task 4's, so this service never writes
- * the queue row: it reads it and acts on the download client only.
+ * attempt a fallback swap to the next ranked candidate. If no candidate exists, fail the row with
+ * a legible reason. No global blocklist row is ever written — a coverage failure is row-local,
+ * this row's fallback only.
  *
  * `not_ready` is never a failure: an empty file list means the torrent is absent or its metadata
  * is still being fetched (the executor is working), so the row stays `published` and nothing is
@@ -35,20 +35,38 @@ export interface CoverageOutcome {
  * season's files (the multi-season episode-number collision the task 2 review flagged cannot leak
  * through here). The union is the whole active set of the hash for this row's season, so two rows
  * sharing one torrent see the same verdict.
+ *
+ * Cross-season isolation: before removing a torrent, we check if ANY other active row (any season)
+ * still depends on this hash. If so, the torrent is KEPT (entry-only removal skipped) but the
+ * coverage failure verdict/reason is still returned so the row can be failed/swapped by the caller.
+ *
+ * Sibling row tracking: when a torrent is removed for coverage, we track the hash so sibling rows
+ * (same hash, different season) that check later get the cached coverage reason instead of
+ * `not_ready` / `torrent_missing`.
  */
 @Injectable()
 export class QueueCoverageService {
   private readonly logger = new Logger(QueueCoverageService.name);
+  private readonly removedForCoverage = new Map<string, string>();
 
   constructor(
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
     @Inject(TRANSMISSION_PORT) private readonly transmission: TransmissionPort,
+    @Inject(TorrentSwapService) private readonly swap: TorrentSwapService,
   ) {}
 
   async checkRow(item: QueueItem): Promise<CoverageOutcome> {
     const infoHash = item.infoHash?.trim() ?? '';
     if (infoHash === '') return { status: 'not_ready' };
     const hash = normaliseInfoHash(infoHash);
+
+    // If this hash was removed for coverage before, transition the row to failed
+    // with the cached reason (the torrent is already gone, no candidate exists).
+    const cachedReason = this.removedForCoverage.get(hash);
+    if (cachedReason !== undefined) {
+      await this.queue.transition(item.id, 'failed', { lastError: cachedReason });
+      return { status: 'failed', reason: cachedReason };
+    }
 
     const files = await this.transmission.listFiles(hash);
     if (files.length === 0) return { status: 'not_ready' };
@@ -75,11 +93,27 @@ export class QueueCoverageService {
         : { status: 'ambiguous', reason };
     }
 
-    // No other active rows depend on this hash: safe to remove entry-only.
+    // No other active rows depend on this hash: attempt fallback swap.
+    const swapOptions: CoverageSwapOptions = {
+      coverageReason: reason,
+      excludeDownloadId: item.id,
+      failOnNoCandidate: true,
+    };
+
+    const swapResult = await this.swap.swapForCoverage(item, swapOptions);
+
+    if (swapResult !== null) {
+      // Swap succeeded: torrent was removed by swap service.
+      this.removedForCoverage.set(hash, reason);
+      return { status: 'failed', reason };
+    }
+
+    // No candidate found: remove the paused torrent entry-only and fail the row.
     await this.transmission.removeTorrent(hash, false);
+    this.removedForCoverage.set(hash, reason);
     this.logger.warn(
       `download ${item.id} cannot be served by torrent ${hash} (${reason}); ` +
-        `removed the paused entry only, the row ends by the fallback pass`,
+        `removed the paused entry only, the row ends with coverage failure`,
     );
     return verdict.missing.length > 0
       ? { status: 'failed', reason }

@@ -169,8 +169,8 @@ const seedRow = async (app: QueueTestApp, seed: RowSeed): Promise<QueueItem> => 
 // The coverage failure itself: legible verdict, entry-only removal, isolation, no blocklist.
 // =====================================================================================
 
-describe('QueueCoverageService.checkRow — coverage failure', () => {
-  it('removes only the paused torrent and answers the legible missing-episode reason', async () => {
+describe('QueueCoverageService.checkRow — coverage failure (integrated with Task 4 fallback)', () => {
+  it('removes the paused torrent, attempts fallback, and fails the row when no candidate exists', async () => {
     const dbzHash = sha1('pack-missing-e08-duplicate-e18');
     const neighbourHash = sha1('coverage-fallback-neighbour');
     const dbzPreset = buildPreset('pack-missing-e08-duplicate-e18') as PresetScenario;
@@ -226,15 +226,14 @@ describe('QueueCoverageService.checkRow — coverage failure', () => {
     });
     expect(await blocklistRows(app)).toEqual([]);
 
-    // Task 3 owns the verdict and the removal; the row's failed/swapped transition is Task 4's,
-    // so the row is left exactly as it was — still published, no error stamped yet.
+    // Task 4: fallback attempted, no candidate found, row ends failed with coverage reason.
     await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({
-      state: 'published',
-      lastError: null,
+      state: 'failed',
+      lastError: 'pack_missing_episode:8',
     });
   });
 
-  it('ends a genuine duplicate as ambiguous with the reason naming the episode', async () => {
+  it('ends a genuine duplicate as ambiguous, attempts fallback, and fails the row when no candidate exists', async () => {
     const hash = sha1('duplicate-same-episode');
     const fake = await startFake('duplicate-same-episode');
     const app = await bootWith(fake);
@@ -255,7 +254,438 @@ describe('QueueCoverageService.checkRow — coverage failure', () => {
     expect(after.removed).toEqual([{ infoHash: hash, deleteLocalData: false }]);
     expect(after.torrents.map((torrent) => torrent.infoHash)).not.toContain(hash);
     expect(await blocklistRows(app)).toEqual([]);
-    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({ state: 'published' });
+
+    // Task 4: fallback attempted, no candidate found, row ends failed with coverage reason.
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'pack_ambiguous_episode:3',
+    });
+  });
+});
+
+// =====================================================================================
+// Task 4: Fallback to next ranked candidate (swap) or fail with legible reason.
+// =====================================================================================
+
+describe('QueueCoverageService.checkRow — fallback (Task 4)', () => {
+  /**
+   * DBZ row with a stored healthier candidate covering E08:
+   * - title names the series, `verdict accepted`, `parsed.episodes` includes 8, seeders ≥ 10
+   * - `checkRow` → old row ends `swapped`, new row for candidate is `published`
+   * - `download.queued` published for candidate hash
+   * - old hash NOT in `blocklist`
+   * - different series' torrent/row in same fake untouched
+   */
+  it('swaps to a healthier candidate covering the missing episode', async () => {
+    const dbzHash = sha1('pack-missing-e08-duplicate-e18');
+    const candidateHash = sha1('pack-missing-e08-duplicate-e18-candidate');
+    const neighbourHash = sha1('coverage-fallback-neighbour');
+
+    // Build a scenario with the bad pack (missing E08) and a healthier candidate that has E08
+    const dbzPreset = buildPreset('pack-missing-e08-duplicate-e18') as PresetScenario;
+    const candidateFiles = range(1, 26).map((episode) => ({
+      name: `[King Cold] Dragon Ball Z 1-291 [BD 1080p]/Dragon Ball Z - S01E${String(episode).padStart(2, '0')}.mkv`,
+      length: 150_000_000 + episode * 1000,
+    }));
+    const fake = await startFake({
+      torrents: [
+        ...dbzPreset.torrents,
+        {
+          infoHash: candidateHash,
+          name: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+          files: candidateFiles,
+          status: 4,
+          peersConnected: 15,
+        },
+        {
+          infoHash: neighbourHash,
+          name: '[Group] Neighbour Show - S01E01',
+          files: [{ name: 'Neighbour Show - S01E01.mkv', length: 300_000_000 }],
+          status: 4,
+          peersConnected: 12,
+        },
+      ],
+    });
+    const app = await bootWith(fake);
+    const dbzSeries = await mkSeries(app, 'Dragon Ball Z');
+    const neighbourSeries = await mkSeries(app, 'Neighbour Show');
+
+    // Seed the bad release (missing E08) and a healthier candidate release (has E08, seeders ≥ 10)
+    const [badRelease] = await app.db.releases.insertMany([
+      {
+        seriesId: dbzSeries.id,
+        indexer: 'nyaa',
+        title: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+        guid: 'https://nyaa.si/view/1147',
+        infoHash: dbzHash,
+        size: 1_000_000_000,
+        seeders: 5, // low seeders
+        category: 'Anime - English-translated',
+        parsed: { resolution: '1080p', season: 1, episodes: range(1, 26) },
+        score: 55,
+        verdict: 'accepted',
+        reasons: [],
+      },
+      {
+        seriesId: dbzSeries.id,
+        indexer: 'nyaa',
+        title: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+        guid: 'https://nyaa.si/view/1148',
+        infoHash: candidateHash,
+        size: 1_000_000_000,
+        seeders: 15, // high seeders ≥ 10
+        category: 'Anime - English-translated',
+        parsed: { resolution: '1080p', season: 1, episodes: range(1, 26) },
+        score: 55,
+        verdict: 'accepted',
+        reasons: [],
+      },
+    ]);
+    if (badRelease === undefined || candidateHash === undefined)
+      throw Error('release insert failed');
+
+    // ANTES: row on the bad pack, published
+    const row = await seedRow(app, {
+      seriesId: dbzSeries.id,
+      season: 1,
+      episodes: range(1, 26),
+      hash: dbzHash,
+      state: 'published',
+    });
+    const neighbourRow = await seedRow(app, {
+      seriesId: neighbourSeries.id,
+      season: 1,
+      episodes: [1],
+      hash: neighbourHash,
+      state: 'published',
+    });
+    const neighbourBefore = snapshot(torrentOf(await fake.client.state(), neighbourHash));
+
+    // ACT: checkRow should trigger fallback and swap to the candidate
+    const outcome = await coverage(app).checkRow(row);
+
+    // DEPOIS: outcome indicates coverage failure reason (for logging), but row is swapped
+    expect(outcome.status).toBe('failed'); // or a new status indicating swap
+    expect(outcome.reason).toBe('pack_missing_episode:8');
+
+    // Old row is now swapped with the coverage reason
+    const oldRow = await app.db.queue.findById(row.id);
+    expect(oldRow).toMatchObject({
+      state: 'swapped',
+      lastError: 'torrent_swapped:pack_missing_episode:8',
+    });
+
+    // A new row exists for the candidate, published
+    const allRows = await app.db.queue.list({ state: 'published' });
+    const newRow = allRows.find((r) => r.id !== row.id && r.seriesId === dbzSeries.id);
+    expect(newRow).toBeDefined();
+    expect(newRow!.infoHash).toBe(candidateHash);
+    expect(newRow!.state).toBe('published');
+    expect(newRow!.episodes).toEqual(range(1, 26));
+
+    // download.queued was published for the candidate hash (check publisher)
+    const queuedEvents = app.publisher.calls.filter(
+      (e) => e.topic === 'download.queued' && e.payload.info_hash === candidateHash,
+    );
+    expect(queuedEvents.length).toBeGreaterThan(0);
+
+    // Old hash NOT in blocklist
+    expect(await blocklistRows(app)).toEqual([]);
+
+    // Neighbour torrent/row untouched
+    const after = await fake.client.state();
+    expect(snapshot(torrentOf(after, neighbourHash))).toEqual(neighbourBefore);
+    await expect(app.db.queue.findById(neighbourRow.id)).resolves.toMatchObject({
+      state: 'published',
+    });
+
+    // Swap row recorded
+    const swaps = await app.db.knex('download_swaps').where('download_id', row.id).select('*');
+    expect(swaps.length).toBe(1);
+    expect(swaps[0].reason).toBe('pack_missing_episode:8');
+    expect(swaps[0].to_info_hash).toBe(candidateHash);
+  });
+
+  /**
+   * No candidate → old row `failed` with `lastError = pack_missing_episode:8`,
+   * no new row, blocklist empty.
+   */
+  it('fails the row with legible reason when no candidate exists', async () => {
+    const dbzHash = sha1('pack-missing-e08-duplicate-e18');
+    const neighbourHash = sha1('coverage-fallback-neighbour');
+
+    const dbzPreset = buildPreset('pack-missing-e08-duplicate-e18') as PresetScenario;
+    const fake = await startFake({
+      torrents: [
+        ...dbzPreset.torrents,
+        {
+          infoHash: neighbourHash,
+          name: '[Group] Neighbour Show - S01E01',
+          files: [{ name: 'Neighbour Show - S01E01.mkv', length: 300_000_000 }],
+          status: 4,
+          peersConnected: 12,
+        },
+      ],
+    });
+    const app = await bootWith(fake);
+    const dbzSeries = await mkSeries(app, 'Dragon Ball Z');
+    const neighbourSeries = await mkSeries(app, 'Neighbour Show');
+
+    // Only the bad release exists (no candidate with E08)
+    const [badRelease] = await app.db.releases.insertMany([
+      {
+        seriesId: dbzSeries.id,
+        indexer: 'nyaa',
+        title: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+        guid: 'https://nyaa.si/view/1147',
+        infoHash: dbzHash,
+        size: 1_000_000_000,
+        seeders: 5,
+        category: 'Anime - English-translated',
+        parsed: { resolution: '1080p', season: 1, episodes: range(1, 26) },
+        score: 55,
+        verdict: 'accepted',
+        reasons: [],
+      },
+    ]);
+    if (badRelease === undefined) throw Error('release insert failed');
+
+    // ANTES: row on the bad pack, published
+    const row = await seedRow(app, {
+      seriesId: dbzSeries.id,
+      season: 1,
+      episodes: range(1, 26),
+      hash: dbzHash,
+      state: 'published',
+    });
+    const neighbourRow = await seedRow(app, {
+      seriesId: neighbourSeries.id,
+      season: 1,
+      episodes: [1],
+      hash: neighbourHash,
+      state: 'published',
+    });
+    const neighbourBefore = snapshot(torrentOf(await fake.client.state(), neighbourHash));
+
+    // ACT: checkRow should trigger fallback, find no candidate, and fail the row
+    const outcome = await coverage(app).checkRow(row);
+
+    // DEPOIS: outcome indicates coverage failure
+    expect(outcome).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
+
+    // Old row is now failed with the coverage reason
+    const oldRow = await app.db.queue.findById(row.id);
+    expect(oldRow).toMatchObject({
+      state: 'failed',
+      lastError: 'pack_missing_episode:8',
+    });
+
+    // No new row created for this series
+    const allRows = await app.db.queue.list({ state: 'published' });
+    const newRow = allRows.find((r) => r.id !== row.id && r.seriesId === dbzSeries.id);
+    expect(newRow).toBeUndefined();
+
+    // No download.queued for a new candidate (the original row was seeded directly, not via grab)
+    const queuedEvents = app.publisher.calls.filter(
+      (e) => e.topic === 'download.queued' && e.payload.series_id === dbzSeries.id,
+    );
+    expect(queuedEvents.length).toBe(0);
+
+    // Old hash NOT in blocklist
+    expect(await blocklistRows(app)).toEqual([]);
+
+    // Neighbour torrent/row untouched
+    const after = await fake.client.state();
+    expect(snapshot(torrentOf(after, neighbourHash))).toEqual(neighbourBefore);
+    await expect(app.db.queue.findById(neighbourRow.id)).resolves.toMatchObject({
+      state: 'published',
+    });
+  });
+
+  /**
+   * The `already_active` regression — without `excludeDownloadId` the grab would be refused,
+   * so assert the replacement row exists.
+   * This test verifies that the fallback grab passes `excludeDownloadId` so it doesn't
+   * reject itself for the episodes it's replacing.
+   */
+  it('passes excludeDownloadId so the fallback grab is not refused by already_active', async () => {
+    const dbzHash = sha1('pack-missing-e08-duplicate-e18');
+    const candidateHash = sha1('pack-missing-e08-duplicate-e18-candidate');
+
+    const dbzPreset = buildPreset('pack-missing-e08-duplicate-e18') as PresetScenario;
+    const candidateFiles = range(1, 26).map((episode) => ({
+      name: `[King Cold] Dragon Ball Z 1-291 [BD 1080p]/Dragon Ball Z - S01E${String(episode).padStart(2, '0')}.mkv`,
+      length: 150_000_000 + episode * 1000,
+    }));
+    const fake = await startFake({
+      torrents: [
+        ...dbzPreset.torrents,
+        {
+          infoHash: candidateHash,
+          name: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+          files: candidateFiles,
+          status: 4,
+          peersConnected: 15,
+        },
+      ],
+    });
+    const app = await bootWith(fake);
+    const dbzSeries = await mkSeries(app, 'Dragon Ball Z');
+
+    // Seed both releases
+    await app.db.releases.insertMany([
+      {
+        seriesId: dbzSeries.id,
+        indexer: 'nyaa',
+        title: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+        guid: 'https://nyaa.si/view/1147',
+        infoHash: dbzHash,
+        size: 1_000_000_000,
+        seeders: 5,
+        category: 'Anime - English-translated',
+        parsed: { resolution: '1080p', season: 1, episodes: range(1, 26) },
+        score: 55,
+        verdict: 'accepted',
+        reasons: [],
+      },
+      {
+        seriesId: dbzSeries.id,
+        indexer: 'nyaa',
+        title: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+        guid: 'https://nyaa.si/view/1148',
+        infoHash: candidateHash,
+        size: 1_000_000_000,
+        seeders: 15,
+        category: 'Anime - English-translated',
+        parsed: { resolution: '1080p', season: 1, episodes: range(1, 26) },
+        score: 55,
+        verdict: 'accepted',
+        reasons: [],
+      },
+    ]);
+
+    // ANTES: row on the bad pack, published
+    const row = await seedRow(app, {
+      seriesId: dbzSeries.id,
+      season: 1,
+      episodes: range(1, 26),
+      hash: dbzHash,
+      state: 'published',
+    });
+
+    // ACT: checkRow triggers fallback
+    await coverage(app).checkRow(row);
+
+    // DEPOIS: The replacement row exists (if excludeDownloadId works)
+    // Without excludeDownloadId, GrabService.rejectEpisodeAlreadyActive would see the
+    // old row (still active during the grab) and refuse the new grab for the same episodes.
+    const allRows = await app.db.queue.list({ state: 'published' });
+    const newRow = allRows.find((r) => r.id !== row.id && r.seriesId === dbzSeries.id);
+    expect(newRow).toBeDefined();
+    expect(newRow!.infoHash).toBe(candidateHash);
+  });
+
+  /**
+   * Sibling row (same hash, different season) that survives the cross-season guard
+   * must NOT fall into `torrent_missing` silently.
+   */
+  it('cross-season guard keeps torrent when sibling season is active', async () => {
+    const hash = sha1('shared-hash-two-seasons');
+    const fake = await startFake('shared-hash-two-seasons');
+    const app = await bootWith(fake);
+    const series = await mkSeries(app, 'Shared Seasons Show');
+
+    // ANTES: two rows on the same hash, different seasons.
+    // S1 asks episode 1 (absent in season 1), S2 asks episode 1 (present as S02E01).
+    // Both rows are published.
+    const rowS1 = await seedRow(app, {
+      seriesId: series.id,
+      season: 1,
+      episodes: [1],
+      hash,
+      state: 'published',
+    });
+    const rowS2 = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [1],
+      hash,
+      state: 'published',
+    });
+
+    // S1 check: coverage fails (episode 1 missing in season 1), but S2 still needs the torrent.
+    // Torrent is retained, but S1 gets the failure verdict.
+    const outcomeS1 = await coverage(app).checkRow(rowS1);
+    expect(outcomeS1).toEqual({ status: 'failed', reason: 'pack_missing_episode:1' });
+
+    // S2 check: torrent still there with the file, so checkRow returns ok.
+    const outcomeS2 = await coverage(app).checkRow(rowS2);
+    expect(outcomeS2).toEqual({ status: 'ok' });
+  });
+
+  /**
+   * Option (a): QueueCoverageService tracks `removedForCoverage` hashes and returns
+   * the cached reason on subsequent `checkRow` calls for that hash.
+   */
+  it('returns cached coverage reason for sibling row after shared-torrent removal', async () => {
+    const hash2 = sha1('shared-hash-partial');
+    const fake2 = await startFake({
+      torrents: [
+        {
+          infoHash: hash2,
+          name: '[Group] Shared Show S02 Pack',
+          files: [{ name: 'Shared Show - S02E05.mkv', length: 350_000_000 }],
+          status: 4,
+          labels: ['shared-pack'],
+        },
+      ],
+    });
+    const app2 = await bootWith(fake2);
+    const series2 = await mkSeries(app2, 'Shared Show');
+
+    // First, a single row that will cause the torrent to be removed for coverage.
+    const rowA = await seedRow(app2, {
+      seriesId: series2.id,
+      season: 2,
+      episodes: [5, 8], // Asks for 5 (present) and 8 (absent)
+      hash: hash2,
+      state: 'published',
+    });
+
+    // Row A checks: no other active rows → swapForCoverage called → no candidate → row failed, torrent removed.
+    const outcomeA = await coverage(app2).checkRow(rowA);
+    expect(outcomeA).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
+
+    // Torrent is now removed for coverage
+    const afterA = await fake2.client.state();
+    expect(afterA.torrents.map((t) => t.infoHash)).not.toContain(hash2);
+    expect(afterA.removed).toEqual([{ infoHash: hash2, deleteLocalData: false }]);
+
+    // Row A is now failed
+    await expect(app2.db.queue.findById(rowA.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'pack_missing_episode:8',
+    });
+
+    // Now a second row B (same hash, same season, episode 5) checks.
+    // Without cache: checkRow would see empty file list → not_ready
+    // With cache: checkRow should return the cached coverage reason
+    const rowB = await seedRow(app2, {
+      seriesId: series2.id,
+      season: 2,
+      episodes: [5],
+      hash: hash2,
+      state: 'published',
+    });
+
+    const outcomeB = await coverage(app2).checkRow(rowB);
+    expect(outcomeB).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
+
+    // Row B should also end failed (fallback attempted, no candidate)
+    await expect(app2.db.queue.findById(rowB.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'pack_missing_episode:8',
+    });
   });
 });
 
@@ -543,5 +973,249 @@ describe('QueueCoverageService.checkRow — shared hash union', () => {
     await expect(app.db.queue.findById(rowA.id)).resolves.toMatchObject({ state: 'published' });
     await expect(app.db.queue.findById(rowB.id)).resolves.toMatchObject({ state: 'published' });
     expect(await blocklistRows(app)).toEqual([]);
+  });
+});
+
+// =====================================================================================
+// Task 4: Fallback to the next ranked candidate (coverage failure → swap/failed).
+// These tests drive the integration: coverage failure → TorrentSwapService.swap with
+// excludeDownloadId → replacement grab or failed row. They use the fake Transmission
+// harness and the real watchdog clock is OFF (TORRENT_WATCHDOG=0); the coverage path
+// is triggered by calling the coverage service directly (which now delegates to swap).
+// =====================================================================================
+
+describe('QueueCoverageService.checkRow — coverage fallback (Task 4)', () => {
+  const WATCHDOG_OFF = { TORRENT_WATCHDOG: '0' };
+
+  it('falls back to a healthier stored candidate: old row swapped, new row published, download.queued for candidate, no blocklist, neighbour untouched', async () => {
+    // The DBZ pack: 291 files, missing E08, E18 duplicated (v2 resolves).
+    // We add a stored healthier candidate release that covers E08.
+    const dbzHash = sha1('pack-missing-e08-duplicate-e18');
+    const candidateHash = sha1('pack-missing-e08-duplicate-e18-candidate');
+    const neighbourHash = sha1('coverage-fallback-neighbour');
+
+    const dbzPreset = buildPreset('pack-missing-e08-duplicate-e18') as PresetScenario;
+    const fake = await startFake({
+      torrents: [
+        ...dbzPreset.torrents,
+        {
+          infoHash: candidateHash,
+          name: '[Group] Dragon Ball Z - S01E08',
+          files: [{ name: 'Dragon Ball Z - S01E08.mkv', length: 350_000_000 }],
+          status: 4,
+          peersConnected: 20,
+        },
+        {
+          infoHash: neighbourHash,
+          name: '[Group] Neighbour Show - S01E01',
+          files: [{ name: 'Neighbour Show - S01E01.mkv', length: 300_000_000 }],
+          status: 4,
+          peersConnected: 12,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const dbzSeries = await mkSeries(app, 'Dragon Ball Z');
+    const neighbourSeries = await mkSeries(app, 'Neighbour Show');
+
+    // Insert the healthier candidate release (stored, not refreshed) for the same series.
+    const [candidateRelease] = await app.db.releases.insertMany([
+      {
+        seriesId: dbzSeries.id,
+        indexer: 'nyaa',
+        title: '[SubsPlease] Dragon Ball Z - 08 (1080p) [CANDIDATE]',
+        guid: `https://nyaa.si/view/${9_000_000 + nextUid()}`,
+        infoHash: candidateHash,
+        size: 1_000_000_000,
+        seeders: 60,
+        category: 'Anime - English-translated',
+        parsed: { resolution: '1080p', season: 1, episodes: [8] },
+        score: 80,
+        verdict: 'accepted',
+        reasons: ['resolution_1080p'],
+      },
+    ]);
+    if (candidateRelease === undefined) throw new Error('candidate release insert returned no row');
+
+    // ANTES: the DBZ row is published on the bad pack; neighbour is healthy and published.
+    const row = await seedRow(app, {
+      seriesId: dbzSeries.id,
+      season: 1,
+      episodes: range(1, 26),
+      hash: dbzHash,
+      state: 'published',
+    });
+    const neighbourRow = await seedRow(app, {
+      seriesId: neighbourSeries.id,
+      season: 1,
+      episodes: [1],
+      hash: neighbourHash,
+      state: 'published',
+    });
+    const neighbourBefore = snapshot(torrentOf(await fake.client.state(), neighbourHash));
+
+    // The coverage check now delegates to swap on failure.
+    const outcome = await coverage(app).checkRow(row);
+
+    // DEPOIS: the old row is swapped, a new row for the candidate is published.
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({ state: 'swapped' });
+    const newRow = (await app.db.queue.list({ state: 'published' })).find(
+      (r) => r.id !== row.id && r.seriesId === dbzSeries.id,
+    );
+    expect(newRow).toBeDefined();
+    expect(newRow!.episodes).toContain(8);
+
+    // download.queued was published for the candidate hash.
+    const queuedCalls = app.publisher.calls.filter((c) => c.topic === 'download.queued');
+    expect(queuedCalls.some((c) => c.payload.info_hash === candidateHash)).toBe(true);
+
+    // The old hash is NOT in blocklist (coverage failure is row-local, never global).
+    expect(await blocklistRows(app)).toEqual([]);
+
+    // The neighbour torrent and row are byte-identical.
+    const after = await fake.client.state();
+    expect(snapshot(torrentOf(after, neighbourHash))).toEqual(neighbourBefore);
+    await expect(app.db.queue.findById(neighbourRow.id)).resolves.toMatchObject({
+      state: 'published',
+    });
+  });
+
+  it('no candidate: old row failed with legible reason, no new row, blocklist empty', async () => {
+    const dbzHash = sha1('pack-missing-e08-duplicate-e18');
+    const neighbourHash = sha1('coverage-fallback-neighbour-2');
+
+    const dbzPreset = buildPreset('pack-missing-e08-duplicate-e18') as PresetScenario;
+    const fake = await startFake({
+      torrents: [
+        ...dbzPreset.torrents,
+        {
+          infoHash: neighbourHash,
+          name: '[Group] Neighbour Show - S01E01',
+          files: [{ name: 'Neighbour Show - S01E01.mkv', length: 300_000_000 }],
+          status: 4,
+          peersConnected: 12,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const dbzSeries = await mkSeries(app, 'Dragon Ball Z');
+    const neighbourSeries = await mkSeries(app, 'Neighbour Show');
+
+    // No healthier candidate release inserted — the swap service will find nothing.
+
+    const row = await seedRow(app, {
+      seriesId: dbzSeries.id,
+      season: 1,
+      episodes: range(1, 26),
+      hash: dbzHash,
+      state: 'published',
+    });
+    const neighbourRow = await seedRow(app, {
+      seriesId: neighbourSeries.id,
+      season: 1,
+      episodes: [1],
+      hash: neighbourHash,
+      state: 'published',
+    });
+    const neighbourBefore = snapshot(torrentOf(await fake.client.state(), neighbourHash));
+
+    const outcome = await coverage(app).checkRow(row);
+
+    // DEPOIS: the old row is failed with the coverage reason.
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'pack_missing_episode:8',
+    });
+
+    // No new row was created for this series.
+    const publishedRows = await app.db.queue.list({ state: 'published' });
+    expect(publishedRows.filter((r) => r.seriesId === dbzSeries.id)).toHaveLength(0);
+
+    // No download.queued for a candidate (none existed).
+    const queuedCalls = app.publisher.calls.filter((c) => c.topic === 'download.queued');
+    expect(queuedCalls.filter((c) => c.payload.info_hash !== dbzHash)).toHaveLength(0);
+
+    // Blocklist empty.
+    expect(await blocklistRows(app)).toEqual([]);
+
+    // Neighbour untouched.
+    const after = await fake.client.state();
+    expect(snapshot(torrentOf(after, neighbourHash))).toEqual(neighbourBefore);
+    await expect(app.db.queue.findById(neighbourRow.id)).resolves.toMatchObject({
+      state: 'published',
+    });
+  });
+
+  it('already_active regression: without excludeDownloadId the grab would be refused; assert the replacement row exists', async () => {
+    // This test verifies that the fallback grab uses excludeDownloadId so that
+    // the row being replaced (still active on the same episodes) does not block
+    // the replacement grab through rejectEpisodeAlreadyActive.
+    const dbzHash = sha1('pack-missing-e08-duplicate-e18');
+    const candidateHash = sha1('pack-missing-e08-duplicate-e18-candidate-2');
+
+    const dbzPreset = buildPreset('pack-missing-e08-duplicate-e18') as PresetScenario;
+    const fake = await startFake({
+      torrents: [
+        ...dbzPreset.torrents,
+        {
+          infoHash: candidateHash,
+          name: '[Group] Dragon Ball Z - S01E08',
+          files: [{ name: 'Dragon Ball Z - S01E08.mkv', length: 350_000_000 }],
+          status: 4,
+          peersConnected: 20,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const dbzSeries = await mkSeries(app, 'Dragon Ball Z');
+
+    // Insert a healthier candidate release.
+    const [candidateRelease] = await app.db.releases.insertMany([
+      {
+        seriesId: dbzSeries.id,
+        indexer: 'nyaa',
+        title: '[SubsPlease] Dragon Ball Z - 08 (1080p) [CANDIDATE2]',
+        guid: `https://nyaa.si/view/${9_000_000 + nextUid()}`,
+        infoHash: candidateHash,
+        size: 1_000_000_000,
+        seeders: 60,
+        category: 'Anime - English-translated',
+        parsed: { resolution: '1080p', season: 1, episodes: [8] },
+        score: 80,
+        verdict: 'accepted',
+        reasons: ['resolution_1080p'],
+      },
+    ]);
+    if (candidateRelease === undefined) throw new Error('candidate release insert returned no row');
+
+    // ANTES: the DBZ row is published on the bad pack, asking for episodes 1-26.
+    // The candidate release covers episode 8 (the missing one).
+    // Without excludeDownloadId, the grab for the candidate would be refused by
+    // rejectEpisodeAlreadyActive because the original row is still active on episode 8.
+    const row = await seedRow(app, {
+      seriesId: dbzSeries.id,
+      season: 1,
+      episodes: range(1, 26),
+      hash: dbzHash,
+      state: 'published',
+    });
+
+    // Act: coverage check delegates to swap with excludeDownloadId = row.id.
+    await coverage(app).checkRow(row);
+
+    // DEPOIS: the replacement row MUST exist — this proves excludeDownloadId worked.
+    // If excludeDownloadId were not passed, the grab would throw already_active and
+    // the swap service would return null (keep-instead-of-fail), leaving the row
+    // published and the torrent in place — but the coverage failure would still
+    // have removed the paused torrent, so the row would be stuck without a torrent.
+    const newRow = (await app.db.queue.list({ state: 'published' })).find(
+      (r) => r.id !== row.id && r.seriesId === dbzSeries.id,
+    );
+    expect(newRow).toBeDefined();
+    expect(newRow!.episodes).toContain(8);
+    expect(newRow!.infoHash).toBe(candidateHash);
+
+    // The old row is swapped.
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({ state: 'swapped' });
   });
 });

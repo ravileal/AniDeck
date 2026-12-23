@@ -28,8 +28,14 @@ export interface GrabChainOptions {
   chainId: string;
   /** Position of the new row in the chain (previous row's `swapIndex` + 1). */
   swapIndex: number;
-  /** Verdict that caused the replacement (`no_peers` | `idle` | `missing`). */
+  /** Verdict that caused the replacement (`no_peers` | `idle` | `missing` | coverage reason). */
   swapReason: string;
+  /**
+   * When set, `rejectEpisodeAlreadyActive` will skip the row with this id when checking for
+   * active episodes. Used by the coverage fallback so the replacement grab is not refused by
+   * the row being replaced (which is still active during the swap).
+   */
+  excludeDownloadId?: string;
 }
 
 /**

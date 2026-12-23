@@ -2237,6 +2237,15 @@
       "params": 3,
       "statements": 20
     },
+    "apps/api/src/queue/coverage.service.ts": {
+      "lines": 122,
+      "functionLines": 64,
+      "complexity": 11,
+      "cognitive": 9,
+      "depth": 1,
+      "params": 3,
+      "statements": 28
+    },
     "apps/api/src/queue/download-completed.controller.ts": {
       "lines": 33,
       "functionLines": 6,
@@ -2349,7 +2358,7 @@
       "statements": 19
     },
     "apps/api/src/queue/grab.helpers.ts": {
-      "lines": 147,
+      "lines": 153,
       "functionLines": 18,
       "complexity": 9,
       "cognitive": 2,
@@ -2383,10 +2392,10 @@
       "statements": 13
     },
     "apps/api/src/queue/grab.service.ts": {
-      "lines": 246,
-      "functionLines": 46,
-      "complexity": 8,
-      "cognitive": 4,
+      "lines": 257,
+      "functionLines": 52,
+      "complexity": 9,
+      "cognitive": 7,
       "depth": 2,
       "params": 6,
       "statements": 17
@@ -2442,6 +2451,15 @@
       "depth": 4,
       "params": 2,
       "statements": 13
+    },
+    "apps/api/src/queue/pack-coverage.ts": {
+      "lines": 163,
+      "functionLines": 24,
+      "complexity": 8,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 4,
+      "statements": 11
     },
     "apps/api/src/queue/pack-wanted-journey.spec.ts": {
       "complexity": 9,
@@ -2763,13 +2781,13 @@
       "statements": 16
     },
     "apps/api/src/queue/torrent-swap.service.ts": {
-      "lines": 266,
-      "functionLines": 73,
+      "lines": 431,
+      "functionLines": 80,
       "complexity": 12,
-      "cognitive": 7,
+      "cognitive": 8,
       "depth": 2,
       "params": 5,
-      "statements": 20
+      "statements": 24
     },
     "apps/api/src/queue/torrent-watchdog.clock.spec.ts": {
       "complexity": 3,
@@ -8231,10 +8249,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.24,
-    "clones": 16,
-    "lines": 80728,
-    "tokens": 458901,
+    "percentage": 0.301,
+    "clones": 20,
+    "lines": 81197,
+    "tokens": 461419,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -8256,6 +8274,13 @@
         "lines": 11,
         "instances": 2,
         "where": "apps/web/src/tv/tvSeries.css:884-894 <-> apps/web/src/tv/tvSeries.css:963-973"
+      },
+      {
+        "key": "22886dd839fdd0e6",
+        "tokens": 94,
+        "lines": 9,
+        "instances": 2,
+        "where": "apps/api/src/queue/torrent-swap.service.ts:247-255 <-> apps/api/src/queue/torrent-swap.service.ts:279-287"
       },
       {
         "key": "47e1e9e8725ac5b2",
@@ -8300,6 +8325,13 @@
         "where": "apps/web/src/tv/tvSeries.css:1107-1118 <-> apps/web/src/tv/tvSeries.css:858-869"
       },
       {
+        "key": "86026be97d6c1f96",
+        "tokens": 89,
+        "lines": 15,
+        "instances": 2,
+        "where": "apps/api/src/queue/torrent-swap.service.ts:178-192 <-> apps/api/src/queue/torrent-swap.service.ts:88-102"
+      },
+      {
         "key": "a4c665bce02b5ee1",
         "tokens": 72,
         "lines": 13,
@@ -8307,11 +8339,25 @@
         "where": "apps/web/src/tv/shelf-screen/EpisodeRow.tsx:41-53 <-> apps/web/src/tv/shelf-screen/ShelfSection.tsx:47-59"
       },
       {
+        "key": "b17f25f68df04172",
+        "tokens": 100,
+        "lines": 17,
+        "instances": 2,
+        "where": "apps/api/src/queue/torrent-swap.service.ts:125-141 <-> apps/api/src/queue/torrent-swap.service.ts:212-228"
+      },
+      {
         "key": "c3f9c4ccc426e6b2",
         "tokens": 87,
         "lines": 16,
         "instances": 2,
         "where": "apps/web/src/tv/tv.css:281-296 <-> apps/web/src/tv/tvSeries.css:333-347"
+      },
+      {
+        "key": "d2560c8cc7a94e90",
+        "tokens": 82,
+        "lines": 9,
+        "instances": 2,
+        "where": "apps/api/src/queue/torrent-swap.service.ts:321-329 <-> apps/api/src/queue/torrent-swap.service.ts:360-368"
       },
       {
         "key": "d46f52c33bb471b6",

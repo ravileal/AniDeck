@@ -9,6 +9,7 @@ import type { AppConfig } from '../../src/config/config.js';
 import { APP_CONFIG } from '../../src/config/config.module.js';
 import { DATABASE_CONTEXT } from '../../src/db/nest.providers.js';
 import type { DatabaseContext } from '../../src/db/index.js';
+import { runMigrations } from '../../src/db/index.js';
 import type { NewRelease, QueueItem, QueueState, Release, Series } from '../../src/db/types.js';
 import { PLAYER_PORT } from '../../src/player/player.port.js';
 import type { PlayerPort } from '../../src/player/player.port.js';
@@ -21,6 +22,8 @@ import type {
   ImportResult,
   ImporterPort,
 } from '../../src/queue/importer.port.js';
+import { RELEASES_SEARCH_PORT } from '../../src/releases/releases.providers.js';
+import type { ReleaseSearchPort } from '../../src/releases/releases.port.js';
 import { missingWebDist } from '../helpers.js';
 import { GrabPublisher, INFO_HASH } from './grab/helpers.js';
 
@@ -94,7 +97,19 @@ export interface QueueTestOptions {
    * omitted leaves the real adapter in place.
    */
   player?: PlayerPort | null;
+  /**
+   * Optional fake release search port. When provided, overrides the real indexer search port.
+   * Use a port that returns empty results to prevent refresh from hanging on real indexers.
+   */
+  searchPort?: ReleaseSearchPort;
 }
+
+/** A fake search port that returns empty results instantly (prevents refresh from hanging). */
+export const emptySearchPort: ReleaseSearchPort = {
+  async search() {
+    return [];
+  },
+};
 
 export const createQueueTestApp = async (options: QueueTestOptions = {}): Promise<QueueTestApp> => {
   const dbPath = ':memory:';
@@ -126,16 +141,25 @@ export const createQueueTestApp = async (options: QueueTestOptions = {}): Promis
   if (options.player !== undefined) {
     testing.overrideProvider(PLAYER_PORT).useValue(options.player);
   }
+  // Override the release search port to prevent refresh from hitting real indexers.
+  // Tests that need real search behavior can pass a custom port; default is empty.
+  const searchPort = options.searchPort ?? emptySearchPort;
+  testing.overrideProvider(RELEASES_SEARCH_PORT).useValue(searchPort);
+
   const moduleRef = await testing.compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>(rawBodyOptions);
   app.useGlobalPipes(createValidationPipe());
   await app.init();
 
+  const db = app.get<DatabaseContext>(DATABASE_CONTEXT);
+  // Run migrations so tables like queue_swaps exist in the test database.
+  await runMigrations(db.knex);
+
   return {
     app,
     config,
-    db: app.get<DatabaseContext>(DATABASE_CONTEXT),
+    db,
     publisher,
     importer,
     events: app.get<QueueEventService>(QueueEventService),
