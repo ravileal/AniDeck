@@ -2229,13 +2229,13 @@
       "statements": 13
     },
     "apps/api/src/queue/active-episodes.ts": {
-      "lines": 126,
-      "functionLines": 48,
-      "complexity": 12,
-      "cognitive": 10,
+      "lines": 143,
+      "functionLines": 65,
+      "complexity": 13,
+      "cognitive": 11,
       "depth": 3,
       "params": 3,
-      "statements": 20
+      "statements": 24
     },
     "apps/api/src/queue/coverage.service.ts": {
       "lines": 122,
@@ -8251,8 +8251,8 @@
     "keyVersion": 2,
     "percentage": 0.3,
     "clones": 20,
-    "lines": 81216,
-    "tokens": 461488,
+    "lines": 81233,
+    "tokens": 461531,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
