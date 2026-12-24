@@ -1050,13 +1050,13 @@ torrent list stopped being the identity permutation.
 The player's **UI** is consumed as a package, not embedded from another origin:
 
 ```
-vendor/liveplay-player-0.4.0.tgz     ← the artifact that ships (copied, never edited)
+vendor/liveplay-player-0.6.18.tgz    ← the artifact that ships (copied, never edited)
   package/dist/player-ui.js          ← ES module: `mount(container, options)`
   package/dist/player-ui.css         ← everything under `.lp-root`
-apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.4.0.tgz"
+apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.6.18.tgz"
 ```
 
-`pnpm add --filter @ravileal/anideck-web "file:../../vendor/liveplay-player-0.4.0.tgz"` is the
+`pnpm add --filter @ravileal/anideck-web "file:../../vendor/liveplay-player-0.6.18.tgz"` is the
 only install step; the CSS is imported once, in `apps/web/src/main.tsx`, for its side effect.
 
 **Updating the player UI is dropping a new tarball in `vendor/`** (new file name, new version in the

@@ -131,3 +131,18 @@ Corrigir as três causas do bug de produção de Dragon Ball Z (pack `1145` com 
       merge `69f8dcd5` pushado para `origin/main`; pipeline `anideck` run 1154 `succeeded`;
       `anime2-anideck` recriado healthy em 2026-12-24T18:15:09Z e `dist` contém o matcher `.NNN.`
       (`scoring.preview.pack.js`, `file-coverage.js`)
+
+# Task 10: Vendorizar player 0.6.18 no AniDeck (spec 66)
+
+## Goal
+Fazer a página `/play` executar o bundle do player 0.6.18 publicado (fix de legenda ao vivo),
+substituindo o tarball vendorizado 0.6.11; deploy depois pela pipeline `anideck` do hub.
+
+## Plan
+- [done] Step 1: Registrar RED do `vendor:check` (0.6.11 vendorizado vs 0.6.18 no checkout liveplay) e gerar `vendor/liveplay-player-0.6.18.tgz` a partir do commit de release `aecac95` (via `scripts/vendor-player.mjs` em cópia temporária), removendo o tarball 0.6.11
+  - RED medido: `PLAYER_REPO=/home/ravi/projects/liveplay VENDOR_STRICT=1 pnpm -s vendor:check` → exit 1, `vendor:check FAIL: web vendors the player 0.6.11 but the liveplay checkout is at 0.6.18.`
+  - Prova: `vendor/liveplay-player-0.6.18.tgz` sha256 `9f172cae…21f3f`, package.json interno `0.6.18`, dist no tarball = dist do liveplay (`player-ui.js` `24857c85…d4cf3f`, `player-ui.css` `406d51c7…14cfc0`); 0.6.11 removido; frase antiga 0 ocorrências no bundle novo
+- [done] Step 2: Atualizar `apps/web/package.json` e `pnpm-lock.yaml` (`pnpm install --frozen-lockfile` verde) e docs (`docs/conformance.md`, `docs/contracts.md`) + spec com resultado
+  - Prova: `pnpm install --frozen-lockfile` exit 0; lock em `file:vendor/liveplay-player-0.6.18.tgz` versão `0.6.18`; docs atualizadas (`conformance.md` 0.6.18, `contracts.md` exemplo 0.6.18)
+- [done] Step 3: GREEN `vendor:check`/`conformance`/gate (`GATE: PASS`), build web sem a frase antiga, `git diff --check` limpo e commit único explícito na branch `fix/vendor-player-0618`
+  - Prova: `vendor:check` exit 0; `conformance` exit 0 (`12 provado, 0 pendente`, `CONFORMANCE: PASS`); gate `GATE: PASS` 8/10 steps green (player-contract/visual skipped); `web:build` exit 0 com 0 ocorrências de `mostrando a legenda original` e `Traduzindo…` presente; `git diff --check` limpo
