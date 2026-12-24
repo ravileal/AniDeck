@@ -69,6 +69,10 @@
     "narrow_to_episodes": {
       "type": "boolean"
     },
+    "season_agnostic": {
+      "type": "boolean",
+      "description": "Approach 2 (additive, optional): true when the release is an explicitly unlabeled whole-series batch (parsed.season null, pack/batch, multi-episode). The executor may ignore a single distinct Sxx label in the real file list but must keep the single-label guard; omitted for labeled releases."
+    },
     "indexer": {
       "type": "string"
     },

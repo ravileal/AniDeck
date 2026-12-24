@@ -1454,6 +1454,10 @@ download id, and a key without it would make the hub drop all but the first even
 // ANIME_INPLACE=1: it is the series folder (`<LIBRARY_PATH>/<Series>`) where the client must write
 // the torrent, so the importer later finds the files already at their final path and renames
 // nothing. Omitted when in-place is off, and then the client keeps its configured download dir.
+// `season_agnostic` (additive, optional) is `true` only for an explicitly unlabeled whole-series
+// batch (`parsed.season === null`, pack/batch, multi-episode): the executor may ignore a single
+// distinct `Sxx` label in the real file list but must keep the single-label guard (mixed S01/S02
+// stays strict); omitted for labeled releases and by older publishers.
 {"download_id":"<uuid>","title":"<release title>","magnet":"magnet:?xt=...","torrent_url":null,
  "info_hash":"abc...","series_id":12,"series_title":"Yagate Kimi ni Naru",
  "dir":"/animes/Yagate Kimi ni Naru","season":1,
@@ -1501,9 +1505,12 @@ download id, and a key without it would make the hub drop all but the first even
  "dir":"/downloads/anime/<torrent name>","download_id":"<uuid>"}
 
 // download.files-selected (api -> executor; idempotency key `<download_id>:files:<indices>` or
-// `<download_id>:files:e<episodes>`; either key, never both)
+// `<download_id>:files:e<episodes>`; either key, never both). The episodes shape may carry
+// `season_agnostic:true` (additive, optional, Approach 2) with the same single-label Sxx guard as
+// download.queued; omitted by older publishers.
 {"download_id":"<uuid>","info_hash":"abc...","files":[3,4,5]}       // replaces the selection (T9.20)
-{"download_id":"<uuid>","info_hash":"abc...","episodes":[4]}        // full active set of the hash, applied as replace (T19.3 + S71)
+{"download_id":"<uuid>","info_hash":"abc...","season":2,"episodes":[4]}        // full active set of the hash, applied as replace (T19.3 + S71)
+{"download_id":"<uuid>","info_hash":"abc...","season":2,"season_agnostic":true,"episodes":[4]} // unlabeled whole-series batch
 
 // airing.scan (hub activity `airing-scan`, every 30 min; consumed by the webhook subscriber
 // `anideck-airing` at http://api:8481/api/v1/events/airing.scan)

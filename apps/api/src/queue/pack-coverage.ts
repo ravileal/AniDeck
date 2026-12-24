@@ -10,8 +10,12 @@
  * except for a trailing `vN` version marker — then the highest `vN` (un-suffixed counts as v1)
  * is the single cover; any other multi-file episode is ambiguous. A duplicate never counts as
  * coverage for a different episode: each target episode is classified from its own matches only.
+ *
+ * Approach 2: an explicitly unlabeled whole-series batch (`options.unlabeledBatch`) with at most
+ * one distinct `Sxx` label in its real file list is not judged as a foreign season — the label is
+ * accepted for the row's season. Explicitly labeled releases and mixed-season file lists stay strict.
  */
-import { fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
+import { distinctSeasonLabels, fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
 import type { EpisodeFileTarget } from './transmission.wanted.js';
 import { torrentBasename } from './transmission.wanted.js';
 import type { TorrentFile } from './transmission.port.js';
@@ -87,9 +91,10 @@ const classifyEpisode = (
   files: readonly TorrentFile[],
   season: number,
   episode: number,
+  seasonAgnostic: boolean,
 ): EpisodeCoverage => {
   const candidates = files.filter((file) =>
-    fileNamesEpisode(torrentBasename(file.name), episode, season),
+    fileNamesEpisode(torrentBasename(file.name), episode, season, { seasonAgnostic }),
   );
   if (candidates.length === 0) return { kind: 'missing' };
   if (candidates.length > 1 && resolveVersionedCandidates(candidates) === null) {
@@ -104,8 +109,9 @@ const recordEpisode = (
   season: number,
   episode: number,
   buckets: VerdictBuckets,
+  seasonAgnostic: boolean,
 ): void => {
-  const coverage = classifyEpisode(files, season, episode);
+  const coverage = classifyEpisode(files, season, episode, seasonAgnostic);
   if (coverage.kind === 'covered') {
     buckets.covered.add(episode);
     return;
@@ -125,10 +131,23 @@ const recordEpisode = (
  * ascending; `ambiguous` by (season, episode), so the verdict — and the reason derived from it —
  * never depends on the order the targets were given.
  */
+export interface CoverageOptions {
+  /**
+   * True only when the row's release is an explicitly unlabeled whole-series batch
+   * (`isUnlabeledBatch`). The single-label guard is enforced here from the real file list:
+   * relaxation applies only when the list carries at most ONE distinct `Sxx` label.
+   */
+  readonly unlabeledBatch?: boolean;
+}
+
 export const classifyCoverage = (
   files: readonly TorrentFile[],
   targets: readonly EpisodeFileTarget[],
+  options?: CoverageOptions,
 ): CoverageVerdict => {
+  const seasonAgnostic =
+    options?.unlabeledBatch === true &&
+    distinctSeasonLabels(files.map((file) => torrentBasename(file.name))).length <= 1;
   const buckets: VerdictBuckets = {
     covered: new Set(),
     missing: new Set(),
@@ -137,7 +156,7 @@ export const classifyCoverage = (
   };
   for (const target of targets) {
     for (const episode of target.episodes) {
-      recordEpisode(files, target.season, episode, buckets);
+      recordEpisode(files, target.season, episode, buckets, seasonAgnostic);
     }
   }
   buckets.ambiguous.sort(

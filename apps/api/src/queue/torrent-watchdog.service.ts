@@ -4,8 +4,8 @@ import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
-import { OUTBOX_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
-import type { OutboxRepository, QueueRepository } from '../db/ports.js';
+import { OUTBOX_REPOSITORY, QUEUE_REPOSITORY, RELEASE_REPOSITORY } from '../db/nest.providers.js';
+import type { OutboxRepository, QueueRepository, ReleaseRepository } from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
 import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
@@ -104,6 +104,9 @@ export class TorrentWatchdogService implements OnModuleInit {
     @Inject(TorrentWatchdogClock) private readonly clock: TorrentWatchdogClock,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(QueueCoverageService) private readonly coverage: QueueCoverageService,
+    @Optional()
+    @Inject(RELEASE_REPOSITORY)
+    private readonly releases?: ReleaseRepository,
   ) {}
 
   /**
@@ -410,6 +413,7 @@ export class TorrentWatchdogService implements OnModuleInit {
         queue: this.queue,
         publisher: this.publisher ?? null,
         transmission: this.transmission ?? null,
+        releases: this.releases ?? null,
         warn: (message) => this.logger.warn(message),
       },
       row,

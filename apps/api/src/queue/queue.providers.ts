@@ -90,7 +90,14 @@ export const queueProviders: Provider[] = [
       publisher: EventPublisherPort,
       transmission: TransmissionPort,
     ): QueueEventService =>
-      new QueueEventService({ queue: rows.queue, importer, config, publisher, transmission }),
+      new QueueEventService({
+        queue: rows.queue,
+        releases: rows.releases,
+        importer,
+        config,
+        publisher,
+        transmission,
+      }),
   },
   {
     provide: QueueService,

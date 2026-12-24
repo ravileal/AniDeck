@@ -24,6 +24,7 @@ import {
 } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
 import type { ScoringPreviewDto, ScoringPreviewRow } from '../series/series.scoring.dto.js';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 import { packFileForEpisode, releaseUrl } from './scoring.preview.pack.js';
 import { evidenceOf, previewLevelOne, rescore, selectableOf } from './scoring.preview.rows.js';
 import type { PreviewContext, RescoredRow } from './scoring.preview.rows.js';
@@ -60,6 +61,7 @@ const toRow = (input: RowInput): ScoringPreviewRow => {
             decoration.get(entry.release.guid) ?? pages.get(entry.release.guid),
             episode,
             season,
+            { unlabeledBatch: isUnlabeledBatch(entry.release.parsed) },
           )
         : null,
     reasons: entry.scored.reasons,

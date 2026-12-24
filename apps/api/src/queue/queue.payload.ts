@@ -2,6 +2,7 @@
 import type { AppConfig } from '../config/config.js';
 import type { ParsedReleaseData, QueueItem, Release } from '../db/types.js';
 import type { DownloadQueuedPayload } from './dto/grab.events.js';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 import { inPlaceDirectory, narrowsToEpisodes } from './grab.helpers.js';
 
 /** The release's resolution as a quality label, or `null` when the parse carries none. */
@@ -35,6 +36,7 @@ export const buildQueuedPayload = (
     episodes: [...item.episodes],
     ...(activeEpisodes.length === 0 ? {} : { active_episodes: [...activeEpisodes] }),
     narrow_to_episodes: narrowsToEpisodes(item.episodes, parsed),
+    ...(isUnlabeledBatch(parsed) ? { season_agnostic: true } : {}),
     indexer: release?.indexer ?? 'unknown',
     size: release?.size ?? 0,
     quality: qualityOf(parsed),

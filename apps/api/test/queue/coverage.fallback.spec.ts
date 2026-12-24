@@ -126,6 +126,8 @@ interface RowSeed {
   episodes: number[];
   hash: string;
   state?: QueueState;
+  /** Release `parsed` override (production-shaped releases may declare no season/pack flags). */
+  parsed?: Record<string, unknown>;
 }
 
 const seedRow = async (app: QueueTestApp, seed: RowSeed): Promise<QueueItem> => {
@@ -139,7 +141,11 @@ const seedRow = async (app: QueueTestApp, seed: RowSeed): Promise<QueueItem> => 
       size: 1_000_000_000,
       seeders: 42,
       category: 'Anime - English-translated',
-      parsed: { resolution: '1080p', season: seed.season, episodes: seed.episodes },
+      parsed: seed.parsed ?? {
+        resolution: '1080p',
+        season: seed.season,
+        episodes: seed.episodes,
+      },
       score: 55,
       verdict: 'accepted',
       reasons: [],
@@ -624,10 +630,12 @@ describe('QueueCoverageService.checkRow — fallback (Task 4)', () => {
   });
 
   /**
-   * Option (a): QueueCoverageService tracks `removedForCoverage` hashes and returns
-   * the cached reason on subsequent `checkRow` calls for that hash.
+   * Approach 2: a removed torrent's file-list snapshot is kept, but the coverage reason is
+   * recomputed for each row against what THAT row (and its active siblings) asks — never a
+   * single cached reason for every sibling. A row asking only a present episode must not
+   * fail with another row's missing episode; a row genuinely asking the missing episode does.
    */
-  it('returns cached coverage reason for sibling row after shared-torrent removal', async () => {
+  it('recomputes the removed-torrent coverage per row instead of inheriting a stale missing episode', async () => {
     const hash2 = sha1('shared-hash-partial');
     const fake2 = await startFake({
       torrents: [
@@ -643,33 +651,29 @@ describe('QueueCoverageService.checkRow — fallback (Task 4)', () => {
     const app2 = await bootWith(fake2);
     const series2 = await mkSeries(app2, 'Shared Show');
 
-    // First, a single row that will cause the torrent to be removed for coverage.
+    // First, a row that will cause the torrent to be removed for coverage (5 present, 8 absent).
     const rowA = await seedRow(app2, {
       seriesId: series2.id,
       season: 2,
-      episodes: [5, 8], // Asks for 5 (present) and 8 (absent)
+      episodes: [5, 8],
       hash: hash2,
       state: 'published',
     });
 
-    // Row A checks: no other active rows → swapForCoverage called → no candidate → row failed, torrent removed.
     const outcomeA = await coverage(app2).checkRow(rowA);
     expect(outcomeA).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
 
-    // Torrent is now removed for coverage
+    // Torrent is now removed for coverage (entry-only; payload stays as cache).
     const afterA = await fake2.client.state();
     expect(afterA.torrents.map((t) => t.infoHash)).not.toContain(hash2);
     expect(afterA.removed).toEqual([{ infoHash: hash2, deleteLocalData: false }]);
-
-    // Row A is now failed
     await expect(app2.db.queue.findById(rowA.id)).resolves.toMatchObject({
       state: 'failed',
       lastError: 'pack_missing_episode:8',
     });
 
-    // Now a second row B (same hash, same season, episode 5) checks.
-    // Without cache: checkRow would see empty file list → not_ready
-    // With cache: checkRow should return the cached coverage reason
+    // Sibling B (same hash/season) asks only episode 5, which the removed snapshot HAS.
+    // It must NOT inherit row A's `pack_missing_episode:8`; the torrent is simply gone.
     const rowB = await seedRow(app2, {
       seriesId: series2.id,
       season: 2,
@@ -677,12 +681,24 @@ describe('QueueCoverageService.checkRow — fallback (Task 4)', () => {
       hash: hash2,
       state: 'published',
     });
-
     const outcomeB = await coverage(app2).checkRow(rowB);
-    expect(outcomeB).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
-
-    // Row B should also end failed (fallback attempted, no candidate)
+    expect(outcomeB).toEqual({ status: 'not_ready' });
     await expect(app2.db.queue.findById(rowB.id)).resolves.toMatchObject({
+      state: 'published',
+      lastError: null,
+    });
+
+    // Sibling C genuinely asks the missing episode 8: it fails with THAT reason, not a stale one.
+    const rowC = await seedRow(app2, {
+      seriesId: series2.id,
+      season: 2,
+      episodes: [8],
+      hash: hash2,
+      state: 'published',
+    });
+    const outcomeC = await coverage(app2).checkRow(rowC);
+    expect(outcomeC).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
+    await expect(app2.db.queue.findById(rowC.id)).resolves.toMatchObject({
       state: 'failed',
       lastError: 'pack_missing_episode:8',
     });
@@ -1322,5 +1338,251 @@ describe('QueueCoverageService.checkRow — coverage fallback (Task 4)', () => {
 
     // The old row is swapped.
     await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({ state: 'swapped' });
+  });
+});
+
+// =====================================================================================
+// Approach 2 — exact production DBZ shape: release 1147 parsed as an unlabeled whole-series
+// batch (`season: null`, `isSeasonPack`, `isBatch`, episodes 1..291); queue rows in season 2
+// (series.season_index derived from AniList PREQUEL chain) while real files are S01E01..S01E291.
+// Coverage must come from the real files: present episodes covered, E08 missing, E18 ambiguous
+// by distinct names, explicit foreign-season labels and multi-season file lists still strict.
+// =====================================================================================
+
+const productionDbzFiles = (): Array<Record<string, unknown>> => {
+  const folder = '[King Cold] Dragon Ball Z 1-291 [BD 1080p]';
+  const files: Array<Record<string, unknown>> = [];
+  for (let episode = 1; episode <= 291; episode += 1) {
+    if (episode === 8) continue;
+    files.push({
+      name: `${folder}/[King Cold] Dragon Ball Z S01E${String(episode).padStart(2, '0')}.mkv`,
+      length: 150_000_000 + episode * 1000,
+    });
+    if (episode === 18) {
+      files.push({
+        name: `${folder}/[King Cold] Dragon Ball Z S01E018.mkv`,
+        length: 151_000_000,
+      });
+    }
+  }
+  return files;
+};
+
+const dbzBatchParsed = {
+  resolution: '1080p',
+  season: null,
+  isSeasonPack: true,
+  isBatch: true,
+  isMultiEpisode: true,
+  isSingleEpisode: false,
+  described: true,
+  episodes: range(1, 291),
+  confidence: 0.95,
+  trusted: false,
+};
+
+describe('QueueCoverageService.checkRow — unlabeled whole-series batch (Approach 2)', () => {
+  const WATCHDOG_OFF = { TORRENT_WATCHDOG: '0' };
+
+  it('covers a season-2 row asking present episodes 1/2/7/9 on the production S01E01..291 batch', async () => {
+    const hash = sha1('dbz-production-unlabeled-batch');
+    const fake = await startFake({
+      torrents: [
+        {
+          infoHash: hash,
+          name: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+          files: productionDbzFiles(),
+          status: 4,
+          peersConnected: 9,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const series = await mkSeries(app, 'Dragon Ball Z');
+    const row = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [1, 2, 7, 9],
+      hash,
+      parsed: dbzBatchParsed,
+      state: 'published',
+    });
+
+    const outcome = await coverage(app).checkRow(row);
+
+    expect(outcome).toEqual({ status: 'ok' });
+    const after = await fake.client.state();
+    expect(after.removed).toEqual([]);
+    expect(after.torrents.map((torrent) => torrent.infoHash)).toContain(hash);
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({
+      state: 'published',
+      lastError: null,
+    });
+  });
+
+  it('marks only the genuinely absent E08 missing on the production batch', async () => {
+    const hash = sha1('dbz-production-unlabeled-batch-missing-8');
+    const fake = await startFake({
+      torrents: [
+        {
+          infoHash: hash,
+          name: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+          files: productionDbzFiles(),
+          status: 4,
+          peersConnected: 9,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const series = await mkSeries(app, 'Dragon Ball Z');
+    const row = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [1, 8],
+      hash,
+      parsed: dbzBatchParsed,
+      state: 'published',
+    });
+
+    const outcome = await coverage(app).checkRow(row);
+
+    expect(outcome).toEqual({ status: 'failed', reason: 'pack_missing_episode:8' });
+    await expect(app.db.queue.findById(row.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'pack_missing_episode:8',
+    });
+    const lastError = (await app.db.queue.findById(row.id))?.lastError;
+    // Positive AND negative: only the absent E08 is named, never a present episode / stale 4.
+    expect(lastError).toBe('pack_missing_episode:8');
+    expect(lastError).not.toBe('pack_missing_episode:1');
+    expect(lastError).not.toBe('pack_missing_episode:4');
+    const after = await fake.client.state();
+    expect(after.removed).toEqual([{ infoHash: hash, deleteLocalData: false }]);
+  });
+
+  it('classifies the production distinct-name E18 duplicate as ambiguous', async () => {
+    const hash = sha1('dbz-production-unlabeled-batch-ambiguous-18');
+    const fake = await startFake({
+      torrents: [
+        {
+          infoHash: hash,
+          name: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+          files: productionDbzFiles(),
+          status: 4,
+          peersConnected: 9,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const series = await mkSeries(app, 'Dragon Ball Z');
+    const row = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [18],
+      hash,
+      parsed: dbzBatchParsed,
+      state: 'published',
+    });
+
+    const outcome = await coverage(app).checkRow(row);
+
+    expect(outcome).toEqual({ status: 'ambiguous', reason: 'pack_ambiguous_episode:18' });
+    const after = await fake.client.state();
+    expect(after.removed).toEqual([{ infoHash: hash, deleteLocalData: false }]);
+  });
+
+  it('keeps an explicitly labeled foreign-season release strict even with a single S01 label', async () => {
+    const hash = sha1('dbz-labeled-foreign-season');
+    const fake = await startFake({
+      torrents: [
+        {
+          infoHash: hash,
+          name: '[King Cold] Dragon Ball Z 1-291 [BD 1080p]',
+          files: productionDbzFiles(),
+          status: 4,
+          peersConnected: 9,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const series = await mkSeries(app, 'Dragon Ball Z');
+    const row = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [1],
+      hash,
+      parsed: {
+        resolution: '1080p',
+        season: 1,
+        isSeasonPack: true,
+        isBatch: true,
+        episodes: range(1, 291),
+      },
+      state: 'published',
+    });
+
+    const outcome = await coverage(app).checkRow(row);
+
+    expect(outcome).toEqual({ status: 'failed', reason: 'pack_missing_episode:1' });
+    const after = await fake.client.state();
+    expect(after.removed).toEqual([{ infoHash: hash, deleteLocalData: false }]);
+  });
+
+  it('keeps a mixed S01/S02 file list strict for an unlabeled batch', async () => {
+    const hash = sha1('dbz-unlabeled-mixed-season-files');
+    const fake = await startFake({
+      torrents: [
+        {
+          infoHash: hash,
+          name: '[Group] Show Complete',
+          files: [
+            { name: 'Show/Season 01/Show - S01E01.mkv', length: 350_000_000 },
+            { name: 'Show/Season 01/Show - S01E02.mkv', length: 350_000_000 },
+            { name: 'Show/Season 02/Show - S02E01.mkv', length: 350_000_000 },
+          ],
+          status: 4,
+          peersConnected: 9,
+        },
+      ],
+    });
+    const app = await bootWith(fake, WATCHDOG_OFF);
+    const series = await mkSeries(app, 'Mixed Seasons Show');
+    const row = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [1],
+      hash,
+      parsed: {
+        resolution: '1080p',
+        season: null,
+        isSeasonPack: true,
+        isBatch: true,
+        episodes: [1, 2],
+      },
+      state: 'published',
+    });
+
+    // S02E01 covers season 2 episode 1; S01E01 is not mistaken for it.
+    expect(await coverage(app).checkRow(row)).toEqual({ status: 'ok' });
+    const row2 = await seedRow(app, {
+      seriesId: series.id,
+      season: 2,
+      episodes: [2],
+      hash,
+      parsed: {
+        resolution: '1080p',
+        season: null,
+        isSeasonPack: true,
+        isBatch: true,
+        episodes: [1, 2],
+      },
+      state: 'published',
+    });
+    // Wait: row1 is still active on the same hash/season, so the union is {1,2}. S02E02 is
+    // absent and S01E02 is a foreign season label, so episode 2 stays genuinely missing.
+    expect(await coverage(app).checkRow(row2)).toEqual({
+      status: 'failed',
+      reason: 'pack_missing_episode:2',
+    });
   });
 });

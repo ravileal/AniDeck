@@ -40,6 +40,14 @@ export interface DownloadQueuedPayload {
    * whole torrent. A season grab leaves the row's list equal to the title's coverage → `false`.
    */
   [NARROWING_KEY]: boolean;
+  /**
+   * Approach 2 additive optional field: `true` when the row's release is an explicitly unlabeled
+   * whole-series batch (`parsed.season === null`, pack/batch, multiple parsed episodes). The
+   * executor may then treat a single distinct `Sxx` file label as this row's season; it still
+   * enforces the single-label guard against the real file list. Omitted by older publishers and
+   * whenever the release names a season.
+   */
+  season_agnostic?: boolean;
   indexer: string;
   size: number;
   quality: string | null;
@@ -68,6 +76,12 @@ export interface DownloadEpisodesSelectedPayload {
    * publishers that predate the field stay valid.
    */
   season?: number;
+  /**
+   * Approach 2 additive optional field (episodes shape only): the active rows' release is an
+   * explicitly unlabeled whole-series batch, so the executor may ignore a single distinct `Sxx`
+   * label in the real file list (single-label guard still enforced there).
+   */
+  season_agnostic?: boolean;
   episodes: number[];
 }
 

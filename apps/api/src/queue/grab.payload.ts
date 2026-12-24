@@ -2,6 +2,7 @@
 import type { AppConfig } from '../config/config.js';
 import type { QueueItem, Release } from '../db/types.js';
 import type { DownloadQueuedPayload, EpisodeGrabbedPayload } from './dto/grab.events.js';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 import { inPlaceDirectory, narrowsToEpisodes, qualityOf } from './grab.helpers.js';
 
 /** `download.queued` for a fresh row; only an in-place grab names a destination. */
@@ -27,6 +28,7 @@ export const buildGrabQueuedPayload = (
     episodes: [...item.episodes],
     ...(activeEpisodes.length === 0 ? {} : { active_episodes: [...activeEpisodes] }),
     narrow_to_episodes: narrowsToEpisodes(item.episodes, release.parsed),
+    ...(isUnlabeledBatch(release.parsed) ? { season_agnostic: true } : {}),
     indexer: release.indexer,
     size: release.size,
     quality: qualityOf(release.parsed),

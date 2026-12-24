@@ -20,6 +20,7 @@ import { buildQueuedPayload } from './queue.payload.js';
 import { TransmissionUnavailableError } from './transmission.client.js';
 import { activeEpisodesForHash, activeRowsForHash } from './active-episodes.js';
 import type { TorrentFile } from './transmission.port.js';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 import { selectedFileIndices } from './transmission.wanted.js';
 import type { EpisodeFileTarget } from './transmission.wanted.js';
 
@@ -30,7 +31,8 @@ import type { EpisodeFileTarget } from './transmission.wanted.js';
 const wantedFileIndices = (
   files: readonly TorrentFile[],
   targets: readonly EpisodeFileTarget[],
-): number[] => selectedFileIndices(files, targets).indices;
+  unlabeledBatch = false,
+): number[] => selectedFileIndices(files, targets, { unlabeledBatch }).indices;
 
 export class QueueLifecycleService {
   private readonly logger = new Logger(QueueLifecycleService.name);
@@ -236,8 +238,14 @@ export class QueueLifecycleService {
     siblings: readonly EpisodeFileTarget[],
   ): Promise<void> {
     try {
+      const release =
+        item.releaseId === null ? null : await this.deps.releases.findById(item.releaseId);
+      const unlabeledBatch = release !== null && isUnlabeledBatch(release.parsed);
       const files = await this.deps.transmission.listFiles(infoHash);
-      await this.deps.transmission.selectFiles(infoHash, wantedFileIndices(files, siblings));
+      await this.deps.transmission.selectFiles(
+        infoHash,
+        wantedFileIndices(files, siblings, unlabeledBatch),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(
