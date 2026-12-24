@@ -44,8 +44,8 @@ export interface SecondLevelRow<C = unknown> {
   readonly evidenced: boolean;
 }
 
-/** Why the walk stopped spending requests. */
-export type SecondLevelStop = 'exhausted' | 'unchanged' | 'ceiling' | 'budget';
+/** Why the walk stopped spending requests: every candidate examined, ceiling, or the page cap. */
+export type SecondLevelStop = 'exhausted' | 'ceiling' | 'budget';
 
 /**
  * How many pages the fallback sweep may read. The sweep is not part of the walk (T34.1): it exists

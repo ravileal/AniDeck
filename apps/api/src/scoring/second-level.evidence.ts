@@ -163,7 +163,7 @@ export const applyPageEvidence = <C>(
     };
   }
 
-  if (subs === fallbackSubsId(evidence.values) && pageVerdict.subs !== null) {
+  if (row.parsed.subs === fallbackSubsId(evidence.values) && pageVerdict.subs !== null) {
     const settled =
       pageVerdict.subs === subs
         ? scored

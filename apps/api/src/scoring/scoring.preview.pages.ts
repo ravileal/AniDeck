@@ -83,8 +83,8 @@ const decorationWanted = (
  * Resolve the pages one preview may need, evidence first and decoration after (T17.2).
  *
  * 1. **The walk** (`walkSecondLevel`) buys the page of the row that can still change the answer,
- *    re-ranks, and stops as soon as a page changed nothing — so a preview typically reads one or two
- *    pages instead of one per undecided row.
+ *    re-ranks, continues past a silent page while the ceiling allows, and stops at ceiling, budget
+ *    or exhausted — so a preview reads only the pages that can still matter, not one per row.
  * 2. **The decoration** is resolved afterwards, only for the pack rows that are actually on screen
  *    and whose page the walk did not already read, with what is left of the same budget. Those pages
  *    are handed to `packFileForEpisode` and to nothing else.
