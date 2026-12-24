@@ -127,4 +127,7 @@ Corrigir as três causas do bug de produção de Dragon Ball Z (pack `1145` com 
 - [x] Step 4: Commit local com caminhos explícitos na branch; reviewer read-only separado item a
       item; corrigir achados e re-review — commit `ce6e5d1`; reviewer PASS item a item (API 204/204,
       indexers 18/18, web 9/9, fake 8/8, `GATE: PASS` 8/10 steps)
-- [ ] Step 5: Merge na `main`, push e deploy pela pipeline do hub; verificar produção
+- [x] Step 5: Merge na `main`, push e deploy pela pipeline do hub; verificar produção —
+      merge `69f8dcd5` pushado para `origin/main`; pipeline `anideck` run 1154 `succeeded`;
+      `anime2-anideck` recriado healthy em 2026-12-24T18:15:09Z e `dist` contém o matcher `.NNN.`
+      (`scoring.preview.pack.js`, `file-coverage.js`)
