@@ -91,7 +91,7 @@ const ceilingBlocks = <C>(
 
 /**
  * Walk the candidates: rank, buy the page of the row that could still change the answer, apply the
- * evidence to that row only, re-rank the whole list, and continue while the price moved.
+ * evidence to that row only, re-rank the whole list, and continue to the next unexamined candidate.
  *
  * The leader is the top **approved** row — the one the download would take. A row that is `unsure`
  * is still a candidate (its page can promote it), a rejected row is not (its gate never reads the
@@ -101,11 +101,11 @@ const ceilingBlocks = <C>(
  * the points cannot be reached, and the sweep over `multi`-titled rows is not part of it; that pass
  * lives on as `sweepMultiPages` for the fallback of T34.2.
  *
- * Stops (`stoppedBy`): `unchanged` — the analyzed row's price did not move, so nothing below it can
- * be trusted to matter and the walk stops; `ceiling` — the next row cannot reach the leader even
- * with the best page it could possibly get, so the request is not spent; `budget` — the cap was
- * reached; `exhausted` — every candidate was examined. A page that fails is neutral: the row keeps
- * its level-1 price, the walk does not go back to it, and it never counts as "nothing changed".
+ * Stops (`stoppedBy`): `ceiling` — the next row cannot reach the leader even with the best page it
+ * could possibly get, so the request is not spent; `budget` — the cap was reached; `exhausted` —
+ * every candidate was examined. A page that fails or moves nothing is neutral for that row only:
+ * the row keeps its price, the walk does not go back to it, and it continues to the next candidate
+ * while the ceiling allows.
  */
 export const walkSecondLevel = async <C = unknown>(
   input: SecondLevelWalkInput<C>,
@@ -149,10 +149,6 @@ export const walkSecondLevel = async <C = unknown>(
     pages.set(next.raw.guid, page);
     const updated = applyPageEvidence(next, page, evidence);
     rows = rows.map((row) => (row.key === next.key ? updated : row));
-    if (updated.scored.score === next.scored.score) {
-      stoppedBy = 'unchanged';
-      break;
-    }
   }
 
   return {

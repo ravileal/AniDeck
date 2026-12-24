@@ -59,3 +59,33 @@ stay strict. Removed-torrent coverage reasons are recomputed per row from the re
 - [x] Step 5: Align `media-stack` executor `episode_file_indices` + callers + tests; preserve all pinned season tests
 - [x] Step 6: Update docs/spec 62 scope note, focused tests, full gate (`GATE: PASS`), commit explicit paths, clean up worktree
 - [x] Step 7: Deploy `latest` + fix through approved hub pipeline and verify production
+
+# Task 6: Own-season rescue + walk continues past a silent page (DBZ 1145)
+
+## Goal
+DBZ release `1145` (S01, série `season_index=2`, legenda inglesa provada pela página) deixa de ser
+rejeitado por `season_mismatch` e passa a ser lido pela caminhada mesmo com a página silenciosa do
+`1147`, vencendo no desempate (53 vs 53, seeders 22 > 11). Spec: `spec/63-own-season-rescue-and-walk.md`.
+
+## Plan
+- [x] Step 1: Escrever testes RED em `packages/indexers/test/score.spec.ts`, `apps/api/src/scoring/second-level.spec.ts` e integração de preview (formato DBZ 1145/1147, Tokyo Revengers, Kusuriya, Frieren/SAO/Inuyasha preservados)
+- [x] Step 2: Rodar testes e confirmar FAIL pelos motivos certos
+- [x] Step 3: Implementar resgate own-season em `packages/indexers/src/score/context.ts` (`parsed.season < context.season` + alias match, +3 `seasonMatch`, motivo `season:own`) e comentário em `score.ts`
+- [x] Step 4: Implementar continuação da caminhada em `apps/api/src/scoring/second-level.walk.ts` (remover stop `unchanged`; teto/budget/exhausted), remover `unchanged` de `SecondLevelStop` e atualizar comentários; fix de uma linha em `second-level.evidence.ts` (`row.parsed.subs` no gate do fallback) necessário para o `page_subs:en` exigido pelo spec
+- [x] Step 5: Atualizar `docs/contracts.md` e testes existentes que afirmavam `unchanged`
+- [x] Step 6: Rodar testes focados + `node scripts/gate.sh` (`GATE: PASS`), commit local com caminhos explícitos
+- [ ] Step 7: Reviewer read-only separado + gate do gestor; merge na main e deploy via pipeline do hub; verificar produção (1145 aceito e selecionado)
+
+# Task 7: Correções do reviewer (spec 63)
+
+## Goal
+Corrigir os 3 itens do FAIL read-only: fallback de `applyPageEvidence` derivado do subs do título
+(idempotente, `page_subs:` uma vez, com teste default e perfil `description`), diff mínimo em
+`second-level.evidence.ts` (owner path atualizado no spec) e docblocks de contrato restaurados em
+`packages/indexers/src/score/context.ts`, estendidos para o resgate own-season.
+
+## Plan
+- [x] Step 1: Teste RED de dupla aplicação em linha `unknown` (perfil default e HARDSUB) em `apps/api/src/scoring/second-level.spec.ts` (2 FAIL antes do fix: motivo `page_subs:en` perdido na 2ª aplicação default; score 54→48 no perfil HARDSUB)
+- [x] Step 2: Corrigir o gate do fallback em `second-level.evidence.ts` para derivar do parse sem página (subs do título) e manter o diff mínimo
+- [x] Step 3: Restaurar os docblocks de contrato em `packages/indexers/src/score/context.ts` estendendo-os para own-season, mantendo métricas do quality gate
+- [x] Step 4: Rodar testes focados e `node scripts/gate.sh` até `GATE: PASS`; commit local com caminhos explícitos na branch (focados: indexers `test/score.spec.ts` 114/114, API `second-level.spec.ts` + `scoring.preview.spec.ts` 46/46; gate: `GATE: PASS`, 8/10 steps green)

@@ -210,7 +210,7 @@ describe('walkSecondLevel: what one page does to its row', () => {
     expect(walk.rows[0]?.key).toBe('a');
   });
 
-  it('settles an unknown title from the page and never punishes it for a silent page', async () => {
+  it('settles an unknown title from the page and walks on past a silent page', async () => {
     // The walk reads the leader (unknown, 49) which sits just above the second unknown row (39).
     // Both are `unknown`, so the price decides between them.
     const unknown = row(UNKNOWN_S50, 'a', 50);
@@ -225,12 +225,16 @@ describe('walkSecondLevel: what one page does to its row', () => {
       evidence: EVIDENCE,
     });
 
-    // One foreign track leaves the class `unknown`, so nothing moved: the walk stops there and the
-    // next row is never bought.
+    // One foreign track leaves the class `unknown`, so nothing moved — but a silent page is zero
+    // gain for that row only: the walk continues to the next candidate instead of stopping.
     expect(walk.rows[0]?.key).toBe('a');
     expect(walk.rows[0]?.scored.score).toBe(unknown.scored.score);
-    expect(walk.stoppedBy).toBe('unchanged');
-    expect(asked).toEqual(['a']);
+    expect(walk.stoppedBy).toBe('exhausted');
+    expect(asked).toEqual(['a', 'b']);
+    const untouched = walk.rows.find((entry) => entry.key === 'b')!;
+    expect(untouched.scored.score).toBe(other.scored.score);
+    expect(untouched.evidenced).toBe(false);
+    expect(walk.pages.has('b')).toBe(false);
   });
 
   it('halves only once, however many times the same page is applied', () => {
@@ -244,6 +248,31 @@ describe('walkSecondLevel: what one page does to its row', () => {
     expect(
       twice.scored.reasons.filter((reason) => reason === 'page_no_ptbr:multi_half'),
     ).toHaveLength(1);
+  });
+
+  it.each([
+    ['default profile', PROFILE],
+    ['description criterion profile', withHardsub()],
+  ])('settles an unknown row from the page idempotently (%s)', (_label, profile) => {
+    const evidence: SecondLevelEvidence = {
+      values: profile.values,
+      profile,
+      season: 1,
+      episode: 1,
+    };
+    const unknown = row(UNKNOWN_S10, 'a', 10, evidence);
+    const pageOf = page('a', 'Subtitles: English\nHardsub, legendas embutidas no vídeo');
+
+    const once = applyPageEvidence(unknown, pageOf, evidence);
+    const twice = applyPageEvidence(once, pageOf, evidence);
+
+    expect(once.parsed.subs).toBe('eng');
+    expect(once.scored.reasons).toContain('page_subs:en');
+    expect(twice.scored.score).toBe(once.scored.score);
+    expect(twice.scored.reasons).toEqual(once.scored.reasons);
+    expect(twice.scored.reasons.filter((reason) => reason.startsWith('page_subs:'))).toEqual([
+      'page_subs:en',
+    ]);
   });
 });
 
@@ -312,6 +341,36 @@ describe('walkSecondLevel: the walk orders itself around the leader', () => {
     expect(walk.stoppedBy).toBe('ceiling');
   });
 
+  it('stops at the ceiling after a silent leader before buying a page that cannot reach it', async () => {
+    // A loud enough leader that the second row's best possible page still lands below it.
+    const profile = mergeScoreProfile(PROFILE, { preferredGroups: ['Leader'] });
+    const evidence: SecondLevelEvidence = {
+      values: profile.values,
+      profile,
+      season: 1,
+      episode: 1,
+    };
+    const leader = row('[Leader] Show - 01 [2160p][BD][AV1]', 'a', 50, evidence);
+    const other = row(ENG_S1, 'b', 1, evidence);
+    expect(leader.scored.score).toBeGreaterThan(
+      other.scored.score + maxPossibleGain(other, evidence),
+    );
+
+    const { readPage, asked } = scripted({ a: page('a', 'Subtitles: French') });
+    const walk = await walkSecondLevel({
+      candidates: [leader, other],
+      rank,
+      readPage,
+      budget: 5,
+      evidence,
+    });
+
+    expect(asked).toEqual(['a']);
+    expect(walk.stoppedBy).toBe('ceiling');
+    expect(walk.rows.find((entry) => entry.key === 'a')?.scored.score).toBe(leader.scored.score);
+    expect(walk.rows.find((entry) => entry.key === 'b')?.evidenced).toBe(false);
+  });
+
   it('treats a failed page as no evidence and keeps walking for the others', async () => {
     const multi = row(MULTI_S50, 'a', 50);
     const unknown = row(UNKNOWN_S50, 'b', 50);
@@ -368,6 +427,95 @@ describe('walkSecondLevel: the walk orders itself around the leader', () => {
     expect(asked).toEqual([]);
     expect(walk.stoppedBy).toBe('budget');
     expect(walk.rows[0]?.scored.score).toBe(multi.scored.score);
+  });
+});
+
+describe('walkSecondLevel — DBZ 1145 own-season rescue and walk past the silent 1147 page (spec 63)', () => {
+  const DBZ_PROFILE = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+    aliases: ['Dragon Ball Z'],
+  });
+  const DBZ_EVIDENCE: SecondLevelEvidence = {
+    values: DBZ_PROFILE.values,
+    profile: DBZ_PROFILE,
+    season: 2,
+    episode: 4,
+    episodesTotal: 291,
+  };
+  const GUID_1147 = 'https://nyaa.si/view/2186298';
+  const GUID_1145 = 'https://nyaa.si/view/1478354';
+  const TITLE_1147 = '[King Cold] Dragon Ball Z 1-291 English Dub 1080p Bluray x265';
+  const TITLE_1145 =
+    '[iKaos] [SoM] Dragon Ball Z - S01 (001-039) v4 - [LEVEL SETS] Multi-Audio [Broadcast JPN+ENG+Ocean Dubs][1080p][x264][8bit]';
+  const categoryEnglish = 'Anime - English-translated';
+
+  const level = (key: string, title: string, guid: string, seeders: number) =>
+    levelOneRow({
+      key,
+      id: 0,
+      fetchedAt: '',
+      candidate: key,
+      raw: { ...rawOf(title, guid, seeders), category: categoryEnglish },
+      evidence: DBZ_EVIDENCE,
+    });
+
+  it('reads 1145 after the silent 1147 page and flips the tie on seeders', async () => {
+    const row1147 = level('1147', TITLE_1147, GUID_1147, 11);
+    const row1145 = level('1145', TITLE_1145, GUID_1145, 22);
+    expect(row1145.scored).toMatchObject({
+      verdict: 'accepted',
+      rejectedReason: null,
+      score: 45,
+    });
+    expect(row1145.scored.reasons).toContain('season:own');
+
+    const asked: string[] = [];
+    const table: Record<string, ReleaseDescription> = {
+      '1147': page(GUID_1147, 'English dub only, no subtitles.'),
+      '1145': page(GUID_1145, 'Subtitles: English'),
+    };
+    const readPage = async (
+      candidate: SecondLevelRow<string>,
+    ): Promise<ReleaseDescription | null> => {
+      asked.push(candidate.key);
+      return table[candidate.key] ?? null;
+    };
+
+    const walk = await walkSecondLevel({
+      candidates: [row1147, row1145],
+      rank,
+      readPage,
+      budget: 5,
+      evidence: DBZ_EVIDENCE,
+    });
+
+    expect(walk).toMatchObject({
+      walked: ['1147', '1145'],
+      pageReads: 2,
+      stoppedBy: 'exhausted',
+    });
+    expect(asked).toEqual(['1147', '1145']);
+    expect(walk.rows.map((entry) => entry.key)).toEqual(['1145', '1147']);
+    expect(walk.rows[0]).toMatchObject({
+      key: '1145',
+      parsed: expect.objectContaining({ subs: 'eng' }),
+      scored: expect.objectContaining({
+        score: 53,
+        reasons: expect.arrayContaining([
+          'season:own',
+          'subs:eng',
+          'category:english',
+          'page_subs:en',
+        ]),
+      }),
+    });
+    expect(walk.rows[1]).toMatchObject({
+      key: '1147',
+      parsed: expect.objectContaining({ subs: 'unknown' }),
+      scored: expect.objectContaining({
+        score: 53,
+        reasons: expect.not.arrayContaining([expect.stringMatching(/^page_subs:/)]),
+      }),
+    });
   });
 });
 

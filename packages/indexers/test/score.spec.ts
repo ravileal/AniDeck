@@ -1247,6 +1247,122 @@ describe('scoreWithContext — a foreign label that continues the season (T18.3)
   });
 });
 
+describe('scoreWithContext — an earlier season of the same title is own-season (spec 63)', () => {
+  const DBZ_1145 =
+    '[iKaos] [SoM] Dragon Ball Z - S01 (001-039) v4 - [LEVEL SETS] Multi-Audio [Broadcast JPN+ENG+Ocean Dubs][1080p][x264][8bit]';
+  const DBZ_PROFILE: SeriesScoreProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+    aliases: ['Dragon Ball Z'],
+  });
+  const DBZ_CONTEXT: ReleaseContext = { season: 2, episode: 4, episodesTotal: 291 };
+
+  const scoreRawWith =
+    (
+      profile: SeriesScoreProfile,
+      context: ReleaseContext,
+    ): ((title: string, raw?: Partial<RawRelease>) => ScoredRelease) =>
+    (title, raw = {}) =>
+      scoreWithContext(
+        parseRelease(title, profile.values),
+        makeRawRelease({ title, ...raw }),
+        profile,
+        context,
+      );
+
+  it('rescues the 1145-shaped S01 pack on season 2 as accepted 45 with season:own', () => {
+    const result = scoreRawWith(DBZ_PROFILE, DBZ_CONTEXT)(DBZ_1145, {
+      seeders: 22,
+      category: 'Anime - English-translated',
+    });
+
+    expect(result.verdict).toBe('accepted');
+    expect(result.rejectedReason).toBeNull();
+    expect(result.score).toBe(45);
+    expect(result.reasons).toContain('season:own');
+    expect(result.reasons).not.toContain('season_mismatch');
+    expect(result.reasons).not.toContain('season:match');
+  });
+
+  it('does not rescue without an alias match or without aliases at all', () => {
+    const noAliases = scoreRawWith(DEFAULT_SCORE_PROFILE, {
+      season: 2,
+      episode: 4,
+    })(DBZ_1145, { seeders: 22, category: 'Anime - English-translated' });
+    expect(noAliases.verdict).toBe('rejected');
+    expect(noAliases.rejectedReason).toBe('season_mismatch');
+    expect(noAliases.reasons).toContain('season_mismatch');
+    expect(noAliases.reasons).not.toContain('season:own');
+
+    const otherShow = scoreRawWith(DBZ_PROFILE, DBZ_CONTEXT)(
+      '[Group] Dragon Ball Super - S01 (001-039) [1080p][x264]',
+      { seeders: 10 },
+    );
+    expect(otherShow.verdict).toBe('rejected');
+    expect(otherShow.rejectedReason).toBe('season_mismatch');
+    expect(otherShow.reasons).not.toContain('season:own');
+  });
+
+  it('rescues a Tokyo Revengers-shaped S01 against season 4', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      aliases: ['Tokyo Revengers'],
+    });
+    const result = scoreRawWith(profile, { season: 4, episode: 1 })(
+      '[Group] Tokyo Revengers S01E01 [1080p][PT-BR]',
+      { seeders: 10 },
+    );
+
+    expect(result.verdict).toBe('accepted');
+    expect(result.rejectedReason).toBeNull();
+    expect(result.reasons).toContain('season:own');
+    expect(result.reasons).not.toContain('season_mismatch');
+  });
+
+  it('keeps a Kusuriya-shaped S02 rejected when the aliases belong to the tracked season', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      aliases: ['Kusuriya no Hitorigoto 3rd Season', 'The Apothecary Diaries Season 3'],
+    });
+    const result = scoreRawWith(profile, { season: 3, episode: 1, episodesTotal: 24 })(
+      'Kusuriya no Hitorigoto S02 (01-24) [1080p][Multi-Sub]',
+      { seeders: 20 },
+    );
+
+    expect(result.verdict).not.toBe('accepted');
+    expect(result.rejectedReason).toBe('season_mismatch');
+    expect(result.reasons).not.toContain('season:own');
+  });
+
+  it('keeps a later season rejected (Frieren S02E05, Sword Art Online S02E12)', () => {
+    const frieren = scoreRawWith(
+      mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['Sousou no Frieren'] }),
+      { season: 1, episode: 5, episodesTotal: 28 },
+    )('[Erai-raws] Sousou no Frieren 2nd Season - 05 [1080p CR WEBRip HEVC AAC][MultiSub]', {
+      seeders: 20,
+    });
+    const swordArt = scoreRawWith(
+      mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['Sword Art Online'] }),
+      { season: 1, episode: 12 },
+    )('[SubsPlease] Sword Art Online S02E12 [1080p][PT-BR]', { seeders: 20 });
+
+    for (const scored of [frieren, swordArt]) {
+      expect(scored.verdict).toBe('rejected');
+      expect(scored.rejectedReason).toBe('season_mismatch');
+      expect(scored.reasons).toContain('season_mismatch');
+      expect(scored.reasons).not.toContain('season:own');
+    }
+  });
+
+  it('keeps the equal-season match untouched as season:match', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['Show'] });
+    const result = scoreRawWith(profile, { season: 1, episode: 1 })(
+      '[Group] Show S01E01 [1080p][PT-BR]',
+      { seeders: 10 },
+    );
+
+    expect(result.verdict).toBe('accepted');
+    expect(result.reasons).toContain('season:match');
+    expect(result.reasons).not.toContain('season:own');
+  });
+});
+
 describe('compareScoredReleases', () => {
   const accepted = { score: 10, verdict: 'accepted' as const, rejectedReason: null, reasons: [] };
   const acceptedHigh = {

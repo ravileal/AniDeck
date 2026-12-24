@@ -119,8 +119,8 @@ const repriced = (scored: ScoredRelease, score: number): ScoredRelease => {
  * | `unknown`     | PT-BR / 2+ / one     | the class the page named               |
  * | `ptbr`/`eng`/`raw` | anything        | unchanged (a page can still name files) |
  *
- * Idempotent by construction: it re-derives both the class and the halving from the **title**, never
- * from the row it is handed, so reading the same page twice cannot halve twice.
+ * Idempotent by construction: it re-derives the class, the fallback gate and the halving from the
+ * **title**, never from the row it is handed — twice applies the same score and reasons once.
  */
 export const applyPageEvidence = <C>(
   row: SecondLevelRow<C>,
@@ -130,8 +130,8 @@ export const applyPageEvidence = <C>(
   const parsed = parseRelease(row.raw.title, evidence.values, row.raw.category, page);
   const scored = scoreWithContext(parsed, row.raw, evidence.profile, contextOf(evidence));
   const pageVerdict = descriptionSubtitleVerdict(page);
-  const subs = parsed.subs;
-
+  const titleSubs = parseRelease(row.raw.title, evidence.values, row.raw.category).subs,
+    subs = parsed.subs;
   if (subs === 'multi') {
     const multiWeight = weightFor(evidence.profile, 'subs', 'multi');
     if (pageVerdict.subs === 'ptbr') {
@@ -163,7 +163,7 @@ export const applyPageEvidence = <C>(
     };
   }
 
-  if (subs === fallbackSubsId(evidence.values) && pageVerdict.subs !== null) {
+  if (titleSubs === fallbackSubsId(evidence.values) && pageVerdict.subs !== null) {
     const settled =
       pageVerdict.subs === subs
         ? scored

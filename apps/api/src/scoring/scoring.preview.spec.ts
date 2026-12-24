@@ -650,3 +650,71 @@ describe('T18.3 level one reads an absolute run as continuity', () => {
     }
   });
 });
+
+/**
+ * Spec 63: the DBZ 1145 own-season rescue plus the walk continuing past the silent 1147 page. The
+ * preview reads both eligible pages, ranks 1145 first on the tie, and never asks for a foreign
+ * season's page.
+ */
+describe('spec 63: DBZ 1145 rescued and ranked first after the 1147 page', () => {
+  const DBZ_PROFILE: SeriesScoreProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+    aliases: ['Dragon Ball Z'],
+  });
+  const context = { season: 2, episode: 4, episodesTotal: 291 };
+  const GUID_1145 = 'https://nyaa.si/view/1478354';
+  const GUID_1147 = 'https://nyaa.si/view/2186298';
+  const GUID_LATER = 'https://nyaa.si/view/9999003';
+  const TITLE_1145 =
+    '[iKaos] [SoM] Dragon Ball Z - S01 (001-039) v4 - [LEVEL SETS] Multi-Audio [Broadcast JPN+ENG+Ocean Dubs][1080p][x264][8bit]';
+  const TITLE_1147 = '[King Cold] Dragon Ball Z 1-291 English Dub 1080p Bluray x265';
+  const TITLE_LATER = '[Group] Dragon Ball Z S03E04 [1080p][x264]';
+
+  const GUID_BY_ID: Record<number, string> = {
+    1145: GUID_1145,
+    1147: GUID_1147,
+    1148: GUID_LATER,
+  };
+
+  const stored = (id: number, title: string, seeders: number): Release => ({
+    ...release(id, title, { seeders, guid: GUID_BY_ID[id]! }),
+    category: 'Anime - English-translated',
+  });
+
+  it('walks 1147 then 1145, ranks 1145 first at 53, and never asks for the later-season page', async () => {
+    const rows = [
+      stored(1145, TITLE_1145, 22),
+      stored(1147, TITLE_1147, 11),
+      stored(1148, TITLE_LATER, 30),
+    ];
+    const reader = fakeReader({
+      [GUID_1147]: page(GUID_1147, [], 'English dub only, no subtitles.'),
+      [GUID_1145]: page(GUID_1145, [], 'Subtitles: English'),
+      [GUID_LATER]: page(GUID_LATER, [], 'Subtitles: English'),
+    });
+
+    const later = previewLevelOne(rows, DBZ_PROFILE, context).find((row) => row.id === 1148)!;
+    expect(later.scored).toMatchObject({
+      verdict: 'rejected',
+      rejectedReason: 'season_mismatch',
+    });
+
+    const reading = await readPreviewPages({
+      releases: rows,
+      candidate: DBZ_PROFILE,
+      context,
+      service: reader.service,
+      budget: 10,
+    });
+    const dto = buildPreview(rows, DBZ_PROFILE, context, reading.pages, reading.decoration);
+
+    expect(reading.walk.pageReads).toBe(2);
+    expect(reader.asked).toEqual([GUID_1147, GUID_1145]);
+    expect(dto.rows.map((row) => row.id)).toEqual([1145, 1147]);
+    expect(dto.rows[0]).toMatchObject({ id: 1145, score: 53 });
+    expect(dto.rows[0]?.reasons).toEqual(
+      expect.arrayContaining(['season:own', 'subs:eng', 'category:english', 'page_subs:en']),
+    );
+    expect(dto.rows[1]).toMatchObject({ id: 1147, score: 53 });
+    expect(dto.rows[1]?.reasons.some((reason) => reason.startsWith('page_subs:'))).toBe(false);
+  });
+});

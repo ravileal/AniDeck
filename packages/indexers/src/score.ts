@@ -68,14 +68,14 @@
  *    PT-BR releases by score, never hidden and never blocked.
  *
  * `scoreWithContext` adds rule 7 on top of the list above: a release naming a positive season other
- * than `context.season` is `rejected` with `rejectedReason='season_mismatch'`, whatever its score
- * (T9.15) — unless it proves it continues the tracked season (T18.3). A release does that when it
- * lists a run of at least two episodes, every one inside `1..context.episodesTotal`, and the run
- * starts above 1: the uploader counted across the seasons it invented instead of restarting at 1.
- * Such a row keeps the verdict and the score `scoreRelease` gave it (the −10 for naming another
- * cour stays), and its `season_mismatch` reason is replaced in place by `season:absolute`. Without
- * `context.episodesTotal` there is no evidence and the label-only gate applies unchanged.
- * It is a wrapper, not a weight, so `scoreRelease` on its own stays additive.
+ * than `context.season` is `rejected` with `rejectedReason='season_mismatch'` (T9.15) — unless it is
+ * the series' own earlier numbering or proves it continues the tracked season. Own-season (spec 63):
+ * a positive integer season strictly less than `context.season` whose title matches an alias
+ * (`titleMatchScore(raw.title, profile.aliases).score > 0`; no aliases, no rescue) is priced as matching
+ * (+3 `seasonMatch`) with `season:match` replaced in place by `season:own`. Continuity (T18.3): a
+ * run of at least two episodes inside `1..episodesTotal` starting above 1 keeps the −10 and replaces
+ * `season_mismatch` in place by `season:absolute`; without `episodesTotal` the label-only gate
+ * applies unchanged. It is a wrapper, not a weight, so `scoreRelease` on its own stays additive.
  *
  * The verdict rules 3 and 5 push their own code as the first entry of `reasons`; they never change
  * a weight, so every score stays the T9.6 one. Rules 3/5 are inert without `context.episode`,
@@ -97,7 +97,7 @@
  * The mechanics live next to this file: `score/base.ts` (the continuity-free core: the additive
  * table's entry point), `score/tally.ts` (the table itself and the gates), `score/weights.ts`
  * (point lookups), `score/signals.ts` (title/category matching) and `score/context.ts` (season gate
- * + continuity), over the shared shapes in `score/types.ts`. This module is the composition: the
+ * + own-season/continuity), over the shared shapes in `score/types.ts`. This module is the composition: the
  * core plus the continuity wrapper, re-exported as one surface. Every edge points down —
  * `types.ts` imports nothing, `base.ts` imports `tally.ts` but not the other way round, and
  * `context.ts` imports `base.ts` without `base.ts` importing it back.
