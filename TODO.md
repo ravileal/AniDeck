@@ -57,5 +57,5 @@ stay strict. Removed-torrent coverage reasons are recomputed per row from the re
 - [x] Step 3: Wire release context in `QueueCoverageService` (inject `RELEASE_REPOSITORY`), replace stale per-hash reason cache with removed file-list snapshot per-row recomputation
 - [x] Step 4: Wire release context in `QueueLifecycleService` reselect, preview files, grab/retry payloads, extend/recompute `download.files-selected` payloads; add `season_agnostic` DTO + contract schemas/docs
 - [x] Step 5: Align `media-stack` executor `episode_file_indices` + callers + tests; preserve all pinned season tests
-- [~] Step 6: Update docs/spec 62 scope note, focused tests, full gate (`GATE: PASS`), commit explicit paths, clean up worktree
-- [ ] Step 7: Deploy `latest` + fix through approved hub pipeline and verify production
+- [x] Step 6: Update docs/spec 62 scope note, focused tests, full gate (`GATE: PASS`), commit explicit paths, clean up worktree
+- [x] Step 7: Deploy `latest` + fix through approved hub pipeline and verify production
