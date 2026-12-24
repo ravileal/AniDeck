@@ -124,6 +124,7 @@ Corrigir as três causas do bug de produção de Dragon Ball Z (pack `1145` com 
 - [x] Step 3: Implementar matcher `.NNN.`, `seasonOverride ?? series.seasonIndex` + callers, copy
       do TV e atualizar fake preset/specs; provar GREEN e rodar `node scripts/gate.sh` → `GATE: PASS`
       (focados: API 195/195, indexers 18/18, web 9/9, cenários fake 8/8; `GATE: PASS`, 8/10 steps)
-- [ ] Step 4: Commit local com caminhos explícitos na branch; reviewer read-only separado item a
-      item; corrigir achados e re-review (commit local feito; reviewer do gestor pendente)
+- [x] Step 4: Commit local com caminhos explícitos na branch; reviewer read-only separado item a
+      item; corrigir achados e re-review — commit `ce6e5d1`; reviewer PASS item a item (API 204/204,
+      indexers 18/18, web 9/9, fake 8/8, `GATE: PASS` 8/10 steps)
 - [ ] Step 5: Merge na `main`, push e deploy pela pipeline do hub; verificar produção

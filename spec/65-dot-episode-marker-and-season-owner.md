@@ -151,21 +151,21 @@ após refresh, apareceu `pack_missing_episode:4`. Três causas raiz independente
 
 ## Critérios de aceite
 
-- [ ] Matcher `.NNN.` (3 dígitos exatos, > 0, season-agnóstico) implementado em
+- [x] Matcher `.NNN.` (3 dígitos exatos, > 0, season-agnóstico) implementado em
       `fileNamesEpisode` e `EPISODE_MARKERS`; positivos `.001.`/`.005.` e negativos `.05.`,
       `.0005.`, `.1080p.`, `.2024.`, `.000.`, `x264`, CRC cobertos.
-- [ ] `classifyCoverage`/`selectedFileIndices`/`packFileForEpisode`/`episodesFromFileNames` e
+- [x] `classifyCoverage`/`selectedFileIndices`/`packFileForEpisode`/`episodesFromFileNames` e
       `episodeOfFile` cobertos com os arquivos `.001..039` do `1145`; casos SxxEyy e multi-season
       preservados.
-- [ ] `GrabService` usa `seasonOverride ?? series.seasonIndex`; `parsedSeason` fora da precedência;
+- [x] `GrabService` usa `seasonOverride ?? series.seasonIndex`; `parsedSeason` fora da precedência;
       callers (`Watch`, `DownloadAll`, `TorrentSwap` ×3, `AiringGrab`) passam a temporada explícita;
       testes cobrem override e season não default.
-- [ ] Copy `pack_missing_episode`/`pack_ambiguous_episode` em `tvFailureReason.ts` com testes de
+- [x] Copy `pack_missing_episode`/`pack_ambiguous_episode` em `tvFailureReason.ts` com testes de
       unidade e do diálogo, sem código cru na frase.
-- [ ] Fake preset `own-season-pack-vs-batch` usa `Dragon Ball Z.001..039.LEVELS...` (estilo
+- [x] Fake preset `own-season-pack-vs-batch` usa `Dragon Ball Z.001..039.LEVELS...` (estilo
       `dot-number`), índice 3 = `.004.`; `own-season-grab.spec.ts` atualizado (`item.season === 2`)
       e verde; README/script de cenários atualizados.
-- [ ] RED observado e registrado antes do fix; GREEN depois; specs focadas e
+- [x] RED observado e registrado antes do fix; GREEN depois; specs focadas e
       `node scripts/gate.sh` → `GATE: PASS`; diff restrito aos owner paths; commit local na branch
       com caminhos explícitos; reviewer read-only separado em PASS item a item.
 
@@ -198,3 +198,10 @@ após refresh, apareceu `pack_missing_episode:4`. Três causas raiz independente
   (`3`), sem remover ou afrouxar asserções.
 - Front: skill `web-design-guidelines` carregada; mudança somente de copy em
   `tvFailureReason.ts` (sem layout, CSS ou componente novo).
+
+- Reviewer read-only separado: PASS item a item (matcher `.NNN.`, cobertura/seleção, dono único da
+  temporada e callers, copy do TV, fake preset/own-season, owner paths/ban-list, RED/GREEN e gate).
+  Medição própria do reviewer: API 10 arquivos/204 testes, indexers 18/18, web 9/9, fake scenarios
+  8/8, `NX_SKIP_NX_CACHE=true node scripts/gate.sh` → `GATE: PASS` (8/10 steps; API 2289+1 skip,
+  web 1548/1548, indexers 832+1 skip, domain 51/51, event-hub 39/39). Waiver de screenshot
+  declarado por mudança somente de copy no front.
