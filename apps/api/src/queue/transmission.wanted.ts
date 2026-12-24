@@ -6,7 +6,7 @@
  * goes through `fileNamesEpisode` on the basename, the same rule the pack preview and the
  * player use, so the three surfaces can never disagree about which file an episode names.
  */
-import { fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
+import { distinctSeasonLabels, fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
 import type { TorrentFile } from './transmission.port.js';
 
 /** Basename of a torrent file name: the pack folder must not leak an episode into every file. */
@@ -24,17 +24,29 @@ export interface EpisodeFileTarget {
  * episodes no file names (`missing`) — a replace selection must not be published while a
  * target has no file, or it would silently unselect the episode it failed to match.
  */
+export interface SelectionOptions {
+  /**
+   * True when the torrent's release is an explicitly unlabeled whole-series batch. Relaxes the
+   * Sxx season check only when the file list carries at most one distinct season label.
+   */
+  readonly unlabeledBatch?: boolean;
+}
+
 export const selectedFileIndices = (
   files: readonly TorrentFile[],
   targets: readonly EpisodeFileTarget[],
+  options?: SelectionOptions,
 ): { indices: number[]; missing: number[] } => {
+  const basenames = files.map((file) => torrentBasename(file.name));
+  const seasonAgnostic =
+    options?.unlabeledBatch === true && distinctSeasonLabels(basenames).length <= 1;
   const wanted = new Set<number>();
   const covered = new Set<number>();
   for (const file of files) {
     const name = torrentBasename(file.name);
     for (const target of targets) {
       for (const episode of target.episodes) {
-        if (fileNamesEpisode(name, episode, target.season)) {
+        if (fileNamesEpisode(name, episode, target.season, { seasonAgnostic })) {
           wanted.add(file.index);
           covered.add(episode);
         }

@@ -37,3 +37,20 @@ export const isPackOrBatch = (parsed: unknown): boolean => {
   const shape = asParsed(parsed);
   return shape.isSeasonPack === true || shape.isBatch === true;
 };
+
+/**
+ * An explicitly UNLABELED whole-series batch (Approach 2): `parsed.season` is absent/null (the
+ * parser could not name a season), it is a pack/batch, and it names more than one episode. Such
+ * a release declares no season at all, so a single season label in its real files is not
+ * foreign-season evidence; callers must still require the file list to carry at most one `Sxx`
+ * label (a mixed S01/S02 pack stays strict) and must never use this for a release that names a
+ * season (or for a single-episode release).
+ */
+export const isUnlabeledBatch = (parsed: unknown): boolean => {
+  const shape = asParsed(parsed);
+  return (
+    parsedSeason(parsed) === null &&
+    (shape.isSeasonPack === true || shape.isBatch === true) &&
+    parsedEpisodes(parsed).length > 1
+  );
+};

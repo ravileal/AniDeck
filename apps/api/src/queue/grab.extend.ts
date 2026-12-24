@@ -20,6 +20,7 @@ import type { DownloadEpisodesSelectedPayload } from './dto/grab.events.js';
 import type { GrabOutcome } from './grab.helpers.js';
 import { HUB_UNAVAILABLE, sortedUnique } from './grab.helpers.js';
 import { activeEpisodesForHash } from './active-episodes.js';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 
 /**
  * Spec 59: the pending `download.queued` outbox must reflect the extend's current episodes/
@@ -52,6 +53,7 @@ const publishActiveSet = async (
   active: readonly number[],
   infoHash: string,
   current: QueueItem,
+  release: Release,
 ): Promise<QueueItem> => {
   const published = await deps.publish(
     'download.files-selected',
@@ -59,6 +61,7 @@ const publishActiveSet = async (
       download_id: current.id,
       info_hash: normaliseInfoHash(infoHash),
       season: existing.season,
+      ...(isUnlabeledBatch(release.parsed) ? { season_agnostic: true } : {}),
       episodes: [...active],
     } satisfies DownloadEpisodesSelectedPayload,
     `${current.id}:files:e${active.join('-')}`,
@@ -118,6 +121,7 @@ export const extendActiveGrab = async (
     effectiveActive,
     release.infoHash,
     updated,
+    release,
   );
   return deps.outcome(answered, release, seriesTitle, false);
 };

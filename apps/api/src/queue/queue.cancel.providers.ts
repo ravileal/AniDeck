@@ -3,8 +3,18 @@ import { EVENT_PUBLISHER } from '@ravileal/anideck-event-hub';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
-import { EPISODE_REPOSITORY, QUEUE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeRepository, QueueRepository, SeriesRepository } from '../db/ports.js';
+import {
+  EPISODE_REPOSITORY,
+  QUEUE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  SERIES_REPOSITORY,
+} from '../db/nest.providers.js';
+import type {
+  EpisodeRepository,
+  QueueRepository,
+  ReleaseRepository,
+  SeriesRepository,
+} from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
 import { PLAYER_FILE_VERDICTS, PLAYER_SESSION_PORT } from '../player/player.port.js';
 import type { PlayerFileVerdictPort, PlayerSessionPort } from '../player/player.port.js';
@@ -39,6 +49,7 @@ type CancelRemovalSlots = [
   PlayerFileVerdictPort | null,
   PlayerSessionPort | null,
   TransmissionPort,
+  ReleaseRepository,
 ];
 
 export const cancelRemovalProvider: Provider = {
@@ -53,6 +64,7 @@ export const cancelRemovalProvider: Provider = {
       playerVerdicts,
       playerSessions,
       transmission,
+      releases,
     ] = slots;
     const deps: CancelRemovalDeps = {
       seriesRepo,
@@ -63,6 +75,7 @@ export const cancelRemovalProvider: Provider = {
       playerVerdicts: playerVerdicts ?? null,
       playerSessions: playerSessions ?? null,
       transmission,
+      releases,
     };
     return (item, episodeNumber) => removeQueueImportedFiles(deps, item, episodeNumber);
   },
@@ -75,5 +88,6 @@ export const cancelRemovalProvider: Provider = {
     { token: PLAYER_FILE_VERDICTS, optional: true },
     { token: PLAYER_SESSION_PORT, optional: true },
     TRANSMISSION_PORT,
+    RELEASE_REPOSITORY,
   ],
 };

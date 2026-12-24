@@ -1,7 +1,8 @@
 import { NotFoundException, type Logger } from '@nestjs/common';
 import { isLiveDownloadState, normaliseInfoHashOrNull } from '@ravileal/anideck-domain';
 import type { AppConfig } from '../config/config.js';
-import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
+import type { EpisodeRepository, QueueRepository, ReleaseRepository } from '../db/ports.js';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';
 import type { PlaybackDto } from './dto/playback.dto.js';
 import type { LibraryPlayback } from './player.library.js';
@@ -27,6 +28,8 @@ interface ResolverDeps {
   player: PlayerPort;
   episodes: EpisodeRepository;
   queue: QueueRepository;
+  /** Release provenance for the torrent's row — resolves the unlabeled-batch rule. */
+  releases?: ReleaseRepository;
   library: LibraryPlayback;
   answers: PlaybackAnswers;
   urls: PlayerUrls;
@@ -181,7 +184,10 @@ export class PlaybackResolver {
         : target.row.episodes.length === 1 && onlyRowEpisode !== undefined
           ? { episode: onlyRowEpisode, season: target.row.season }
           : null;
-    const fileIndex = pickVideoIndex(torrent, target.torrentPath, requested);
+    const unlabeledBatch = await this.isUnlabeledBatch(target.row.releaseId);
+    const fileIndex = pickVideoIndex(torrent, target.torrentPath, requested, {
+      unlabeledBatch,
+    });
     if (fileIndex === null) {
       return (
         (await this.deps.library.fallback(target, torrent.name, origin)) ?? {
@@ -192,6 +198,12 @@ export class PlaybackResolver {
     }
 
     return this.torrentAnswer(target, torrent, fileIndex, notes, origin);
+  }
+
+  private async isUnlabeledBatch(releaseId: number | null): Promise<boolean> {
+    if (this.deps.releases === undefined || releaseId === null) return false;
+    const release = await this.deps.releases.findById(releaseId);
+    return release !== null && isUnlabeledBatch(release.parsed);
   }
 
   /** The torrent the player carries, or `null` when its list answered without it. */

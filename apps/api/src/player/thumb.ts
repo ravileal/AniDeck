@@ -1,5 +1,5 @@
 import type { AppConfig } from '../config/config.js';
-import { fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
+import { distinctSeasonLabels, fileNamesEpisode } from '../scoring/scoring.preview.pack.js';
 import { resolvePlayerBase } from './player-base.js';
 import type { PlayerTorrent } from './player.port.js';
 
@@ -103,6 +103,16 @@ export interface RequestedEpisode {
   season: number;
 }
 
+/** Optional context inherited from the release that produced the torrent. */
+export interface VideoIndexOptions {
+  /**
+   * True when the release is an explicitly unlabeled whole-series batch (`isUnlabeledBatch`).
+   * The single-label guard is enforced from the real file list: only a list with at most one
+   * distinct Sxx label is treated as season-agnostic.
+   */
+  readonly unlabeledBatch?: boolean;
+}
+
 /**
  * Index of the video file inside a torrent — the `{index}` of every player route.
  *
@@ -118,6 +128,7 @@ export const pickVideoIndex = (
   torrent: PlayerTorrent,
   torrentPath: string | null,
   requested?: RequestedEpisode | null,
+  options?: VideoIndexOptions,
 ): number | null => {
   const videos = torrent.files.filter((file) => VIDEO_EXTENSIONS.test(file.name));
   if (videos.length === 0) return null;
@@ -128,9 +139,15 @@ export const pickVideoIndex = (
     if (match !== undefined) return match.index;
   }
 
+  const seasonAgnostic =
+    options?.unlabeledBatch === true &&
+    distinctSeasonLabels(videos.map((file) => basename(file.name))).length <= 1;
+
   if (requested !== undefined && requested !== null) {
     const named = videos.filter((file) =>
-      fileNamesEpisode(basename(file.name), requested.episode, requested.season),
+      fileNamesEpisode(basename(file.name), requested.episode, requested.season, {
+        seasonAgnostic,
+      }),
     );
     if (named.length === 1) return named[0]!.index;
     if (named.length > 1) return null;

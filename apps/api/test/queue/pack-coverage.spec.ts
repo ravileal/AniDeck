@@ -3,6 +3,7 @@ import type { CoverageVerdict } from '../../src/queue/pack-coverage.js';
 import { classifyCoverage, coverageReason } from '../../src/queue/pack-coverage.js';
 import type { TorrentFile } from '../../src/queue/transmission.port.js';
 import type { EpisodeFileTarget } from '../../src/queue/transmission.wanted.js';
+import { isUnlabeledBatch } from '../../src/releases/releases.parsed.js';
 
 /**
  * Pack Coverage & Fallback (plan `2026-12-22-pack-coverage-fallback`, task 2): the pure
@@ -253,5 +254,125 @@ describe('coverageReason', () => {
 
   it('is null for a clean empty verdict', () => {
     expect(coverageReason({ covered: [], missing: [], ambiguous: [] })).toBeNull();
+  });
+});
+
+// =====================================================================================
+// Approach 2: an explicitly unlabeled whole-series batch has no declared season. When
+// its real file list carries at most ONE distinct Sxx label, that label is not
+// foreign-season evidence; explicitly labeled releases and multi-label lists stay strict.
+// =====================================================================================
+
+/** Exact production release 1147 shape: 291 files, S01E01..S01E291, E08 absent, E18 duplicate
+ * by two distinct names (`S01E18` + `S01E018`) — not a vN version pair. */
+const dbzProductionFiles = (): TorrentFile[] => {
+  const folder = '[King Cold] Dragon Ball Z 1-291 [BD 1080p]';
+  const files: TorrentFile[] = [];
+  for (const episode of range(1, 291)) {
+    if (episode === 8) continue;
+    files.push(
+      file(
+        files.length,
+        `${folder}/[King Cold] Dragon Ball Z S01E${String(episode).padStart(2, '0')}.mkv`,
+      ),
+    );
+    if (episode === 18) {
+      files.push(file(files.length, `${folder}/[King Cold] Dragon Ball Z S01E018.mkv`));
+    }
+  }
+  return files;
+};
+
+describe('classifyCoverage — unlabeled whole-series batch (Approach 2)', () => {
+  it('covers present season-2 episodes of the production DBZ S01 batch and never invents a missing present episode', () => {
+    const files = dbzProductionFiles();
+    expect(files).toHaveLength(291);
+    const verdict = classifyCoverage(files, [seasonTarget(2, [1, 2, 7, 9])], {
+      unlabeledBatch: true,
+    });
+    expect(verdict.covered).toEqual([1, 2, 7, 9]);
+    expect(verdict.missing).toEqual([]);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBeNull();
+    expectDisjoint(verdict);
+  });
+
+  it('still marks genuinely absent E08 missing and never marks a present episode missing', () => {
+    const verdict = classifyCoverage(dbzProductionFiles(), [seasonTarget(2, [1, 8])], {
+      unlabeledBatch: true,
+    });
+    expect(verdict.covered).toEqual([1]);
+    expect(verdict.missing).toEqual([8]);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBe('pack_missing_episode:8');
+    expectDisjoint(verdict);
+  });
+
+  it('classifies the production E18 distinct-name duplicate ambiguous for a season-2 request', () => {
+    const files = dbzProductionFiles();
+    const verdict = classifyCoverage(files, [seasonTarget(2, [18])], { unlabeledBatch: true });
+    expect(verdict.covered).toEqual([]);
+    expect(verdict.missing).toEqual([]);
+    expect(verdict.ambiguous).toHaveLength(1);
+    expect(verdict.ambiguous[0]).toMatchObject({ season: 2, episode: 18, chosen: null });
+    expect(verdict.ambiguous[0]?.indices).toHaveLength(2);
+    expect(coverageReason(verdict)).toBe('pack_ambiguous_episode:18');
+    expectDisjoint(verdict);
+  });
+
+  it('stays strict without the unlabeled-batch context (pinned default semantics)', () => {
+    const verdict = classifyCoverage(dbzProductionFiles(), [seasonTarget(2, [1, 2, 7, 9])]);
+    expect(verdict.covered).toEqual([]);
+    expect(verdict.missing).toEqual([1, 2, 7, 9]);
+    expect(coverageReason(verdict)).toBe('pack_missing_episode:1');
+  });
+
+  it('keeps a mixed S01/S02 file list strict even with the unlabeled-batch flag', () => {
+    const files = [
+      file(0, 'Show/Season 01/Show - S01E01.mkv'),
+      file(1, 'Show/Season 01/Show - S01E02.mkv'),
+      file(2, 'Show/Season 02/Show - S02E01.mkv'),
+    ];
+    const covered = classifyCoverage(files, [seasonTarget(2, [1])], { unlabeledBatch: true });
+    expect(covered.covered).toEqual([1]);
+    expect(covered.missing).toEqual([]);
+
+    const leaked = classifyCoverage(files, [seasonTarget(2, [1, 2])], { unlabeledBatch: true });
+    expect(leaked.covered).toEqual([1]);
+    expect(leaked.missing).toEqual([2]);
+    expect(leaked.missing).not.toContain(1);
+    expect(coverageReason(leaked)).toBe('pack_missing_episode:2');
+  });
+
+  it('never relaxes a single-label list for an explicitly labeled foreign season (flag absent)', () => {
+    const verdict = classifyCoverage([file(0, 'Show - S01E05.mkv')], [seasonTarget(2, [5])], {
+      unlabeledBatch: false,
+    });
+    expect(verdict.covered).toEqual([]);
+    expect(verdict.missing).toEqual([5]);
+  });
+});
+
+describe('isUnlabeledBatch', () => {
+  it('is true only for a seasonless multi-episode pack/batch', () => {
+    expect(
+      isUnlabeledBatch({
+        resolution: '1080p',
+        season: null,
+        isSeasonPack: true,
+        isBatch: true,
+        episodes: range(1, 291),
+      }),
+    ).toBe(true);
+    expect(isUnlabeledBatch({ season: null, isSeasonPack: true, episodes: range(1, 291) })).toBe(
+      true,
+    );
+    expect(isUnlabeledBatch({ season: 2, isSeasonPack: true, episodes: range(1, 291) })).toBe(
+      false,
+    );
+    expect(isUnlabeledBatch({ season: null, isSeasonPack: true, episodes: [8] })).toBe(false);
+    expect(isUnlabeledBatch({ season: null, episodes: range(1, 291) })).toBe(false);
+    expect(isUnlabeledBatch({ season: null, isBatch: false, episodes: range(1, 291) })).toBe(false);
+    expect(isUnlabeledBatch(null)).toBe(false);
   });
 });

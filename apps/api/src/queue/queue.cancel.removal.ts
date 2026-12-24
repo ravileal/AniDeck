@@ -4,7 +4,13 @@ import { Logger } from '@nestjs/common';
 import { normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
-import type { EpisodeRepository, QueueRepository, SeriesRepository } from '../db/ports.js';
+import type {
+  EpisodeRepository,
+  QueueRepository,
+  ReleaseRepository,
+  SeriesRepository,
+} from '../db/ports.js';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 import type { Episode, EpisodeFile, QueueItem, Series } from '../db/types.js';
 import type {
   PlayerFileVerdictPort,
@@ -66,6 +72,8 @@ export interface CancelRemovalDeps {
    * and skip), never a guess — the tape path the episode delete already takes.
    */
   readonly transmission?: TransmissionPort | null;
+  /** Release provenance for the unlabeled-batch rule; absent answers false (strict). */
+  readonly releases?: ReleaseRepository | null;
 }
 
 const logger = new Logger('QueueCancelRemoval');
@@ -285,6 +293,7 @@ const torrentIndexOf = (
   sourcePath: string | null,
   season: number,
   episodeNumber: number,
+  unlabeledBatch = false,
 ): number | null => {
   const torrent: PlayerTorrent = {
     hash: infoHash,
@@ -297,7 +306,18 @@ const torrentIndexOf = (
       bytesCompleted: entry.bytesCompleted,
     })),
   };
-  return pickVideoIndex(torrent, sourcePath, { episode: episodeNumber, season });
+  return pickVideoIndex(
+    torrent,
+    sourcePath,
+    { episode: episodeNumber, season },
+    { unlabeledBatch },
+  );
+};
+
+const unlabeledBatchFor = async (deps: CancelRemovalDeps, item: QueueItem): Promise<boolean> => {
+  if (deps.releases == null || item.releaseId === null) return false;
+  const release = await deps.releases.findById(item.releaseId);
+  return release !== null && isUnlabeledBatch(release.parsed);
 };
 
 /**
@@ -313,7 +333,14 @@ const unlinkPayloadByTorrentName = async (
 ): Promise<void> => {
   const infoHash = infoHashOf(item);
   if (files === null || infoHash === '') return;
-  const index = torrentIndexOf(files, infoHash, null, item.season, episodeNumber);
+  const index = torrentIndexOf(
+    files,
+    infoHash,
+    null,
+    item.season,
+    episodeNumber,
+    await unlabeledBatchFor(deps, item),
+  );
   const entry = index === null ? undefined : files.find((file) => file.index === index);
   if (entry === undefined) {
     logger.warn(
@@ -354,6 +381,7 @@ const purgeEpisodeIndex = async (
           file?.sourcePath ?? file?.path ?? null,
           item.season,
           episodeNumber,
+          await unlabeledBatchFor(deps, item),
         );
   if (index === null) {
     logger.warn(

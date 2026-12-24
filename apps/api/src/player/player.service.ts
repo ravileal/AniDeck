@@ -13,11 +13,13 @@ import {
   EPISODE_REPOSITORY,
   PLAYER_PENDING_SESSIONS_REPOSITORY,
   QUEUE_REPOSITORY,
+  RELEASE_REPOSITORY,
 } from '../db/nest.providers.js';
 import type {
   EpisodeRepository,
   PendingPlayerSessionsRepository,
   QueueRepository,
+  ReleaseRepository,
 } from '../db/ports.js';
 import type { PlaybackDto } from './dto/playback.dto.js';
 import { PlaybackAnswers } from './player.answers.js';
@@ -108,6 +110,9 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     @Inject(PLAYER_PENDING_SESSIONS_REPOSITORY)
     @Optional()
     pendingPlayerSessions?: PendingPlayerSessionsRepository,
+    @Inject(RELEASE_REPOSITORY)
+    @Optional()
+    releases?: ReleaseRepository,
   ) {
     this.urls = new PlayerUrls(config);
     this.probes = new PlayerProbes({ config, player, logger: this.logger, episodes });
@@ -130,6 +135,7 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
       player,
       episodes,
       queue,
+      ...(releases === undefined ? {} : { releases }),
       library: this.library,
       answers: this.answers,
       urls: this.urls,

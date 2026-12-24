@@ -30,14 +30,21 @@ Leia /home/ravi/AGENTS-DEVELOPMENT.md inteiro antes de começar.
 - `README.md`, `docs/architecture.md` (seções de fila/watchdog), `docs/contracts.md` (se os motivos `failed` forem enumerados)
 - `quality-baseline.json` somente se `pnpm -s quality` exigir, com justificativa restrita aos arquivos medidos tocados
 
+## Approach 2 scope update (2026-12-24)
+
+- O caso medido de produção (DBZ, release 1147, queue rows em season 2 mas arquivos reais `S01E...`, release `parsed.season === null`) mostrou que o root cause real era mismatch de rótulo de temporada, não só "episódio ausente no torrent". A correção passa a tratar o lote whole-series explicitamente sem season (`isUnlabeledBatch`) como evidência de season única quando a lista real de arquivos tem no máximo **um** rótulo `Sxx` distinto.
+- Regra de segurança preservada: release com season explícita continua estrito; lista com S01+S02 continua estrita; `active_episodes`/target union continuam season-scoped; a decisão usa lista real de arquivos.
+- O cache de cobertura por hash removido foi substituído por snapshot da lista real + reclassificação por linha (sem herdar motivo stale de outra linha).
+- Contrato de eventos: **aditivo** apenas. `season_agnostic?: boolean` opcional em `download.queued.v1` e `download.files-selected.v1` (shape `episodes`) para alinhar executor; nenhum campo obrigatório renomeado/removido, nenhum tópico/rota nova. Executor `media-stack` recebeu o mesmo guard (single-label) para não falhar com `narrow-failed: no-file`.
+
 ## Ban-list
 
 - Proibido blocklist global/da série para falha transitória de cobertura; a exclusão do hash é row-local (apenas o fallback daquela linha).
-- Proibida mudança no contrato de eventos de produção: nenhum `AppTopic`/rota/route nova no event-hub; `download.queued` permanece durável via `queue_outbox` (spec 59) — nunca publicar fora do outbox, nunca marcar `delivered` sem id numérico de evento, nunca limpar outbox pendente fora da transição da fila, nunca mover linha fora de `cancelled`.
-- Proibido deploy/publicação: é só pela pipeline do hub; nenhum `docker build`/`docker compose up`, nenhuma edição de compose/.env vivo, nenhum GitHub Actions como caminho de deploy.
+- Proibida mudança incompatível no contrato de eventos de produção: apenas campo opcional aditivo (`season_agnostic`) é permitido; nenhum `AppTopic`/rota/route nova no event-hub; `download.queued` permanece durável via `queue_outbox` (spec 59) — nunca publicar fora do outbox, nunca marcar `delivered` sem id numérico de evento, nunca limpar outbox pendente fora da transição da fila, nunca mover linha fora de `cancelled`.
+- Proibido deploy/publicação manual: deploy só pela pipeline do hub (`nervature-release`) ou `hub-deploy.sh` para self-deploy do hub; nenhum `docker build`/`docker compose up` ad-hoc para entregar serviço, nenhuma edição de compose/.env vivo, nenhum GitHub Actions como caminho de deploy.
 - Proibido alterar compose, infraestrutura de stack, Dockerfile ou imagem publicada.
 - Proibido alterar ranking/score, penalizar packs ou mudar a preferência PT-BR.
-- Proibido relaxar/apagar testes existentes ou reduzir cobertura; não alterar o executor nem `media-stack`.
+- Proibido relaxar/apagar testes existentes ou reduzir cobertura; mudanças no executor limitadas ao guard explícito do Approach 2 com testes.
 - Proibido que a ação sobre um torrent/linha/episódio/temporada/série mude estado, arquivos, flags wanted ou labels de outro torrent ou de outra linha (isolamento é invariante duro, provado pelo harness).
 - Proibido push, merge, deploy ou commit em `main`; commits locais apenas com caminhos explícitos.
 - Proibido declarar `GATE: PASS` sem `node scripts/gate.sh` executado; proibido declarar correção sem teste que falha antes e passa depois.

@@ -2020,8 +2020,8 @@
       "statements": 19
     },
     "apps/api/src/player/player.resolver.ts": {
-      "lines": 294,
-      "functionLines": 40,
+      "lines": 306,
+      "functionLines": 42,
       "complexity": 10,
       "cognitive": 8,
       "depth": 2,
@@ -2036,12 +2036,12 @@
       "statements": 23
     },
     "apps/api/src/player/player.service.ts": {
-      "lines": 322,
-      "functionLines": 40,
+      "lines": 328,
+      "functionLines": 44,
       "complexity": 7,
       "cognitive": 6,
       "depth": 2,
-      "params": 6,
+      "params": 7,
       "statements": 12
     },
     "apps/api/src/player/player.sessions.spec.ts": {
@@ -2136,13 +2136,13 @@
       "statements": 5
     },
     "apps/api/src/player/thumb.ts": {
-      "lines": 141,
-      "functionLines": 25,
-      "complexity": 10,
-      "cognitive": 13,
+      "lines": 158,
+      "functionLines": 32,
+      "complexity": 12,
+      "cognitive": 14,
       "depth": 2,
       "params": 6,
-      "statements": 12
+      "statements": 13
     },
     "apps/api/src/progress/episode-list.enricher.spec.ts": {
       "complexity": 9,
@@ -2152,13 +2152,13 @@
       "statements": 19
     },
     "apps/api/src/progress/episode-list.enricher.ts": {
-      "lines": 172,
-      "functionLines": 47,
-      "complexity": 13,
-      "cognitive": 4,
+      "lines": 227,
+      "functionLines": 52,
+      "complexity": 17,
+      "cognitive": 7,
       "depth": 2,
-      "params": 4,
-      "statements": 9
+      "params": 6,
+      "statements": 11
     },
     "apps/api/src/progress/episode-progress.controller.ts": {
       "lines": 57,
@@ -2229,22 +2229,22 @@
       "statements": 13
     },
     "apps/api/src/queue/active-episodes.ts": {
-      "lines": 143,
-      "functionLines": 65,
-      "complexity": 13,
-      "cognitive": 11,
+      "lines": 151,
+      "functionLines": 71,
+      "complexity": 17,
+      "cognitive": 17,
       "depth": 3,
       "params": 3,
-      "statements": 24
+      "statements": 26
     },
     "apps/api/src/queue/coverage.service.ts": {
-      "lines": 140,
-      "functionLines": 81,
-      "complexity": 11,
-      "cognitive": 9,
-      "depth": 1,
-      "params": 3,
-      "statements": 35
+      "lines": 146,
+      "functionLines": 78,
+      "complexity": 16,
+      "cognitive": 18,
+      "depth": 2,
+      "params": 4,
+      "statements": 36
     },
     "apps/api/src/queue/download-completed.controller.ts": {
       "lines": 33,
@@ -2281,7 +2281,7 @@
       "statements": 0
     },
     "apps/api/src/queue/dto/grab.events.ts": {
-      "lines": 83,
+      "lines": 97,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -2349,12 +2349,12 @@
       "statements": 0
     },
     "apps/api/src/queue/grab.extend.ts": {
-      "lines": 123,
-      "functionLines": 46,
+      "lines": 127,
+      "functionLines": 47,
       "complexity": 11,
       "cognitive": 7,
       "depth": 1,
-      "params": 6,
+      "params": 7,
       "statements": 19
     },
     "apps/api/src/queue/grab.helpers.ts": {
@@ -2367,10 +2367,10 @@
       "statements": 4
     },
     "apps/api/src/queue/grab.payload.ts": {
-      "lines": 49,
-      "functionLines": 27,
-      "complexity": 3,
-      "cognitive": 2,
+      "lines": 51,
+      "functionLines": 28,
+      "complexity": 4,
+      "cognitive": 3,
       "depth": 0,
       "params": 5,
       "statements": 2
@@ -2453,12 +2453,12 @@
       "statements": 13
     },
     "apps/api/src/queue/pack-coverage.ts": {
-      "lines": 163,
-      "functionLines": 24,
+      "lines": 182,
+      "functionLines": 28,
       "complexity": 8,
       "cognitive": 5,
       "depth": 2,
-      "params": 4,
+      "params": 5,
       "statements": 11
     },
     "apps/api/src/queue/pack-wanted-journey.spec.ts": {
@@ -2483,8 +2483,8 @@
       "statements": 24
     },
     "apps/api/src/queue/queue.cancel.providers.ts": {
-      "lines": 79,
-      "functionLines": 23,
+      "lines": 93,
+      "functionLines": 25,
       "complexity": 3,
       "cognitive": 0,
       "depth": 0,
@@ -2499,12 +2499,12 @@
       "statements": 22
     },
     "apps/api/src/queue/queue.cancel.removal.ts": {
-      "lines": 371,
+      "lines": 399,
       "functionLines": 53,
       "complexity": 17,
       "cognitive": 16,
       "depth": 4,
-      "params": 5,
+      "params": 6,
       "statements": 25
     },
     "apps/api/src/queue/queue.change.notifier.spec.ts": {
@@ -2565,7 +2565,7 @@
       "statements": 3
     },
     "apps/api/src/queue/queue.events.ts": {
-      "lines": 398,
+      "lines": 401,
       "functionLines": 80,
       "complexity": 12,
       "cognitive": 12,
@@ -2615,7 +2615,7 @@
       "statements": 15
     },
     "apps/api/src/queue/queue.lifecycle.ts": {
-      "lines": 431,
+      "lines": 439,
       "functionLines": 30,
       "complexity": 9,
       "cognitive": 7,
@@ -2624,10 +2624,10 @@
       "statements": 14
     },
     "apps/api/src/queue/queue.payload.ts": {
-      "lines": 42,
-      "functionLines": 27,
-      "complexity": 11,
-      "cognitive": 2,
+      "lines": 44,
+      "functionLines": 28,
+      "complexity": 12,
+      "cognitive": 3,
       "depth": 0,
       "params": 5,
       "statements": 3
@@ -2642,8 +2642,8 @@
       "statements": 0
     },
     "apps/api/src/queue/queue.providers.ts": {
-      "lines": 104,
-      "functionLines": 11,
+      "lines": 111,
+      "functionLines": 15,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -2829,12 +2829,12 @@
       "statements": 27
     },
     "apps/api/src/queue/torrent-watchdog.service.ts": {
-      "lines": 451,
+      "lines": 441,
       "functionLines": 127,
       "complexity": 29,
       "cognitive": 35,
       "depth": 5,
-      "params": 6,
+      "params": 7,
       "statements": 53
     },
     "apps/api/src/queue/torrent-watchdog.subscriber.spec.ts": {
@@ -2915,13 +2915,13 @@
       "statements": 17
     },
     "apps/api/src/queue/transmission.wanted.ts": {
-      "lines": 48,
-      "functionLines": 22,
-      "complexity": 5,
-      "cognitive": 10,
+      "lines": 60,
+      "functionLines": 26,
+      "complexity": 7,
+      "cognitive": 11,
       "depth": 4,
-      "params": 2,
-      "statements": 11
+      "params": 3,
+      "statements": 13
     },
     "apps/api/src/queue/wanted-recompute.spec.ts": {
       "complexity": 5,
@@ -3044,8 +3044,8 @@
       "statements": 6
     },
     "apps/api/src/releases/releases.files.ts": {
-      "lines": 85,
-      "functionLines": 35,
+      "lines": 88,
+      "functionLines": 37,
       "complexity": 8,
       "cognitive": 10,
       "depth": 2,
@@ -3071,9 +3071,9 @@
       "statements": 0
     },
     "apps/api/src/releases/releases.parsed.ts": {
-      "lines": 39,
-      "functionLines": 6,
-      "complexity": 3,
+      "lines": 56,
+      "functionLines": 8,
+      "complexity": 4,
       "cognitive": 2,
       "depth": 0,
       "params": 1,
@@ -3239,7 +3239,7 @@
       "statements": 0
     },
     "apps/api/src/scoring/scoring.preview.core.ts": {
-      "lines": 139,
+      "lines": 141,
       "functionLines": 56,
       "complexity": 8,
       "cognitive": 4,
@@ -3248,12 +3248,12 @@
       "statements": 14
     },
     "apps/api/src/scoring/scoring.preview.pack.ts": {
-      "lines": 66,
-      "functionLines": 13,
+      "lines": 104,
+      "functionLines": 16,
       "complexity": 8,
-      "cognitive": 4,
-      "depth": 2,
-      "params": 3,
+      "cognitive": 6,
+      "depth": 3,
+      "params": 4,
       "statements": 6
     },
     "apps/api/src/scoring/scoring.preview.pages.ts": {
@@ -8258,10 +8258,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.356,
+    "percentage": 0.355,
     "clones": 23,
-    "lines": 81718,
-    "tokens": 463633,
+    "lines": 81985,
+    "tokens": 464877,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

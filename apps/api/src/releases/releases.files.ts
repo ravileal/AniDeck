@@ -1,6 +1,7 @@
 import type { Logger } from '@nestjs/common';
 import type { IndexerId } from '@ravileal/anideck-indexers';
 import type { Release } from '../db/types.js';
+import { isUnlabeledBatch } from './releases.parsed.js';
 import { packFileForEpisode, packFileSizeFor } from '../scoring/scoring.preview.js';
 import { parsedEpisodes } from './releases.coverage.js';
 import type { ReleaseDescriptionsService } from './release-descriptions.service.js';
@@ -68,7 +69,9 @@ export class PackFileDecorator {
       );
       for (const release of eligible) {
         const page = batch.descriptions.get(release.guid);
-        const name = packFileForEpisode(page, episode, season);
+        const name = packFileForEpisode(page, episode, season, {
+          unlabeledBatch: isUnlabeledBatch(release.parsed),
+        });
         files.set(release.id, name === null ? null : { name, size: packFileSizeFor(page, name) });
       }
     } catch (error) {

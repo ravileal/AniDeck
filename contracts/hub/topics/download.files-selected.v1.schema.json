@@ -18,6 +18,10 @@
       "minimum": 1,
       "description": "Season of the grab row (episodes shape only); omitted by older publishers."
     },
+    "season_agnostic": {
+      "type": "boolean",
+      "description": "Approach 2 (additive, optional, episodes shape): true when the active rows come from an explicitly unlabeled whole-series batch; executor applies single-label Sxx guard before relaxing season match. Omitted by older publishers."
+    },
     "files": {
       "type": "array",
       "items": {

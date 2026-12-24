@@ -18,8 +18,9 @@
  * the episode delete trims the number from every row that named it.
  */
 import { LIVE_DOWNLOAD_STATES, normaliseInfoHash } from '@ravileal/anideck-domain';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
-import type { QueueRepository } from '../db/ports.js';
+import type { QueueRepository, ReleaseRepository } from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
 import type { DownloadEpisodesSelectedPayload } from './dto/grab.events.js';
 import type { TransmissionPort } from './transmission.port.js';
@@ -47,6 +48,7 @@ export interface WantedRecomputeDeps {
   readonly queue: QueueRepository;
   readonly publisher: EventPublisherPort | null | undefined;
   readonly transmission: TransmissionPort | null | undefined;
+  readonly releases?: ReleaseRepository | null | undefined;
   readonly warn: (message: string) => void;
 }
 
@@ -85,12 +87,18 @@ export const recomputeWantedAfterTerminal = async (
         );
         return;
       }
+      const release =
+        deps.releases != null && terminated.releaseId !== null
+          ? await deps.releases.findById(terminated.releaseId)
+          : null;
+      const seasonAgnostic = release !== null && isUnlabeledBatch(release.parsed);
       const published = await deps.publisher.publish(
         'download.files-selected',
         {
           download_id: terminated.id,
           info_hash: normalised,
           season: terminated.season,
+          ...(seasonAgnostic ? { season_agnostic: true } : {}),
           episodes: [...activeThisSeason],
         } satisfies DownloadEpisodesSelectedPayload,
         { idempotencyKey: `${terminated.id}:files:e${activeThisSeason.join('-')}` },

@@ -10,6 +10,7 @@ import type { OnApplicationBootstrap } from '@nestjs/common';
 import { IMPORT_ELIGIBLE_STATES, normaliseInfoHash } from '@ravileal/anideck-domain';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { QueueItem } from '../db/types.js';
+import type { ReleaseRepository } from '../db/ports.js';
 import { IMPORT_ERRORS, toFailure } from '../importer/importer.errors.js';
 import { findEpisodeDownload } from '../series/series.episodes.js';
 import type { DownloadCompletedPayload } from './importer.port.js';
@@ -32,6 +33,7 @@ import { fetchWithTrace } from '../common/trace-fetch.js';
 export type QueueEventServiceDeps = QueueEventDeps & {
   readonly publisher?: EventPublisherPort | null;
   readonly transmission?: TransmissionPort | null;
+  readonly releases?: ReleaseRepository | null;
 };
 
 /** The two terminal answers `complete` can give before the importer is involved. */
@@ -236,6 +238,7 @@ export class QueueEventService implements OnApplicationBootstrap {
         queue: this.deps.queue,
         publisher: this.deps.publisher ?? null,
         transmission: this.deps.transmission ?? null,
+        releases: this.deps.releases ?? null,
         warn: (message) => this.logger.warn(message),
       },
       item,

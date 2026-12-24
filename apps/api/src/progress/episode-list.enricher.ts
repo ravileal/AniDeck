@@ -1,12 +1,23 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { isLiveDownloadState } from '@ravileal/anideck-domain';
 import { normaliseInfoHashOrNull } from '../../../../packages/domain/src/hash.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { resolveWatchedRemainingRatio } from '../db/config.js';
-import { EPISODE_PROGRESS_REPOSITORY, EPISODE_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeProgressRepository, EpisodeRepository } from '../db/ports.js';
+import {
+  EPISODE_PROGRESS_REPOSITORY,
+  EPISODE_REPOSITORY,
+  QUEUE_REPOSITORY,
+  RELEASE_REPOSITORY,
+} from '../db/nest.providers.js';
+import type {
+  EpisodeProgressRepository,
+  EpisodeRepository,
+  QueueRepository,
+  ReleaseRepository,
+} from '../db/ports.js';
 import type { EpisodeProgress } from '../db/types.js';
+import { isUnlabeledBatch } from '../releases/releases.parsed.js';
 import type { EpisodeDto } from '../series/series.dto.js';
 import { libraryRef, resolveLibraryFile } from '../player/library-file.js';
 import { PLAYER_PORT } from '../player/player.port.js';
@@ -26,12 +37,19 @@ import { progressOf } from './progress.dto.js';
 @Injectable()
 export class EpisodeListEnricher {
   private readonly logger = new Logger(EpisodeListEnricher.name);
+  private unlabeledByQueue: Map<string, boolean> = new Map();
 
   constructor(
     @Inject(EPISODE_PROGRESS_REPOSITORY) private readonly progress: EpisodeProgressRepository,
     @Inject(EPISODE_REPOSITORY) private readonly episodes: EpisodeRepository,
     @Inject(PLAYER_PORT) private readonly player: PlayerPort,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Optional()
+    @Inject(QUEUE_REPOSITORY)
+    private readonly queue?: QueueRepository,
+    @Optional()
+    @Inject(RELEASE_REPOSITORY)
+    private readonly releases?: ReleaseRepository,
   ) {}
 
   /**
@@ -45,6 +63,7 @@ export class EpisodeListEnricher {
     origin?: string,
   ): Promise<EpisodeDto[]> {
     if (episodes.length === 0) return [];
+    await this.loadReleaseFlags(episodes);
 
     const ratio = resolveWatchedRemainingRatio();
     const [progressRows, rows] = await Promise.all([
@@ -82,9 +101,36 @@ export class EpisodeListEnricher {
           fileId: episode.id === null ? null : (fileIds.get(episode.id) ?? null),
           torrents,
           origin,
+          unlabeledBatch:
+            episode.download?.queueItemId === undefined || episode.download.queueItemId === null
+              ? false
+              : (this.unlabeledByQueue.get(episode.download.queueItemId) ?? false),
         }),
       };
     });
+  }
+
+  /** Resolve the release behind each covering row (cached per request) for the batch rule. */
+  private async loadReleaseFlags(episodes: readonly EpisodeDto[]): Promise<void> {
+    if (this.queue === undefined || this.releases === undefined) return;
+    this.unlabeledByQueue = new Map();
+    const queueIds = [
+      ...new Set(
+        episodes
+          .map((episode) => episode.download?.queueItemId)
+          .filter((id): id is string => id !== undefined && id !== null),
+      ),
+    ];
+    for (const queueId of queueIds) {
+      const row = await this.queue.findById(queueId);
+      if (row === null) continue;
+      if (row.releaseId === null) {
+        this.unlabeledByQueue.set(queueId, false);
+        continue;
+      }
+      const release = await this.releases.findById(row.releaseId);
+      this.unlabeledByQueue.set(queueId, release !== null && isUnlabeledBatch(release.parsed));
+    }
   }
 
   /** The player's torrent list by infohash; `{}` when the feature is off, unset or unreachable. */
@@ -127,6 +173,8 @@ interface ThumbRequest {
   fileId: number | null;
   torrents: ReadonlyMap<string, PlayerTorrent>;
   origin?: string;
+  /** Approach 2: unlabeled whole-series batch flag for the covering download's release. */
+  unlabeledBatch?: boolean;
 }
 
 /**
@@ -137,7 +185,8 @@ interface ThumbRequest {
  * player's own list, the file inside `LIBRARY_PATH`.
  */
 const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string | null)[] = [
-  (config, { episode, progress, sourcePath, fileId, torrents, origin }) => {
+  (config, row) => {
+    const { episode, progress, sourcePath, fileId, torrents, origin } = row;
     // Spec 52: a cancelled/failed/swapped (or imported) covering row never names a torrent frame —
     // the hash may still sit in the player's list, but the source is dead, so the library source
     // below (when a file exists) is the one that answers.
@@ -145,10 +194,16 @@ const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string 
     const hash = normaliseInfoHashOrNull(episode.download?.infoHash);
     const torrent = hash === null ? undefined : torrents.get(hash);
     if (torrent === undefined || hash === null) return null;
-    const index = pickVideoIndex(torrent, sourcePath, {
-      episode: episode.number,
-      season: episode.season,
-    });
+    const unlabeledBatch = row.unlabeledBatch ?? false;
+    const index = pickVideoIndex(
+      torrent,
+      sourcePath,
+      {
+        episode: episode.number,
+        season: episode.season,
+      },
+      { unlabeledBatch },
+    );
     if (index === null) return null;
     const seconds = thumbSeconds(progress?.durationSeconds ?? null);
     // Spec 52: the torrent frame is versioned per download cycle by the covering row's own id
