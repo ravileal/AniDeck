@@ -147,3 +147,18 @@ substituindo o tarball vendorizado 0.6.11; deploy depois pela pipeline `anideck`
 - [done] Step 3: GREEN `vendor:check`/`conformance`/gate (`GATE: PASS`), build web sem a frase antiga, `git diff --check` limpo e commit único explícito na branch `fix/vendor-player-0618`
   - Prova: `vendor:check` exit 0; `conformance` exit 0 (`12 provado, 0 pendente`, `CONFORMANCE: PASS`); gate `GATE: PASS` 8/10 steps green (player-contract/visual skipped); `web:build` exit 0 com 0 ocorrências de `mostrando a legenda original` e `Traduzindo…` presente; `git diff --check` limpo
 - [done] Step 4: Merge na `main`, push e deploy pela pipeline `anideck` do hub; verificar produção — merge `9bf1c2d8` pushado para `origin/main`; pipeline `anideck` run `1168` `succeeded` (`checkout` do commit `9bf1c2d8`, `gates`, `build`, `deploy` recreated); `anime2-anideck` healthy na imagem `sha256:595dcc2eeac5...`; `/play` serve `/assets/index-BSEkdyKb.js` (sha256 `64c37639...`) com 0 `mostrando a legenda original` e 1 `Tradução automática indisponível`; `/health` 200
+
+# Task 11: Vendorizar player 0.6.19 no AniDeck (spec 67)
+
+## Goal
+Fazer a página `/play` executar o bundle do player 0.6.19 publicado (fix de seek além do trecho
+produzido, `POST .../hls/seek`), substituindo o tarball vendorizado 0.6.18. Spec:
+`spec/67-vendor-player-0.6.19.md`.
+
+## Plan
+- [done] Step 1: Registrar RED do `vendor:check` (0.6.18 vendorizado vs 0.6.19 no checkout liveplay), gerar `vendor/liveplay-player-0.6.19.tgz` a partir de `8c86d83` via `git archive` + `scripts/vendor-player.mjs`, remover `vendor/liveplay-player-0.6.18.tgz` e provar hashes dist iguais ao liveplay
+  - RED medido: `PLAYER_REPO=/home/ravi/projects/liveplay VENDOR_STRICT=1 pnpm -s vendor:check` → exit 1, `vendor:check FAIL: web vendors the player 0.6.18 but the liveplay checkout is at 0.6.19.`
+- [done] Step 2: Atualizar `apps/web/package.json`, `pnpm-lock.yaml` (`pnpm install --frozen-lockfile` verde), docs (`docs/conformance.md`, `docs/contracts.md`) e preencher Resultado do spec
+  - Prova: `pnpm install --frozen-lockfile` exit 0; lock em `file:vendor/liveplay-player-0.6.19.tgz` versão `0.6.19`; docs atualizadas (`conformance.md` 0.6.19, `contracts.md` exemplo 0.6.19); tarball sha256 `d374092d…c95ff4b`, package.json interno `0.6.19`, dist do tarball = dist do liveplay (`player-ui.js` `b64a2281…512e98`, `player-ui.css` `406d51c7…14cfc0`); 0.6.18 removido
+- [done] Step 3: GREEN `vendor:check`, `conformance`, gate (`GATE: PASS`), build web com `/hls/seek` e hash novo, `git diff --check` limpo, commit único explícito na branch `fix/vendor-player-0619`
+  - Prova: `vendor:check` exit 0; `conformance` exit 0 (`12 provado, 0 pendente`, `CONFORMANCE: PASS`); gate `GATE: PASS` 8/10 steps green (player-contract/visual skipped), domain 51 + event-hub 39 + indexers 832 + api 2289 + web 1548 testes; `web:build` exit 0 com `index-WigYjfr6.js` (sha256 `f2c0a87c…747c192`) e 1 `/hls/seek`; `git diff --check` limpo
