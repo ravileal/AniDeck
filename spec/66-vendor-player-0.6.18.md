@@ -112,3 +112,8 @@ O fix de legenda ao vivo do liveplay 0.6.18 já foi revisado e publicado (commit
   (sha256 `64c376392c63856dd0fec93d273030ca9af7f6719da759e099e656cc276d7138`) com 0 ocorrências de
   `mostrando a legenda original` e 2 ocorrências de `Traduzindo…`; `apps/web/dist` não commitado.
 - `git diff --check` limpo; commit único local com os owner paths (sem push/merge/deploy).
+
+## Deploy (medido em produção)
+- Merge fast-forward na `main` (`9bf1c2d8bd8ad45afffa677875ca5db55fc706b2`), push `origin/main`; pipeline `anideck` run `1168` `succeeded` com `checkout` do commit `9bf1c2d8`, `gates`, `build` (`anime-tracker-api:local` `sha256:595dcc2eeac55ec2a1abda442bbcf5abaaa65efd9c4a5c54ee189beb0d070f0e`) e `deploy` recreated.
+- Container `anime2-anideck`: `running`/`healthy`, imagem `sha256:595dcc2e...` (antes `sha256:f29a523f...`); `/health` 200.
+- `/play` em `http://anideck.ravipc-cachy.local/play` agora referencia `/assets/index-BSEkdyKb.js` (sha256 `64c376392c63856dd0fec93d273030ca9af7f6719da759e099e656cc276d7138`), antes `index-CDPMjyrf.js` (sha256 `40171a98...`): 0 ocorrências de `mostrando a legenda original` e 1 de `Tradução automática indisponível`.
