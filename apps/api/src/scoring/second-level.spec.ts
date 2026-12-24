@@ -249,6 +249,31 @@ describe('walkSecondLevel: what one page does to its row', () => {
       twice.scored.reasons.filter((reason) => reason === 'page_no_ptbr:multi_half'),
     ).toHaveLength(1);
   });
+
+  it.each([
+    ['default profile', PROFILE],
+    ['description criterion profile', withHardsub()],
+  ])('settles an unknown row from the page idempotently (%s)', (_label, profile) => {
+    const evidence: SecondLevelEvidence = {
+      values: profile.values,
+      profile,
+      season: 1,
+      episode: 1,
+    };
+    const unknown = row(UNKNOWN_S10, 'a', 10, evidence);
+    const pageOf = page('a', 'Subtitles: English\nHardsub, legendas embutidas no vídeo');
+
+    const once = applyPageEvidence(unknown, pageOf, evidence);
+    const twice = applyPageEvidence(once, pageOf, evidence);
+
+    expect(once.parsed.subs).toBe('eng');
+    expect(once.scored.reasons).toContain('page_subs:en');
+    expect(twice.scored.score).toBe(once.scored.score);
+    expect(twice.scored.reasons).toEqual(once.scored.reasons);
+    expect(twice.scored.reasons.filter((reason) => reason.startsWith('page_subs:'))).toEqual([
+      'page_subs:en',
+    ]);
+  });
 });
 
 describe('walkSecondLevel: the walk orders itself around the leader', () => {

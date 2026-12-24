@@ -86,6 +86,12 @@ pela página) de ser visto e selecionado:
 - `'unchanged'` sai de `SecondLevelStop` em `second-level.types.ts` e dos textos de contrato em
   `docs/contracts.md`, `second-level.walk.ts` e `scoring.preview.pages.ts`.
 - `sweepMultiPages` não é alterado e continua com seus testes próprios.
+- Em `apps/api/src/scoring/second-level.evidence.ts`, o branch de fallback de `applyPageEvidence`
+  (linha `unknown` → classe nomeada pela página) deve decidir pelo subs do **título** (parse sem
+  página), nunca por `row.parsed.subs`, para continuar idempotente na dupla aplicação da mesma
+  página e anexar `pageVerdict.reasons` (`page_subs:en`); teste de dupla aplicação em linha
+  `unknown` (perfil default e perfil com critério `description`) deve provar score e motivos
+  estáveis, com `page_subs:` uma única vez.
 
 ### 3. Testes (RED antes do fix, PASS depois, commitados juntos)
 
@@ -135,7 +141,10 @@ pela página) de ser visto e selecionado:
 - `docs/contracts.md`: descrever o resgate own-season (linha de `/releases` e seção de scoring) e o
   novo stop da caminhada (sem `'unchanged'`; página silenciosa continua; teto/budget/exhausted).
 - Comentários de `score.ts`, `score/context.ts`, `second-level.walk.ts`, `second-level.types.ts`,
-  `scoring.preview.pages.ts` coerentes com a regra nova.
+  `scoring.preview.pages.ts`, `second-level.evidence.ts` coerentes com a regra nova; manter os
+  docblocks de contrato de `score/context.ts` (entrada única `scoreWithContext`, ausência de
+  inferência em `continuesSeason`, explicação da troca de motivo em ordem estável), apenas
+  estendendo-os para o resgate own-season.
 
 ## Owner paths
 
@@ -145,6 +154,7 @@ pela página) de ser visto e selecionado:
 - `packages/indexers/test/score.spec.ts`
 - `apps/api/src/scoring/second-level.walk.ts`
 - `apps/api/src/scoring/second-level.types.ts`
+- `apps/api/src/scoring/second-level.evidence.ts` (somente o gate do fallback em `applyPageEvidence`: derivar o fallback do título, sem a página, para manter idempotência e anexar `page_subs:en`; comentário coerente)
 - `apps/api/src/scoring/second-level.spec.ts`
 - `apps/api/src/scoring/scoring.preview.pages.ts` (comentário; sem mudar budget)
 - `apps/api/src/scoring/scoring.preview.spec.ts` (ou spec de preview equivalente)

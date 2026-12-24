@@ -75,3 +75,17 @@ rejeitado por `season_mismatch` e passa a ser lido pela caminhada mesmo com a p�
 - [x] Step 5: Atualizar `docs/contracts.md` e testes existentes que afirmavam `unchanged`
 - [x] Step 6: Rodar testes focados + `node scripts/gate.sh` (`GATE: PASS`), commit local com caminhos explícitos
 - [ ] Step 7: Reviewer read-only separado + gate do gestor; merge na main e deploy via pipeline do hub; verificar produção (1145 aceito e selecionado)
+
+# Task 7: Correções do reviewer (spec 63)
+
+## Goal
+Corrigir os 3 itens do FAIL read-only: fallback de `applyPageEvidence` derivado do subs do título
+(idempotente, `page_subs:` uma vez, com teste default e perfil `description`), diff mínimo em
+`second-level.evidence.ts` (owner path atualizado no spec) e docblocks de contrato restaurados em
+`packages/indexers/src/score/context.ts`, estendidos para o resgate own-season.
+
+## Plan
+- [x] Step 1: Teste RED de dupla aplicação em linha `unknown` (perfil default e HARDSUB) em `apps/api/src/scoring/second-level.spec.ts` (2 FAIL antes do fix: motivo `page_subs:en` perdido na 2ª aplicação default; score 54→48 no perfil HARDSUB)
+- [x] Step 2: Corrigir o gate do fallback em `second-level.evidence.ts` para derivar do parse sem página (subs do título) e manter o diff mínimo
+- [x] Step 3: Restaurar os docblocks de contrato em `packages/indexers/src/score/context.ts` estendendo-os para own-season, mantendo métricas do quality gate
+- [x] Step 4: Rodar testes focados e `node scripts/gate.sh` até `GATE: PASS`; commit local com caminhos explícitos na branch (focados: indexers `test/score.spec.ts` 114/114, API `second-level.spec.ts` + `scoring.preview.spec.ts` 46/46; gate: `GATE: PASS`, 8/10 steps green)
