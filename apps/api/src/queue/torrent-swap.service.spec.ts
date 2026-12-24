@@ -277,8 +277,59 @@ describe('TorrentSwapService.swap — success', () => {
     await harness.service.swap(item(), health());
 
     expect(harness.grab).toHaveBeenCalledWith(
-      { releaseId: 9, episodes: [3] },
+      { releaseId: 9, episodes: [3], season: 1 },
       { chainId: 'root-download', swapIndex: 2, swapReason: 'no_peers' },
+    );
+  });
+
+  it('passes the item season to the health swap grab', async () => {
+    const harness = build();
+
+    await harness.service.swap(item({ season: 2 }), health());
+
+    expect(harness.grab).toHaveBeenCalledWith(
+      { releaseId: 9, episodes: [3], season: 2 },
+      { chainId: 'root-download', swapIndex: 2, swapReason: 'no_peers' },
+    );
+  });
+
+  it('passes the item season to the coverage swap grab', async () => {
+    const harness = build();
+
+    await harness.service.swapForCoverage(item({ season: 2 }), {
+      coverageReason: 'pack_missing_episode:4',
+      excludeDownloadId: 'old-download',
+      failOnNoCandidate: false,
+    });
+
+    expect(harness.grab).toHaveBeenCalledWith(
+      { releaseId: 9, episodes: [3], season: 2 },
+      {
+        chainId: 'root-download',
+        swapIndex: 2,
+        swapReason: 'pack_missing_episode:4',
+        excludeDownloadId: 'old-download',
+      },
+    );
+  });
+
+  it('passes the item season to the stall swap grab', async () => {
+    const harness = build();
+
+    await harness.service.swapForStall(item({ season: 2 }), {
+      stallReason: 'torrent_stalled:45%_60s',
+      excludeDownloadId: 'old-download',
+      failOnNoCandidate: false,
+    });
+
+    expect(harness.grab).toHaveBeenCalledWith(
+      { releaseId: 9, episodes: [3], season: 2 },
+      {
+        chainId: 'root-download',
+        swapIndex: 2,
+        swapReason: 'torrent_stalled:45%_60s',
+        excludeDownloadId: 'old-download',
+      },
     );
   });
 

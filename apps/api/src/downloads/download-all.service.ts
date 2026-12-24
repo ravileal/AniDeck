@@ -20,9 +20,7 @@ export type { DownloadAllFailureDto, DownloadAllResultDto } from './download-all
 
 /**
  * "Download every missing episode of this series" (task T9.18).
- *
  * The sequence is the acceptance, in this order:
- *
  * 1. the series must exist (404 before any search);
  * 2. one refresh for the whole series — never one search per episode — so a 502
  *    `indexers_unavailable` propagates instead of being reported as "no release";
@@ -33,7 +31,6 @@ export type { DownloadAllFailureDto, DownloadAllResultDto } from './download-all
  * 5. each remaining episode walks `!monitored → hasFile → in flight → selection → grab` in that
  *    order and is counted exactly once;
  * 6. the grabs run sequentially: SQLite is the bottleneck and the queue ids must not interleave.
- *
  * A multi-episode release is claimed **once** and covers every missing episode it carries, in
  * ascending order: the pack that serves episode 2 is the same torrent for episodes 3 and 4, so a
  * second `grab({releaseId})` would either queue the same torrent again or answer `release_blocked`
@@ -41,10 +38,8 @@ export type { DownloadAllFailureDto, DownloadAllResultDto } from './download-all
  * numbers plus the episodes this call still needed) and the episodes it covers are never visited
  * again; a claim that throws is remembered by `releaseId`, so a blocked pack is not re-offered for
  * every episode it carries.
- *
  * Episodes are never grabbed via `Promise.all`; a single slow indexer refresh is amortised by step
  * 2 instead.
- *
  * The decisions themselves — which episodes are missing, what a pack covers, how the answer is
  * counted — are pure functions in `download-all.plan.ts`; this class only reads, grabs and logs.
  */
@@ -65,7 +60,7 @@ export class DownloadAllService {
 
     const state = createFanoutState();
     for (const episode of missing)
-      await this.claimEpisode(seriesId, releases, missing, episode, state);
+      await this.claimEpisode(series, releases, missing, episode, state);
 
     return toResult(seriesId, ordered, missing, state);
   }
@@ -86,7 +81,7 @@ export class DownloadAllService {
    * carries this one, and a release refused once is refused for every episode it covers.
    */
   private async claimEpisode(
-    seriesId: number,
+    series: Series,
     releases: readonly SelectableRelease[],
     missing: readonly EpisodeDto[],
     episode: EpisodeDto,
@@ -108,13 +103,13 @@ export class DownloadAllService {
     }
 
     try {
-      await this.claim(release, coverage);
+      await this.claim(release, coverage, series.seasonIndex);
       recordQueued(state, coverage);
     } catch (error) {
       const reason = error instanceof ConflictException ? 'release_blocked' : 'grab_failed';
       if (reason === 'grab_failed') {
         this.logger.warn(
-          `could not grab episodes ${coverage.join(',')} of series ${seriesId} from release ${release.id}: ${describe(error)}`,
+          `could not grab episodes ${coverage.join(',')} of series ${series.id} from release ${release.id}: ${describe(error)}`,
         );
       }
       state.attempted.set(release.id, reason);
@@ -123,11 +118,15 @@ export class DownloadAllService {
   }
 
   /** One grab for the whole coverage of the release that won the episode. */
-  private async claim(release: SelectableRelease, coverage: readonly number[]): Promise<void> {
+  private async claim(
+    release: SelectableRelease,
+    coverage: readonly number[],
+    season: number,
+  ): Promise<void> {
     await this.deps.grabs.grab(
       isPackRelease(release)
-        ? { releaseId: release.id, episodes: claimEpisodes(release, coverage) }
-        : { releaseId: release.id },
+        ? { releaseId: release.id, episodes: claimEpisodes(release, coverage), season }
+        : { releaseId: release.id, season },
     );
   }
 

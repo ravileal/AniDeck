@@ -155,8 +155,8 @@ export class WatchService {
     // (`narrow_to_episodes`); the queue row records the full list the release itself carries.
     const grabbed = await this.deps.grabs.grab(
       isPackRelease(release)
-        ? { releaseId: release.id, episodes: [number] }
-        : { releaseId: release.id },
+        ? { releaseId: release.id, episodes: [number], season }
+        : { releaseId: release.id, season },
     );
     const queueItemId = grabbed.item.id;
 

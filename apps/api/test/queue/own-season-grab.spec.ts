@@ -342,7 +342,7 @@ describe('spec 64: DBZ 1145 own-season grab over fake Transmission', () => {
     expect(item.releaseId).not.toBe(release1147.id);
     expect(item.infoHash).toBe(PACK_HASH);
     expect(item.episodes).toEqual(range(1, 39));
-    expect(item.season).toBe(1);
+    expect(item.season).toBe(2);
     expect(rows.some((row) => row.infoHash === BATCH_HASH)).toBe(false);
 
     expect(app.publisher.calls.map((call) => call.topic)).toEqual([
@@ -390,15 +390,15 @@ describe('spec 64: DBZ 1145 own-season grab over fake Transmission', () => {
     );
     const packAfterAdd = torrentOf(afterAdd, PACK_HASH);
     expect(packAfterAdd.files).toHaveLength(39);
-    expect(packAfterAdd.files[3]?.name).toContain('S01E04');
+    expect(packAfterAdd.files[3]?.name).toContain('.004.');
     expect(snapshot(torrentOf(afterAdd, BATCH_HASH))).toEqual(initialBatch);
 
     // GET /queue/:id/files reads the 39 pack files, never the 291 batch files.
     const filesResponse = await request(server).get(`/api/v1/queue/${item.id}/files`).expect(200);
     const files = filesResponse.body as TorrentFileDto[];
     expect(files).toHaveLength(39);
-    expect(files[0]?.name).toContain('S01E01');
-    expect(files[3]?.name).toContain('S01E04');
+    expect(files[0]?.name).toContain('.001.');
+    expect(files[3]?.name).toContain('.004.');
     expect(files.every((file) => file.wanted)).toBe(true);
     expect(files.every((file) => !file.name.includes('[King Cold]'))).toBe(true);
 
@@ -462,6 +462,7 @@ describe('spec 64: DBZ 1145 own-season grab over fake Transmission', () => {
     const { rows: rowsBefore, item, queued } = await grabFirstPack(scene);
     expect(rowsBefore).toHaveLength(1);
     expect(item.infoHash).toBe(PACK_HASH);
+    expect(item.season).toBe(2);
     expect(asked).toEqual([GUID_1147, GUID_1145]);
 
     const added = await fake.client.rpc('torrent-add', {

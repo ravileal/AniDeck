@@ -5,11 +5,12 @@
  * list into episode numbers so selection can answer "does this pack cover episode 28?" from the
  * files instead of from "it is a pack, so it covers everything".
  *
- * Only **markers** count (`S01E03`, `E03`/`EP03`, ` - 03`, `第03話`). A bare number is never an
- * episode: `1080p`, `x265`, `10bit` and a CRC all carry digits, and a `\d+` sweep would read them
- * as episodes. Bonus files (`NCOP`, `Special`, a trailer) are skipped even when they carry a
- * marker. Nothing here knows the season the caller cares about: `S02E03` still reads episode 3, and
- * a caller that owns the season (the selection rule) decides whether the file belongs to it.
+ * Only **markers** count (`S01E03`, `E03`/`EP03`, ` - 03`, `第03話`, `.NNN.`). A bare number is
+ * never an episode: `1080p`, `x265`, `10bit` and a CRC all carry digits, and a `\d+` sweep would
+ * read them as episodes. Bonus files (`NCOP`, `Special`, a trailer) are skipped even when they
+ * carry a marker. Nothing here knows the season the caller cares about: `S02E03` still reads
+ * episode 3, and a caller that owns the season (the selection rule) decides whether the file
+ * belongs to it.
  *
  * Pure and deterministic: no clock, no IO, no cache.
  */
@@ -26,20 +27,7 @@ const FILE_COVERAGE_LIMIT = 400;
  * `Sonata` and `PV` is not read out of a CRC; a plural (`Specials`, `Previews`) stays the same file.
  */
 const BONUS_FILE_RE = new RegExp(
-  `(?<![A-Za-z0-9])(?:${[
-    'ncop',
-    'nced',
-    'creditless',
-    'pv',
-    'trailer',
-    'teaser',
-    'special',
-    'ova',
-    'oad',
-    'ona',
-    'menu',
-    'preview',
-  ].join('|')})s?(?![A-Za-z0-9])`,
+  `(?<![A-Za-z0-9])(?:ncop|nced|creditless|pv|trailer|teaser|special|ova|oad|ona|menu|preview)s?(?![A-Za-z0-9])`,
   'i',
 );
 
@@ -56,6 +44,7 @@ const EPISODE_MARKERS: readonly RegExp[] = [
   /(?:^|\s)-\s*0*(\d{1,4})(?!\d)/,
   // `第03話` / `第03话`.
   /第\s*0*(\d{1,4})\s*[話话]/,
+  /(?<=\.)(\d{3})(?=\.)/, // `.005.`: 3 digits between dots; `000` rejected by `> 0`.
 ];
 
 /** The basename of a path, with both separators on purpose (a page may list either). */

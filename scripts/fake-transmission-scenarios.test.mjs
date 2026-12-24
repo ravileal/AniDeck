@@ -42,6 +42,23 @@ test('episodeFileName renders SxxExx, numbered, variant and folder forms', () =>
   );
 });
 
+test('episodeFileName dot-number renders <series>.<NNN><variant>.<ext>', () => {
+  assert.equal(
+    episodeFileName({ series: 'Show', episode: 8, style: 'dot-number' }),
+    'Show.008.mkv',
+  );
+  assert.equal(
+    episodeFileName({
+      series: 'Dragon Ball Z',
+      episode: 4,
+      style: 'dot-number',
+      variant: '.LEVELS.1080p.x264-iKaos [v4] [CRC]',
+      folder: 'Pack',
+    }),
+    'Pack/Dragon Ball Z.004.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv',
+  );
+});
+
 test('every preset normalises, has a unique name and buildPreset returns a mutable copy', () => {
   const names = Object.keys(PRESETS);
   assert.ok(names.length >= 20);
@@ -129,8 +146,14 @@ test('own-season-pack-vs-batch has an absent 39-file pack and a present 291-file
   assert.ok(pack);
   assert.ok(batch);
   assert.equal(pack.files.length, 39);
-  assert.match(pack.files[0].name, /S01E01\.mkv$/);
-  assert.match(pack.files[3].name, /S01E04\.mkv$/);
+  assert.match(
+    pack.files[0].name,
+    /Dragon Ball Z\.001\.LEVELS\.1080p\.x264-iKaos \[v4\] \[CRC\]\.mkv$/,
+  );
+  assert.match(
+    pack.files[3].name,
+    /Dragon Ball Z\.004\.LEVELS\.1080p\.x264-iKaos \[v4\] \[CRC\]\.mkv$/,
+  );
   assert.equal(pack.present, false);
   assert.equal(pack.peersConnected, 22);
   assert.equal(batch.files.length, 291);
