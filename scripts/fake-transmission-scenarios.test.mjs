@@ -116,6 +116,30 @@ test('DBZ pack has 291 files, no E08 and two E18; duplicate-same-episode has two
   assert.equal(duplicateFiles.filter((name) => episodeMatches(name, 1, 3)).length, 2);
 });
 
+test('own-season-pack-vs-batch has an absent 39-file pack and a present 291-file batch', () => {
+  const { torrents } = buildPreset('own-season-pack-vs-batch');
+  assert.equal(torrents.length, 2);
+
+  const pack = torrents.find(
+    (torrent) => torrent.infoHash === seededInfoHash('own-season-pack-vs-batch-pack'),
+  );
+  const batch = torrents.find(
+    (torrent) => torrent.infoHash === seededInfoHash('own-season-pack-vs-batch-batch'),
+  );
+  assert.ok(pack);
+  assert.ok(batch);
+  assert.equal(pack.files.length, 39);
+  assert.match(pack.files[0].name, /S01E01\.mkv$/);
+  assert.match(pack.files[3].name, /S01E04\.mkv$/);
+  assert.equal(pack.present, false);
+  assert.equal(pack.peersConnected, 22);
+  assert.equal(batch.files.length, 291);
+  assert.match(batch.files[0].name, /S01E01\.mkv$/);
+  assert.match(batch.files[290].name, /S01E291\.mkv$/);
+  assert.equal(batch.present, true);
+  assert.equal(batch.peersConnected, 11);
+});
+
 test('normaliseScenario rejects invalid scenarios with readable errors', () => {
   const baseTorrent = {
     infoHash: seededInfoHash('invalid'),

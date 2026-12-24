@@ -89,3 +89,21 @@ Corrigir os 3 itens do FAIL read-only: fallback de `applyPageEvidence` derivado 
 - [x] Step 2: Corrigir o gate do fallback em `second-level.evidence.ts` para derivar do parse sem página (subs do título) e manter o diff mínimo
 - [x] Step 3: Restaurar os docblocks de contrato em `packages/indexers/src/score/context.ts` estendendo-os para own-season, mantendo métricas do quality gate
 - [x] Step 4: Rodar testes focados e `node scripts/gate.sh` até `GATE: PASS`; commit local com caminhos explícitos na branch (focados: indexers `test/score.spec.ts` 114/114, API `second-level.spec.ts` + `scoring.preview.spec.ts` 46/46; gate: `GATE: PASS`, 8/10 steps green)
+
+# Task 8: Regressão ponta a ponta do DBZ 1145 com fake Transmission (spec 64)
+
+## Goal
+Cobrir com TDD de regressão o fluxo real desejado (refresh → caminhada lê a página silenciosa do
+`1147` e continua até a página do `1145` → `download-all` seleciona/graba o `1145`, nunca o `1147`
+→ fake Transmission recebe `torrent-add` simulado do executor, serve os arquivos do pack em
+`GET/POST /api/v1/queue/:id/files`, aplica a seleção via `selectFiles` e mantém o torrent vizinho
+`1147` byte-a-byte intacto). Spec: `spec/64-own-season-grab-fake-transmission.md`.
+Sem mudança de produção: o fix da spec 63 já está na `main`.
+
+## Plan
+- [x] Step 1: Estender `createQueueTestApp` com `descriptionFetcher?: ReleaseDescriptionFetcher` (override de `RELEASE_DESCRIPTION_FETCHER`, test-only) — feito em `apps/api/test/queue/helpers.ts`
+- [x] Step 2: Adicionar preset `own-season-pack-vs-batch` em `tests/fake-transmission/scenario.mjs`, documentar no README do fake e (opcional) asserção em `scripts/fake-transmission-scenarios.test.mjs` — cenários 7/7
+- [x] Step 3: Escrever `apps/api/test/queue/own-season-grab.spec.ts` com os 3 casos (refresh+caminhada, download-all+grab+fake, idempotência) — 3/3 GREEN
+- [x] Step 4: Provar RED contra `c38e9f75` (revertendo temporariamente fontes de produção, registrando falhas pelos motivos certos) e restaurar fontes — RED 3/3 falhas certas; fontes restauradas
+- [x] Step 5: Provar GREEN no código atual; rodar specs focadas/existentes e `node scripts/gate.sh` → `GATE: PASS` — GREEN 3/3; existentes 88/88 + 114/114; `GATE: PASS`
+- [x] Step 6: Commit local com caminhos explícitos na branch `test/own-season-grab-fake`; reviewer read-only separado (PASS nos 6 itens funcionais; único FAIL era o commit pendente, criado neste passo)

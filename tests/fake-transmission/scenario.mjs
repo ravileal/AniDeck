@@ -874,6 +874,46 @@ const RAW_PRESETS = {
       }),
     ],
   },
+  'own-season-pack-vs-batch': {
+    torrents: [
+      makeTorrent({
+        infoHash: seededInfoHash('own-season-pack-vs-batch-pack'),
+        name: '[iKaos] [SoM] Dragon Ball Z - S01 (001-039) v4 - [LEVEL SETS] Multi-Audio',
+        files: range(1, 39).map((episode) =>
+          makeFile(
+            episodeFileName({
+              series: 'Dragon Ball Z',
+              season: 1,
+              episode,
+              folder: '[iKaos] [SoM] Dragon Ball Z - S01 (001-039) v4 - [LEVEL SETS] Multi-Audio',
+            }),
+            { length: 350_000_000 + episode * 1000 },
+          ),
+        ),
+        status: 4,
+        peersConnected: 22,
+        present: false,
+      }),
+      makeTorrent({
+        infoHash: seededInfoHash('own-season-pack-vs-batch-batch'),
+        name: '[King Cold] Dragon Ball Z 1-291 English Dub 1080p Bluray x265',
+        files: range(1, 291).map((episode) =>
+          makeFile(
+            episodeFileName({
+              series: 'Dragon Ball Z',
+              season: 1,
+              episode,
+              folder: '[King Cold] Dragon Ball Z 1-291 English Dub 1080p Bluray x265',
+            }),
+            { length: 150_000_000 + episode * 1000 },
+          ),
+        ),
+        status: 4,
+        peersConnected: 11,
+        present: true,
+      }),
+    ],
+  },
 };
 
 export const PRESETS = Object.freeze(

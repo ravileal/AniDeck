@@ -153,6 +153,7 @@ an out-of-order `timeline`.
 | `two-series-isolation` | Two complete torrents of different series with distinct labels |
 | `same-hash-two-indexers` | One hash reachable from two indexer aliases (Nyaa + TokyoTosho) |
 | `healthy-and-stalled` | A stalled torrent and a healthy one in the same client |
+| `own-season-pack-vs-batch` | Absent 39-file S01 pack (E04 at index 3) vs present 291-file batch neighbour |
 
 ## How the tests use it
 
