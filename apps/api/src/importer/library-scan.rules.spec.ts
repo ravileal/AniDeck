@@ -93,6 +93,7 @@ describe('episodeOfFile', () => {
     ['Tokyo Revengers S04E06.mkv', 6],
     ['Tokyo Revengers - E06.mkv', 6],
     ['Tokyo Revengers 06 [1080p].mkv', 6],
+    ['Dragon Ball Z.005.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv', 5],
   ])('reads the episode from %s', (name, expected) => {
     expect(episodeOfFile(`/library/x/${name}`)).toBe(expected);
   });

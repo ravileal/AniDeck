@@ -123,9 +123,14 @@ export function episodeFileName({
   if (style === 'SxxExx') code = `S${pad(season, 2)}E${pad(episode, 2)}`;
   else if (style === 'number') code = pad(episode, 2);
   else if (style === 'absolute') code = pad(episode, 3);
+  else if (style === 'dot-number') code = pad(episode, 3);
   else fail(`episodeFileName: unknown style ${JSON.stringify(style)}`);
   const extension = String(ext).replace(/^\./, '');
-  const file = `${series} - ${code}${variant ?? ''}.${extension}`;
+  const stem =
+    style === 'dot-number'
+      ? `${series}.${code}${variant ?? ''}`
+      : `${series} - ${code}${variant ?? ''}`;
+  const file = `${stem}.${extension}`;
   if (folder === undefined || folder === null || folder === '') return file;
   return `${String(folder).replace(/\/+$/, '')}/${file}`;
 }
@@ -883,8 +888,9 @@ const RAW_PRESETS = {
           makeFile(
             episodeFileName({
               series: 'Dragon Ball Z',
-              season: 1,
               episode,
+              style: 'dot-number',
+              variant: '.LEVELS.1080p.x264-iKaos [v4] [CRC]',
               folder: '[iKaos] [SoM] Dragon Ball Z - S01 (001-039) v4 - [LEVEL SETS] Multi-Audio',
             }),
             { length: 350_000_000 + episode * 1000 },

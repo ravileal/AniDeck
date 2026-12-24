@@ -387,6 +387,7 @@ const createHarness = (
     /** T53: a row genuinely downloading an episode (per-episode occupancy). */
     occupied?: QueueItem | null;
     release?: Release;
+    series?: Series;
     publish?: PublishResult | Error;
     config?: AppConfig;
     /** S8.3: one `blocklist` row the real `rejectBlocked` must find. */
@@ -397,7 +398,9 @@ const createHarness = (
 ) => {
   const release = options.release ?? releaseRow();
   const releases = { findById: async () => release } as unknown as ReleaseRepository;
-  const series = { findById: async () => seriesRow() } as unknown as SeriesRepository;
+  const series = {
+    findById: async () => options.series ?? seriesRow(),
+  } as unknown as SeriesRepository;
   const queue = new FakeQueue(options.active ?? null);
   queue.occupied = options.occupied ?? null;
   const publisher = new FakePublisher(options.publish);
@@ -625,6 +628,34 @@ describe('GrabService — an episode grab narrows the pack (T19.3)', () => {
       episodes: [3, 4],
       options: { lastError: 'hub_unavailable' },
     });
+  });
+});
+
+describe('GrabService — the row season belongs to the series, not the release title (spec 65)', () => {
+  it('uses series.seasonIndex when no override is given, ignoring release.parsed.season', async () => {
+    const fake = createHarness({
+      release: releaseRow({ parsed: { resolution: '1080p', season: 1, episodes: PACK } }),
+      series: seriesRow({ seasonIndex: 2 }),
+    });
+
+    const outcome = await fake.service.grab({ releaseId: 5, episodes: [5] });
+
+    expect(outcome.item.season).toBe(2);
+    expect(fake.queue.created[0]?.season).toBe(2);
+    expect(queuedPayload(fake.publisher)).toMatchObject({ episodes: [5], season: 2 });
+  });
+
+  it('lets an explicit season override win over series.seasonIndex', async () => {
+    const fake = createHarness({
+      release: releaseRow({ parsed: { resolution: '1080p', season: 1, episodes: PACK } }),
+      series: seriesRow({ seasonIndex: 2 }),
+    });
+
+    const outcome = await fake.service.grab({ releaseId: 5, season: 3, episodes: [5] });
+
+    expect(outcome.item.season).toBe(3);
+    expect(fake.queue.created[0]?.season).toBe(3);
+    expect(queuedPayload(fake.publisher)).toMatchObject({ episodes: [5], season: 3 });
   });
 });
 

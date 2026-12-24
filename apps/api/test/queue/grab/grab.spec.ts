@@ -126,16 +126,16 @@ describe('POST /api/v1/queue — fresh grab', () => {
     await expect(db.queue.listTransitions(body.id)).resolves.toEqual(body.transitions);
   });
 
-  it('takes season/episodes from the body and falls back to the parsed release', async () => {
+  it('takes episodes from the body or parsed release but season from the series (spec 65)', async () => {
     const { app, db, publisher } = await boot();
     const { release } = await seedRelease(db, {
       parsed: { resolution: '720p', season: 2, episodes: [5, 6] },
     });
 
     const fromParsed = await postGrab(app, { releaseId: release.id }).expect(202);
-    expect(fromParsed.body).toMatchObject({ season: 2, episodes: [5, 6] });
+    expect(fromParsed.body).toMatchObject({ season: 1, episodes: [5, 6] });
     expect(publisher.calls[0]?.payload).toMatchObject({
-      season: 2,
+      season: 1,
       episodes: [5, 6],
       quality: '720p',
     });

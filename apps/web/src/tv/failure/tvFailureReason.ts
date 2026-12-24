@@ -1,7 +1,4 @@
-/**
- * Why an episode failed, in the words the failure modal prints (T85).
- * TV copy of the desktop failureReason (spec 55: desktop removed, TV keeps its own).
- */
+/** Why an episode failed, in the words the failure modal prints (T85; TV's own copy, spec 55). */
 
 const FAILURE_SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   hub_unavailable:
@@ -28,6 +25,8 @@ const FAILURE_SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   indexers_unavailable: 'Os indexadores não responderam; tente de novo em instantes.',
   download_failed: 'O download deste episódio falhou e o cliente não informou a causa.',
   cancelled_by_user: 'O download foi cancelado.',
+  pack_missing_episode: 'O torrent escolhido não tem o arquivo deste episódio.',
+  pack_ambiguous_episode: 'O torrent escolhido tem mais de um arquivo para este episódio.',
 });
 
 export function failureSentence(reason: string | null | undefined): string {

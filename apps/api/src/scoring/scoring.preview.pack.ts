@@ -1,9 +1,7 @@
 /**
- * Pack row helpers of the rules preview (T14.1, T18.2, T22.2).
- *
- * A pack names the one file it would fetch for the previewed episode, from the release page's file
- * list. That page is **decoration**, never evidence: it feeds these helpers and never
- * `parseRelease`, so a file name can never move a subtitle class or a verdict.
+ * Pack row helpers of the rules preview (T14.1, T18.2, T22.2): the file a pack names for the
+ * previewed episode. The release page is decoration, never evidence — it feeds these helpers and
+ * never `parseRelease`, so a file name can never move a subtitle class or a verdict.
  */
 import type { ReleaseDescription } from '@ravileal/anideck-indexers';
 import type { Release } from '../db/types.js';
@@ -17,10 +15,8 @@ export const releaseUrl = (release: Release): string | null => {
 /** Optional matching context shared by the episode-file matcher and its pack-page caller. */
 export interface FileEpisodeMatchOptions {
   /**
-   * Approach 2: an unlabeled whole-series batch has no season of its own; when the file list
-   * carries at most ONE distinct `Sxx` label, that label is not treated as a foreign season.
-   * Callers must derive this only from an explicitly unlabeled batch + the single-label file
-   * guard; the default stays strict per-season matching.
+   * An unlabeled whole-series batch has no season of its own; when the list carries at most ONE
+   * `Sxx` label, that label is not a foreign season. The default stays strict per-season matching.
    */
   readonly seasonAgnostic?: boolean;
 }
@@ -29,10 +25,7 @@ export interface FileEpisodeMatchOptions {
 const fileBasename = (name: string): string =>
   name.replace(/\\/g, '/').split('/').pop()?.trim() ?? '';
 
-/**
- * Distinct `Sxx` season labels named by the basenames of a file list. Used as the guard for an
- * unlabeled batch: a list carrying two different seasons stays strict (S01 file never covers S2).
- */
+/** Distinct `Sxx` season labels named by the basenames of a list; two seasons stay strict. */
 export const distinctSeasonLabels = (names: readonly string[]): number[] => {
   const labels = new Set<number>();
   for (const name of names) {
@@ -44,13 +37,19 @@ export const distinctSeasonLabels = (names: readonly string[]): number[] => {
   return [...labels].sort((left, right) => left - right);
 };
 
+/** Marker regex for `E03`, ` - 03 ` or `.NNN.` (three digits between dots, season-agnostic). */
+const episodeMarkerRegex = (episode: number): RegExp => {
+  const dot = episode > 0 && episode <= 999 ? `|\\.${String(episode).padStart(3, '0')}\\.` : '';
+  return new RegExp(
+    `(^|[^A-Za-z0-9])E0*${episode}(?![0-9])|\\s-\\s0*${episode}(?![0-9])${dot}`,
+    'i',
+  );
+};
+
 /**
- * `true` when `name` (one file inside the torrent) names `episode`: `S01E03`, `E03` or ` - 03 `.
- *
- * Only markers, never a bare `03`: a pack's page lists `03` inside `1080p` or a CRC too often, and
- * the contract is explicit that a wrong file is worse than no file. An `SxxEyy` label is checked
- * against `season` when one is given, unless the explicit `seasonAgnostic` flag was earned by an
- * unlabeled whole-series batch whose file list carries at most one season label.
+ * `true` when `name` names `episode`: `S01E03`, `E03`, ` - 03 ` or `.NNN.`. Only markers, never a
+ * bare `03` (a page lists `03` inside `1080p` or a CRC too often, and a wrong file is worse than no
+ * file). `SxxEyy` is checked against `season` unless `seasonAgnostic` was earned by a batch.
  */
 export const fileNamesEpisode = (
   name: string,
@@ -63,8 +62,7 @@ export const fileNamesEpisode = (
     if (season === undefined || season === null || options?.seasonAgnostic === true) return true;
     return Number(seasonEpisode[1]) === season;
   }
-  if (new RegExp(`(^|[^A-Za-z0-9])E0*${episode}(?![0-9])`, 'i').test(name)) return true;
-  return new RegExp(`\\s-\\s0*${episode}(?![0-9])`).test(name);
+  return episodeMarkerRegex(episode).test(name);
 };
 
 /**
@@ -82,12 +80,12 @@ export const packFileForEpisode = (
   if (page === null || page === undefined) return null;
   const seasonAgnostic =
     options?.unlabeledBatch === true && distinctSeasonLabels(page.files).length <= 1;
-  const matches = [
-    ...new Set(
-      page.files.filter((name) => fileNamesEpisode(name, episode, season, { seasonAgnostic })),
+  const matches = new Set(
+    page.files.filter((name) =>
+      fileNamesEpisode(fileBasename(name), episode, season, { seasonAgnostic }),
     ),
-  ];
-  return matches.length === 1 ? (matches[0] ?? null) : null;
+  );
+  return matches.size === 1 ? ([...matches][0] ?? null) : null;
 };
 
 /**

@@ -336,7 +336,7 @@ describe('WatchService', () => {
     expect(outcome.status).toBe(202);
     expect(outcome.body.queueItemId).toBe('q-new');
     expect(outcome.body.state).toBe('preparing');
-    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5, season: 1 }]);
     expect(harness.record.prepared.map((input) => input.queueItemId)).toEqual(['q-new']);
     // Negative: no preparation and no phase write went to the retired row.
     expect(harness.record.prepared.some((input) => input.queueItemId === 'q-removed')).toBe(false);
@@ -372,7 +372,7 @@ describe('WatchService', () => {
       const outcome = await watchOf(harness);
 
       expect(outcome.status).toBe(202);
-      expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+      expect(harness.record.grabbed).toEqual([{ releaseId: 5, season: 1 }]);
       expect(outcome.body.queueItemId).toBe('q-new');
     },
   );
@@ -389,7 +389,7 @@ describe('WatchService', () => {
       playback: null,
       reason: null,
     });
-    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5, season: 1 }]);
     // The phase is durable on the row before the response leaves.
     expect(harness.record.phases[0]).toEqual({ id: 'q-new', state: 'preparing', error: null });
   });
@@ -405,7 +405,30 @@ describe('WatchService', () => {
 
     await watchOf(harness);
 
-    expect(harness.record.grabbed).toEqual([{ releaseId: 5, episodes: [3] }]);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5, episodes: [3], season: 1 }]);
+  });
+
+  it('passes the route season to a single-episode grab', async () => {
+    const harness = build({ episodes: [episode({ season: 2 })] });
+
+    await harness.service.watch(1, 2, 3);
+
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5, season: 2 }]);
+  });
+
+  it('passes the route season to a pack grab', async () => {
+    const harness = build({
+      episodes: [episode({ season: 2 })],
+      releases: [
+        release({
+          parsed: { season: 1, episodes: [1, 2, 3, 4], isSeasonPack: true } as never,
+        }),
+      ],
+    });
+
+    await harness.service.watch(1, 2, 3);
+
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5, episodes: [3], season: 2 }]);
   });
 
   it('selects from the stored rows and never searches the indexers for a known episode', async () => {
@@ -452,7 +475,7 @@ describe('WatchService', () => {
 
     expect(outcome.status).toBe(202);
     expect(harness.record.monitored).toEqual([{ seriesId: 1, season: 1, number: 3 }]);
-    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5, season: 1 }]);
     expect(outcome.body.queueItemId).toBe('q-new');
   });
 
@@ -465,7 +488,7 @@ describe('WatchService', () => {
 
     expect(outcome.status).toBe(202);
     expect(harness.record.monitored).toEqual([]);
-    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5, season: 1 }]);
   });
 
   it('writes nothing when an unmonitored episode has no release to grab', async () => {

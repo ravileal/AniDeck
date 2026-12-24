@@ -36,13 +36,11 @@ export interface AutoGrabInput {
 
 /**
  * The auto-download half of the scheduled scan (task T10.5).
- *
  * The scan already knows which episodes the tracker owes; this service decides which of them the
  * policy may queue, and does it through the same two pieces as the manual button:
  * `selectBestReleaseForEpisode` (the single selection rule, T9.18) and `GrabService.grab` (the only
  * writer of a queue row and of `download.queued`, T4.2). Nothing here re-ranks, re-scores or
  * publishes on its own.
- *
  * Rules, in the order the code applies them:
  *
  * 1. `monitored` is re-checked (an unmonitored series is not even counted) and `autoDownload` must
@@ -192,17 +190,13 @@ export class AiringGrabService {
     const release = selectBestReleaseForEpisode(rows, episode);
     if (release === null) {
       tally.attempted += 1;
-      sink.grabFailed.push({
-        seriesId: series.id,
-        episode,
-        reason: refreshFailed ? 'indexers_unavailable' : 'no_release',
-      });
+      this.fail(sink, series.id, episode, refreshFailed ? 'indexers_unavailable' : 'no_release');
       return;
     }
 
     tally.attempted += 1;
     try {
-      const outcome = await this.grabs.grab({ releaseId: release.id, episodes: [episode] });
+      const outcome = await this.grab(series, release.id, episode);
       tally.queued += 1;
       sink.grabbed.push({
         seriesId: series.id,
@@ -217,12 +211,18 @@ export class AiringGrabService {
           `could not grab episode ${episode} of series ${series.id} from release ${release.id}: ${describe(error)}`,
         );
       }
-      sink.grabFailed.push({
-        seriesId: series.id,
-        episode,
-        reason: blocked ? 'release_blocked' : 'grab_failed',
-      });
+      this.fail(sink, series.id, episode, blocked ? 'release_blocked' : 'grab_failed');
     }
+  }
+
+  /** One grab with the series' own season (spec 65). */
+  private grab(series: Series, releaseId: number, episode: number) {
+    return this.grabs.grab({ releaseId, episodes: [episode], season: series.seasonIndex });
+  }
+
+  /** Records an episode that could not be grabbed. */
+  private fail(sink: AttemptSink, seriesId: number, episode: number, reason: string): void {
+    sink.grabFailed.push({ seriesId, episode, reason });
   }
 
   /** The union of `queued|published|downloading`: three reads per run, never one per episode. */

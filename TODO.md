@@ -107,3 +107,24 @@ Sem mudança de produção: o fix da spec 63 já está na `main`.
 - [x] Step 4: Provar RED contra `c38e9f75` (revertendo temporariamente fontes de produção, registrando falhas pelos motivos certos) e restaurar fontes — RED 3/3 falhas certas; fontes restauradas
 - [x] Step 5: Provar GREEN no código atual; rodar specs focadas/existentes e `node scripts/gate.sh` → `GATE: PASS` — GREEN 3/3; existentes 88/88 + 114/114; `GATE: PASS`
 - [x] Step 6: Commit local com caminhos explícitos na branch `test/own-season-grab-fake`; reviewer read-only separado (PASS nos 6 itens funcionais; único FAIL era o commit pendente, criado neste passo)
+
+# Task 9: Matcher `.NNN.` + dono único da temporada (DBZ 1145, spec 65)
+
+## Goal
+Corrigir as três causas do bug de produção de Dragon Ball Z (pack `1145` com arquivos
+`Dragon Ball Z.001..039.LEVELS...mkv`, série `season_index=2`, row nascendo `season=1` e card
+`missing`; copy de `pack_missing_episode`/`pack_ambiguous_episode`). Spec:
+`spec/65-dot-episode-marker-and-season-owner.md`. Executor em `media-stack` na spec 47.
+
+## Plan
+- [x] Step 1: Escrever testes RED (matcher `.NNN.` na API/indexers, cobertura/seleção 1145, season
+      owner no `GrabService` e callers, copy do TV, fake preset `.001..039` e `own-season-grab`)
+- [x] Step 2: Provar RED com as fontes de produção revertidas temporariamente e registrar falhas
+      (API 35/195, indexers 2/18, web 3/9; `library-scan.rules.spec.ts` já verde como previsto)
+- [x] Step 3: Implementar matcher `.NNN.`, `seasonOverride ?? series.seasonIndex` + callers, copy
+      do TV e atualizar fake preset/specs; provar GREEN e rodar `node scripts/gate.sh` → `GATE: PASS`
+      (focados: API 195/195, indexers 18/18, web 9/9, cenários fake 8/8; `GATE: PASS`, 8/10 steps)
+- [x] Step 4: Commit local com caminhos explícitos na branch; reviewer read-only separado item a
+      item; corrigir achados e re-review — commit `ce6e5d1`; reviewer PASS item a item (API 204/204,
+      indexers 18/18, web 9/9, fake 8/8, `GATE: PASS` 8/10 steps)
+- [ ] Step 5: Merge na `main`, push e deploy pela pipeline do hub; verificar produção

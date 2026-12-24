@@ -312,6 +312,57 @@ describe('buildPreview: the file a pack would fetch', () => {
     expect(fileNamesEpisode('Show - S01E30.mkv', 3, 1)).toBe(false);
     expect(packFileForEpisode(null, 3, 1)).toBeNull();
   });
+
+  it('reads the .NNN. marker as season-agnostic and refuses near misses', () => {
+    const dbz = 'Dragon Ball Z.005.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv';
+
+    expect(fileNamesEpisode(dbz, 5, 2)).toBe(true);
+    expect(fileNamesEpisode(dbz, 5, 1)).toBe(true);
+    expect(fileNamesEpisode(dbz, 5)).toBe(true);
+    expect(fileNamesEpisode('Dragon Ball Z.001.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv', 1, 2)).toBe(
+      true,
+    );
+    // Exactly three digits between dots: every near miss stays out.
+    const nearMisses = [
+      ['Show.05.1080p.mkv', 5],
+      ['Show.0005.1080p.mkv', 5],
+      ['Show.1080p.x264.mkv', 5],
+      ['Show.2024.1080p.mkv', 202],
+      ['Show.2024.1080p.mkv', 24],
+      ['Show.000.1080p.mkv', 0],
+      ['Show x264 [ABCD1234].mkv', 264],
+      ['Show [005] [1080p].mkv', 5],
+      ['Show [ABCD005] [1080p].mkv', 5],
+    ] as const;
+    for (const [name, episode] of nearMisses) {
+      expect(fileNamesEpisode(name, episode, 1)).toBe(false);
+    }
+    // The SxxEyy winner still decides first, season check included.
+    expect(fileNamesEpisode('Show - S02E05 [005].mkv', 5, 1)).toBe(false);
+    expect(fileNamesEpisode('Show - S02E05 [005].mkv', 5, 2)).toBe(true);
+    // A folder name never leaks an episode into every file.
+    expect(
+      packFileForEpisode(
+        page('https://nyaa.si/view/1', ['[Group] Show.005.Complete/Show - 01.mkv']),
+        5,
+        1,
+      ),
+    ).toBeNull();
+  });
+
+  it('names the pack preview file from the .NNN. marker', () => {
+    const url = 'https://nyaa.si/view/1145';
+    const files = [
+      'Dragon Ball Z.001.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv',
+      'Dragon Ball Z.005.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv',
+      'Dragon Ball Z.011.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv',
+    ];
+    const previewPage = page(url, files);
+
+    expect(packFileForEpisode(previewPage, 5, 2)).toBe(files[1]);
+    expect(packFileForEpisode(previewPage, 5, 1)).toBe(files[1]);
+    expect(packFileForEpisode(previewPage, 6, 2)).toBeNull();
+  });
 });
 
 /**

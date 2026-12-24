@@ -218,8 +218,8 @@ describe('DownloadAllService.run', () => {
     });
     // Episode 1 already had a file and episode 3 was in flight: neither is reported as failed.
     expect(fake.grab.mock.calls.map(([input]) => input)).toEqual([
-      { releaseId: 12 },
-      { releaseId: 14 },
+      { releaseId: 12, season: 1 },
+      { releaseId: 14, season: 1 },
     ]);
   });
 
@@ -252,7 +252,7 @@ describe('DownloadAllService.run', () => {
       episodes: [2],
       failed: [],
     });
-    expect(fake.grab.mock.calls.map(([input]) => input)).toEqual([{ releaseId: 12 }]);
+    expect(fake.grab.mock.calls.map(([input]) => input)).toEqual([{ releaseId: 12, season: 1 }]);
   });
 
   it('reports no_release for an episode without an approved release', async () => {
@@ -346,7 +346,11 @@ describe('DownloadAllService.run', () => {
 
     // One torrent, one claim: the pack is never offered again for episodes 2, 3 and 4.
     expect(fake.grab).toHaveBeenCalledTimes(1);
-    expect(fake.grab.mock.calls[0]?.[0]).toEqual({ releaseId: 90, episodes: [1, 2, 3, 4] });
+    expect(fake.grab.mock.calls[0]?.[0]).toEqual({
+      releaseId: 90,
+      episodes: [1, 2, 3, 4],
+      season: 1,
+    });
     expect(result).toEqual({
       seriesId: 7,
       queued: 4,
@@ -366,8 +370,8 @@ describe('DownloadAllService.run', () => {
     const result = await fake.service.run(7);
 
     expect(fake.grab.mock.calls.map(([input]) => input)).toEqual([
-      { releaseId: 90, episodes: [1, 2, 3] },
-      { releaseId: 15 },
+      { releaseId: 90, episodes: [1, 2, 3], season: 1 },
+      { releaseId: 15, season: 1 },
     ]);
     expect(result).toEqual({
       seriesId: 7,
@@ -391,9 +395,29 @@ describe('DownloadAllService.run', () => {
     const result = await fake.service.run(7);
 
     expect(fake.grab).toHaveBeenCalledTimes(1);
-    expect(fake.grab.mock.calls[0]?.[0]).toEqual({ releaseId: 91, episodes: [1, 2, 3] });
+    expect(fake.grab.mock.calls[0]?.[0]).toEqual({
+      releaseId: 91,
+      episodes: [1, 2, 3],
+      season: 1,
+    });
     expect(result.queued).toBe(3);
     expect(result.episodes).toEqual([1, 2, 3]);
+  });
+
+  it('passes series.seasonIndex to both pack and single-episode claims (spec 65)', async () => {
+    const fake = createService({
+      series: seriesRow({ episodesTotal: 2, seasonIndex: 2 }),
+      episodes: [episodeRow(1, { season: 2 }), episodeRow(2, { season: 2 })],
+      releases: [packRelease(90, [1]), releaseDto(15, 2)],
+    });
+
+    const result = await fake.service.run(7);
+
+    expect(fake.grab.mock.calls.map(([input]) => input)).toEqual([
+      { releaseId: 90, episodes: [1], season: 2 },
+      { releaseId: 15, season: 2 },
+    ]);
+    expect(result.queued).toBe(2);
   });
 
   it('asks a blocked pack once and reports every episode it carries as blocked', async () => {

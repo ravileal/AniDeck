@@ -37,13 +37,7 @@ import type { QueueItem, Release } from '../db/types.js';
 import type { CreateGrabDto } from './dto/grab.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
 import { extendActiveGrab } from './grab.extend.js';
-import {
-  buildCreateInput,
-  parseGrabInput,
-  parsedEpisodes,
-  parsedSeason,
-  sortedUnique,
-} from './grab.helpers.js';
+import { buildCreateInput, parseGrabInput, parsedEpisodes, sortedUnique } from './grab.helpers.js';
 import type { GrabChainOptions, GrabOutcome } from './grab.helpers.js';
 import { buildGrabQueuedPayload } from './grab.payload.js';
 import { activeEpisodesForHash } from './active-episodes.js';
@@ -79,9 +73,9 @@ export class GrabService {
       return this.extend(existing, release, series.titleRomaji, episodesOverride ?? null);
     }
 
-    // An unnumbered pack names no season (T9.8), so the series' own season is the only honest
-    // answer; `1` remains the last resort for a row that predates the column.
-    const season = seasonOverride ?? parsedSeason(release.parsed) ?? series.seasonIndex;
+    // Spec 65: the series owns the row season. The release title is scoring evidence, never the
+    // season of the row; only an explicit override from the caller wins over `series.seasonIndex`.
+    const season = seasonOverride ?? series.seasonIndex;
     const episodes = episodesOverride ?? parsedEpisodes(release.parsed);
 
     // T53: only a row that is still working on the episode can refuse the request. A settled row

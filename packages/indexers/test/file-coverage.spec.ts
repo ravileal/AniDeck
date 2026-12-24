@@ -23,6 +23,27 @@ describe('episodesFromFileNames — markers', () => {
     expect(reads('Show E01.mkv')).toEqual([1, 99]);
   });
 
+  it('reads the .NNN. marker (exactly three digits, > 0) as the episode', () => {
+    expect(reads('Dragon Ball Z.001.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv')).toEqual([1, 99]);
+    expect(reads('Dragon Ball Z.005.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv')).toEqual([5, 99]);
+  });
+
+  it('refuses .NNN. near misses: 2/4 digits, zero, codec, bracketed CRC', () => {
+    const pairs: ReadonlyArray<readonly [string, number]> = [
+      ['Show.05.1080p.mkv', 5],
+      ['Show.0005.1080p.mkv', 5],
+      ['Show.1080p.x264.mkv', 5],
+      ['Show.2024.1080p.mkv', 202],
+      ['Show.000.1080p.mkv', 5],
+      ['Show x264 [005] [ABCD1234].mkv', 5],
+    ];
+    for (const [name, nearMiss] of pairs) {
+      const episodes = episodesFromFileNames([name, 'Show - 01.mkv', 'Show - 02.mkv']);
+      expect(episodes).toEqual([1, 2]);
+      expect(episodes).not.toContain(nearMiss);
+    }
+  });
+
   it('reads S01E03 and S02E03 as episode 3: the reader does not know the season', () => {
     expect(reads('[G] Show S01E03.mkv')).toEqual([3, 99]);
     // The caller owns the season; the reader must not drop a file it cannot place.
@@ -158,6 +179,19 @@ describe('withFileCoverage', () => {
     expect(covered.episodes).toEqual([1, 2, 3]);
     expect(covered.isBatch).toBe(true);
     expect(covered.reasons).toEqual(batch.reasons);
+  });
+
+  it('inherits the .NNN. marker when filling an unnumbered pack', () => {
+    const pack = parseRelease('Show S01 [1080p]');
+    const covered = withFileCoverage(pack, [
+      'Dragon Ball Z.001.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv',
+      'Dragon Ball Z.005.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv',
+      'Dragon Ball Z.011.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv',
+    ]);
+
+    expect(covered.episodes).toEqual([1, 5, 11]);
+    expect(covered.subs).toBe(pack.subs);
+    expect(covered.confidence).toBe(pack.confidence);
   });
 
   it('writes an empty list (never a guess) when the files prove fewer than two episodes', () => {

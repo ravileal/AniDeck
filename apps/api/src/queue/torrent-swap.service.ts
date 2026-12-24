@@ -107,26 +107,8 @@ export class TorrentSwapService {
       return null;
     }
 
-    const chainId = item.chainId ?? item.id;
     try {
-      const outcome = await this.grabs.grab(
-        { releaseId: candidate.release.id, episodes: candidate.episodes },
-        {
-          chainId,
-          swapIndex: (item.swapIndex ?? 0) + 1,
-          swapReason: reason,
-        },
-      );
-
-      // `grab` dedupes by release: the next candidate may already be in flight, and then it answers
-      // that live row instead of creating one. Adopting it keeps the chain whole — the history must
-      // not stop at the torrent that was dropped.
-      const next =
-        (await this.queue.adoptIntoChain(outcome.item.id, {
-          chainId,
-          swapIndex: (item.swapIndex ?? 0) + 1,
-          swapReason: reason,
-        })) ?? outcome.item;
+      const next = await this.replace(item, candidate, reason);
 
       // Only now that a replacement is in flight is the dropped payload removed, best effort (T39:
       // no blocklist row either — a transient absence of peers is never a permanent refusal).
@@ -197,24 +179,8 @@ export class TorrentSwapService {
       return null;
     }
 
-    const chainId = item.chainId ?? item.id;
     try {
-      const outcome = await this.grabs.grab(
-        { releaseId: candidate.release.id, episodes: candidate.episodes },
-        {
-          chainId,
-          swapIndex: (item.swapIndex ?? 0) + 1,
-          swapReason: coverageReason,
-          excludeDownloadId,
-        },
-      );
-
-      const next =
-        (await this.queue.adoptIntoChain(outcome.item.id, {
-          chainId,
-          swapIndex: (item.swapIndex ?? 0) + 1,
-          swapReason: coverageReason,
-        })) ?? outcome.item;
+      const next = await this.replace(item, candidate, coverageReason, excludeDownloadId);
 
       // Remove the old torrent entry-only (deleteLocalData: false — payload stays as cache).
       if (item.infoHash !== null && item.infoHash.trim() !== '') {
@@ -284,24 +250,8 @@ export class TorrentSwapService {
       return null;
     }
 
-    const chainId = item.chainId ?? item.id;
     try {
-      const outcome = await this.grabs.grab(
-        { releaseId: candidate.release.id, episodes: candidate.episodes },
-        {
-          chainId,
-          swapIndex: (item.swapIndex ?? 0) + 1,
-          swapReason: stallReason,
-          excludeDownloadId,
-        },
-      );
-
-      const next =
-        (await this.queue.adoptIntoChain(outcome.item.id, {
-          chainId,
-          swapIndex: (item.swapIndex ?? 0) + 1,
-          swapReason: stallReason,
-        })) ?? outcome.item;
+      const next = await this.replace(item, candidate, stallReason, excludeDownloadId);
 
       // Remove the old torrent entry-only (deleteLocalData: false — payload stays as cache).
       if (item.infoHash !== null && item.infoHash.trim() !== '') {
@@ -338,6 +288,37 @@ export class TorrentSwapService {
       }
       return null;
     }
+  }
+
+  /**
+   * Grabs the replacement candidate, carrying the row's own season (spec 65), and adopts it into the
+   * chain. `grab` dedupes by release: the candidate may already be in flight, and then it answers
+   * that live row; adopting it keeps the chain whole — the history must not stop at the dropped one.
+   */
+  private async replace(
+    item: QueueItem,
+    candidate: Candidate,
+    reason: string,
+    excludeDownloadId?: string,
+  ): Promise<Pick<QueueItem, 'id'>> {
+    const chainId = item.chainId ?? item.id;
+    const swapIndex = (item.swapIndex ?? 0) + 1;
+    const outcome = await this.grabs.grab(
+      { releaseId: candidate.release.id, episodes: candidate.episodes, season: item.season },
+      {
+        chainId,
+        swapIndex,
+        swapReason: reason,
+        ...(excludeDownloadId === undefined ? {} : { excludeDownloadId }),
+      },
+    );
+    return (
+      (await this.queue.adoptIntoChain(outcome.item.id, {
+        chainId,
+        swapIndex,
+        swapReason: reason,
+      })) ?? outcome.item
+    );
   }
 
   /**

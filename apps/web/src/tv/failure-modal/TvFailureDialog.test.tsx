@@ -73,4 +73,12 @@ describe('TvFailureDialog', () => {
     // An unmapped code is quoted, and an absent one says the server did not say.
     expect(screen.queryByText(/Não foi possível concluir/)).toBeNull();
   });
+
+  it('translates pack_missing_episode without printing the raw code', () => {
+    render(<TvFailureDialog code="S02E04" reason="pack_missing_episode:4" onClose={vi.fn()} />);
+
+    const body = document.querySelector('[data-failure-reason]');
+    expect(body?.textContent).toContain('O torrent escolhido não tem o arquivo deste episódio.');
+    expect(body?.textContent).not.toContain('pack_missing_episode');
+  });
 });

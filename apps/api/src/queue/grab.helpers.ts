@@ -97,11 +97,6 @@ export const optionalEpisodes = (value: unknown): number[] | undefined => {
   return [...value];
 };
 
-export const parsedSeason = (parsed: ParsedReleaseData): number | null => {
-  const season = parsed.season;
-  return isPositiveInteger(season) ? season : null;
-};
-
 export const parsedEpisodes = (parsed: ParsedReleaseData): number[] => {
   const episodes = parsed.episodes;
   return Array.isArray(episodes) ? episodes.filter(isPositiveInteger) : [];

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CoverageVerdict } from '../../src/queue/pack-coverage.js';
 import { classifyCoverage, coverageReason } from '../../src/queue/pack-coverage.js';
 import type { TorrentFile } from '../../src/queue/transmission.port.js';
+import { selectedFileIndices } from '../../src/queue/transmission.wanted.js';
 import type { EpisodeFileTarget } from '../../src/queue/transmission.wanted.js';
 import { isUnlabeledBatch } from '../../src/releases/releases.parsed.js';
 
@@ -60,6 +61,20 @@ const expectDisjoint = (verdict: CoverageVerdict): void => {
     expect(covered.has(episode)).toBe(false);
     expect(ambiguous.has(episode)).toBe(false);
   }
+};
+
+/**
+ * The measured production shape of release 1145 (spec 65): 39 files using the `.NNN.` marker,
+ * `Dragon Ball Z.001.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv`, inside their own folder.
+ */
+const pack1145Files = (): TorrentFile[] => {
+  const folder = '[iKaos] [SoM] Dragon Ball Z - S01 (001-039) v4 - [LEVEL SETS] Multi-Audio';
+  return range(1, 39).map((episode) =>
+    file(
+      episode - 1,
+      `${folder}/Dragon Ball Z.${String(episode).padStart(3, '0')}.LEVELS.1080p.x264-iKaos [v4] [CRC].mkv`,
+    ),
+  );
 };
 
 describe('classifyCoverage', () => {
@@ -174,6 +189,41 @@ describe('classifyCoverage', () => {
     expect(verdict.covered).not.toContain(8);
     expect(verdict.ambiguous).toEqual([]);
     expectDisjoint(verdict);
+  });
+
+  it('never lets a .NNN. folder name leak an episode into every file', () => {
+    const folder = '[Group] Show.005.Complete';
+    const files = [file(0, `${folder}/Show - S01E01.mkv`), file(1, `${folder}/Show - S01E02.mkv`)];
+    const verdict = classifyCoverage(files, [seasonTarget(1, [5])]);
+    expect(verdict.covered).toEqual([]);
+    expect(verdict.missing).toEqual([5]);
+  });
+
+  it('classifies the 1145 .001..039 dot-number pack: episodes 5, 6 and 11 are covered', () => {
+    const files = pack1145Files();
+    expect(files).toHaveLength(39);
+    const verdict = classifyCoverage(files, [seasonTarget(2, [5, 6, 11])]);
+    expect(verdict.covered).toEqual([5, 6, 11]);
+    expect(verdict.missing).toEqual([]);
+    expect(verdict.ambiguous).toEqual([]);
+    expect(coverageReason(verdict)).toBeNull();
+    expectDisjoint(verdict);
+  });
+
+  it('selects the right .NNN. file indices of the 1145 pack and reports absent episodes', () => {
+    const files = pack1145Files();
+    const selection = selectedFileIndices(files, [seasonTarget(2, [5, 6, 11])]);
+    expect(selection.missing).toEqual([]);
+    expect(selection.indices).toEqual([4, 5, 10]);
+    expect(selection.indices.map((index) => files[index]?.name)).toEqual([
+      expect.stringContaining('.005.'),
+      expect.stringContaining('.006.'),
+      expect.stringContaining('.011.'),
+    ]);
+
+    const absent = selectedFileIndices(files, [seasonTarget(2, [40])]);
+    expect(absent.indices).toEqual([]);
+    expect(absent.missing).toEqual([40]);
   });
 
   it('classifies per season: another season never covers the target season', () => {
