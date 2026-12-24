@@ -121,3 +121,19 @@ O fix está no commit de release `8c86d83a8ebbe2ecbc690bcdfa8a3cea7336d6d0` do l
   diferente de `index-BSEkdyKb.js` (0.6.18, ausente do dist), com **2** ocorrências de `/hls/seek` (rotas `local` e `torrents`);
   `apps/web/dist` não versionado.
 - `git diff --check` limpo (exit 0).
+
+### Deploy e produção (medido)
+- Merge na `main` e push em `origin/main`: `git -C /home/ravi/projects/AniDeck ls-remote origin main` =
+  `7d760598714e6829491402511eb40f706504f18e` (`refs/heads/main`).
+- Pipeline `anideck` run **1171** (`input.commit` = `7d760598…`, status `succeeded`) com estágios
+  `checkout`, `gates`, `build` e `deploy` todos `exit 0`; saída do `deploy`:
+  `deploy: recreated 6dec99cbd68b` e artefato
+  `ANIME_IMAGE=anime-tracker-api:local local_id=sha256:6dec99cbd68b282f93fd092b2ddef797f73bb4c8eeb2a44973d141c673dfca97`
+  (antes `sha256:595dcc2eeac5…`).
+- Container `anime2-anideck`: `running`/`healthy`, `RestartCount` 0, imagem
+  `sha256:6dec99cbd68b282f93fd092b2ddef797f73bb4c8eeb2a44973d141c673dfca97`.
+- `curl http://anideck.ravipc-cachy.local/health` → HTTP 200, `{"status":"ok","db":"ok","hub":"ok",...}`.
+- `/play` em produção referencia `/assets/index-WigYjfr6.js`; JS baixado de produção com sha256
+  `f2c0a87cb0c33b7575e17f719cc1691fe5d689863b07bae5848e71202747c192`, **2** ocorrências de
+  `/hls/seek` e **0** de `mostrando a legenda original`.
+- `curl http://player.localhost/api/health` → HTTP 200, `{"ok": true, "version": "v0.6.19", "contract": 1}`.
