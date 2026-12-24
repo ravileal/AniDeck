@@ -22,6 +22,10 @@ import type {
   ImportResult,
   ImporterPort,
 } from '../../src/queue/importer.port.js';
+import {
+  RELEASE_DESCRIPTION_FETCHER,
+  type ReleaseDescriptionFetcher,
+} from '../../src/releases/release-descriptions.service.js';
 import { RELEASES_SEARCH_PORT } from '../../src/releases/releases.providers.js';
 import type { ReleaseSearchPort } from '../../src/releases/releases.port.js';
 import { missingWebDist } from '../helpers.js';
@@ -102,6 +106,11 @@ export interface QueueTestOptions {
    * Use a port that returns empty results to prevent refresh from hanging on real indexers.
    */
   searchPort?: ReleaseSearchPort;
+  /**
+   * Optional fake release description fetcher (spec 64). When provided, overrides the real page
+   * reader so a refresh never touches the network; omitted keeps the production fetcher.
+   */
+  descriptionFetcher?: ReleaseDescriptionFetcher;
 }
 
 /** A fake search port that returns empty results instantly (prevents refresh from hanging). */
@@ -145,6 +154,9 @@ export const createQueueTestApp = async (options: QueueTestOptions = {}): Promis
   // Tests that need real search behavior can pass a custom port; default is empty.
   const searchPort = options.searchPort ?? emptySearchPort;
   testing.overrideProvider(RELEASES_SEARCH_PORT).useValue(searchPort);
+  if (options.descriptionFetcher !== undefined) {
+    testing.overrideProvider(RELEASE_DESCRIPTION_FETCHER).useValue(options.descriptionFetcher);
+  }
 
   const moduleRef = await testing.compile();
 
