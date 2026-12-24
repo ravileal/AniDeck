@@ -74,7 +74,7 @@ rejeitado por `season_mismatch` e passa a ser lido pela caminhada mesmo com a p�
 - [x] Step 4: Implementar continuação da caminhada em `apps/api/src/scoring/second-level.walk.ts` (remover stop `unchanged`; teto/budget/exhausted), remover `unchanged` de `SecondLevelStop` e atualizar comentários; fix de uma linha em `second-level.evidence.ts` (`row.parsed.subs` no gate do fallback) necessário para o `page_subs:en` exigido pelo spec
 - [x] Step 5: Atualizar `docs/contracts.md` e testes existentes que afirmavam `unchanged`
 - [x] Step 6: Rodar testes focados + `node scripts/gate.sh` (`GATE: PASS`), commit local com caminhos explícitos
-- [ ] Step 7: Reviewer read-only separado + gate do gestor; merge na main e deploy via pipeline do hub; verificar produção (1145 aceito e selecionado)
+- [x] Step 7: Reviewer read-only separado + gate do gestor; merge na main e deploy via pipeline do hub; verificar produção (1145 aceito e selecionado)
 
 # Task 7: Correções do reviewer (spec 63)
 
