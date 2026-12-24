@@ -99,7 +99,7 @@ O fix está no commit de release `8c86d83a8ebbe2ecbc690bcdfa8a3cea7336d6d0` do l
 - Dist no tarball idêntico ao liveplay `8c86d83`:
   `player-ui.js` `b64a2281753b68584ce6fd11e0dfb59304f1c798b8a2eaa2e61acca3b1512e98`,
   `player-ui.css` `406d51c7ef73496d03e3547244c93a2c4939a11d0086212ba4a131ef3814cfc0`;
-  1 ocorrência de `/hls/seek` no JS.
+  2 ocorrências de `/hls/seek` no JS (rotas `local` e `torrents`).
 - `vendor/liveplay-player-0.6.18.tgz` removido; históricos 0.3.x/0.6.3/0.6.10 intactos.
 
 ### GREEN
@@ -118,6 +118,6 @@ O fix está no commit de release `8c86d83a8ebbe2ecbc690bcdfa8a3cea7336d6d0` do l
 ### Build web
 - `pnpm -s exec nx run web:build` → exit **0**; bundle `apps/web/dist/assets/index-WigYjfr6.js`
   (1,148.50 kB, sha256 `f2c0a87cb0c33b7575e17f719cc1691fe5d689863b07bae5848e71202747c192`),
-  diferente de `index-BSEkdyKb.js` (0.6.18, ausente do dist), com **1** ocorrência de `/hls/seek`;
+  diferente de `index-BSEkdyKb.js` (0.6.18, ausente do dist), com **2** ocorrências de `/hls/seek` (rotas `local` e `torrents`);
   `apps/web/dist` não versionado.
 - `git diff --check` limpo (exit 0).
