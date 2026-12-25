@@ -181,3 +181,22 @@ mudança é só na tela de adicionar (preview).
 14. **Contrato com o backend** — aplicável: payload do `POST /api/v1/series` e resposta de criação/erro cobertos com fetch stub; fixture visual não executou pelo bloqueio da rota legada.
 15. **Conteúdo e formato** — aplicável: textos em pt-BR «Adicionar», «Baixar e acompanhar», «Adicionando…», «Abrir na biblioteca».
 16. **Determinismo** — aplicável: mesma entrada gera os mesmos stops; suíte repetida em execuções distintas sem flutuação; sem timers/aleatoriedade.
+
+### Deploy e produção (medido)
+- Merge na `main` e push em `origin/main`: `git -C /home/ravi/projects/AniDeck ls-remote origin main` =
+  `026105ae23ddf638ef7b0e26df1e9d8f6805de00` (`refs/heads/main`).
+- Pipeline `anideck` run **1172** (`input.commit` = `026105ae23ddf638ef7b0e26df1e9d8f6805de00`,
+  status `succeeded`) com estágios `checkout`, `gates`, `build` e `deploy` todos `exit 0`; saída do
+  `deploy`: `deploy: recreated 88785cf136de` e artefato
+  `ANIME_IMAGE=anime-tracker-api:local local_id=sha256:88785cf136de8cd81fe4ba43e184c58a5adcc2f38397228332783473ecec04dd`.
+- Container `anime2-anideck`: `running`/`healthy`, `RestartCount` 0, imagem
+  `sha256:88785cf136de8cd81fe4ba43e184c58a5adcc2f38397228332783473ecec04dd`.
+- `curl http://anideck.ravipc-cachy.local/health` → HTTP 200, `{"status":"ok","db":"ok","hub":"ok","version":"0.0.0"}`.
+- `/anilist/16498` em produção referencia `/assets/index-DlZRlwjG.js`; JS baixado de produção com
+  sha256 `bb980780961480795e6034c8ad3576e64581db14c939fe5b87e4f3b9a0859f87`, contagens:
+  «Baixar tudo» **0**, «Baixar tudo e acompanhar» **0**, «Apenas adicionar» **0**,
+  «Baixar e acompanhar» **1**, «Adicionar» **1**.
+- Verificação em Chromium real na produção (1920x1080) de `/anilist/16498`: título «Shingeki no
+  Kyojin»; **1** botão `data-action-id=none` com rótulo «Adicionar: Entra na biblioteca sem baixar
+  nada» e ícone `add`; **0** «Baixar tudo»/«Apenas adicionar»; `overflowX` 0; print em
+  `/tmp/opencode/spec68-prod-anilist-16498.png`.
