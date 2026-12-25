@@ -140,6 +140,80 @@ describe('KnexTranslationJobsRepository enqueue', () => {
     expect(await jobCount()).toBe(1);
   });
 
+  it('releases the same-run lease when a running job fingerprint changes', async () => {
+    await repo.enqueue({
+      id: 'a',
+      path: '/animes/a.mkv',
+      fingerprint: '1:1',
+      at: '2026-12-25T10:00:00.000Z',
+    });
+    const claimed = await repo.claimDue('owner-1', '2026-12-25T10:00:00.000Z', 300_000);
+    expect(claimed?.job.status).toBe('running');
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-1', expires_at: '2026-12-25T10:05:00.000Z' },
+    ]);
+
+    const changed = await repo.enqueue({
+      id: 'b',
+      path: '/animes/a.mkv',
+      fingerprint: '2:2',
+      at: '2026-12-25T10:03:00.000Z',
+    });
+    expect(changed).toMatchObject({ created: false, reset: true });
+    expect(changed.job).toMatchObject({
+      id: 'a',
+      status: 'queued',
+      fingerprint: '2:2',
+      nextAttemptAt: '2026-12-25T10:03:00.000Z',
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(await leaseRows()).toEqual([]);
+    expect(await repo.nextDueAt()).toBe('2026-12-25T10:03:00.000Z');
+
+    const reclaimed = await repo.claimDue('owner-2', '2026-12-25T10:03:00.000Z', 300_000);
+    expect(reclaimed?.job.id).toBe('a');
+    expect(reclaimed?.job.status).toBe('running');
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-2', expires_at: '2026-12-25T10:08:00.000Z' },
+    ]);
+  });
+
+  it('does not release another run lease when a stale running job fingerprint changes', async () => {
+    await repo.enqueue({
+      id: 'a',
+      path: '/animes/a.mkv',
+      fingerprint: '1:1',
+      at: '2026-12-25T10:00:00.000Z',
+    });
+    await repo.enqueue({
+      id: 'b',
+      path: '/animes/b.mkv',
+      fingerprint: '1:1',
+      at: '2026-12-25T10:00:00.000Z',
+    });
+    await repo.claimDue('owner-1', '2026-12-25T10:00:00.000Z', 300_000);
+    const second = await repo.claimDue('owner-2', '2026-12-25T10:06:00.000Z', 300_000);
+    expect(second?.job.id).toBe('b');
+
+    const changed = await repo.enqueue({
+      id: 'a2',
+      path: '/animes/a.mkv',
+      fingerprint: '2:2',
+      at: '2026-12-25T10:07:00.000Z',
+    });
+    expect(changed).toMatchObject({ created: false, reset: true });
+    expect(changed.job).toMatchObject({ id: 'a', status: 'queued', fingerprint: '2:2' });
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-2', expires_at: '2026-12-25T10:11:00.000Z' },
+    ]);
+    expect(await repo.claimDue('owner-3', '2026-12-25T10:07:00.000Z', 300_000)).toBeNull();
+    expect(await repo.findById('b')).toMatchObject({
+      status: 'running',
+      leaseToken: second?.leaseToken,
+    });
+  });
+
   it('ignores both terminal states for the same fingerprint', async () => {
     await repo.enqueue({
       id: 'a',
@@ -456,6 +530,50 @@ describe('KnexTranslationJobsRepository complete', () => {
     expect(await leaseRows()).toEqual([]);
   });
 
+  it('does not release a newer live lease when a stale running job completes', async () => {
+    await repo.enqueue({
+      id: 'a',
+      path: '/animes/a.mkv',
+      fingerprint: '1:1',
+      at: '2026-12-25T10:00:00.000Z',
+    });
+    await repo.enqueue({
+      id: 'b',
+      path: '/animes/b.mkv',
+      fingerprint: '1:1',
+      at: '2026-12-25T10:00:00.000Z',
+    });
+    await repo.enqueue({
+      id: 'c',
+      path: '/animes/c.mkv',
+      fingerprint: '1:1',
+      at: '2026-12-25T10:00:00.000Z',
+    });
+    const first = await repo.claimDue('owner-1', '2026-12-25T10:00:00.000Z', 300_000);
+    expect(first?.job.id).toBe('a');
+    const second = await repo.claimDue('owner-2', '2026-12-25T10:06:00.000Z', 300_000);
+    expect(second?.job.id).toBe('b');
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-2', expires_at: '2026-12-25T10:11:00.000Z' },
+    ]);
+
+    const late = await repo.complete('a', first!.leaseToken, { status: 'done', reason: null });
+    expect(late?.status).toBe('done');
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-2', expires_at: '2026-12-25T10:11:00.000Z' },
+    ]);
+    expect(await repo.claimDue('owner-3', '2026-12-25T10:06:30.000Z', 300_000)).toBeNull();
+    expect(await repo.findById('b')).toMatchObject({
+      status: 'running',
+      leaseToken: second?.leaseToken,
+    });
+    expect(await repo.findById('c')).toMatchObject({ status: 'queued', leaseToken: null });
+
+    const doneB = await repo.complete('b', second!.leaseToken, { status: 'done', reason: null });
+    expect(doneB?.status).toBe('done');
+    expect(await leaseRows()).toEqual([]);
+  });
+
   it('preserves existing counters and next attempt when the result omits them', async () => {
     await repo.enqueue({
       id: 'a',
@@ -512,6 +630,65 @@ describe('KnexTranslationJobsRepository lease management', () => {
     expect(decide).not.toHaveBeenCalled();
     expect(await repo.findById('a')).toMatchObject({ status: 'running' });
     expect(await leaseRows()).toHaveLength(1);
+  });
+
+  it('renews only the running job under the current lease, leaving stale running jobs expired', async () => {
+    await repo.enqueue({
+      id: 'a',
+      path: '/animes/a.mkv',
+      fingerprint: '1:1',
+      at: '2026-12-25T10:00:00.000Z',
+    });
+    await repo.enqueue({
+      id: 'b',
+      path: '/animes/b.mkv',
+      fingerprint: '1:1',
+      at: '2026-12-25T10:00:00.000Z',
+    });
+    await repo.claimDue('owner-1', '2026-12-25T10:00:00.000Z', 300_000);
+    const second = await repo.claimDue('owner-2', '2026-12-25T10:06:00.000Z', 300_000);
+    expect(second?.job.id).toBe('b');
+    expect(await repo.findById('a')).toMatchObject({
+      status: 'running',
+      leaseExpiresAt: '2026-12-25T10:05:00.000Z',
+    });
+    expect(await repo.findById('b')).toMatchObject({
+      status: 'running',
+      leaseExpiresAt: '2026-12-25T10:11:00.000Z',
+    });
+
+    expect(await repo.renewLease('translator', 'owner-2', '2026-12-25T10:12:00.000Z')).toBe(true);
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-2', expires_at: '2026-12-25T10:12:00.000Z' },
+    ]);
+    expect(await repo.findById('a')).toMatchObject({
+      status: 'running',
+      leaseExpiresAt: '2026-12-25T10:05:00.000Z',
+    });
+    expect(await repo.findById('b')).toMatchObject({
+      status: 'running',
+      leaseToken: second?.leaseToken,
+      leaseExpiresAt: '2026-12-25T10:12:00.000Z',
+    });
+
+    const decide = vi.fn((job) => ({
+      status: 'deferred' as const,
+      reason: 'retry_wait',
+      attempts: job.attempts + 1,
+      nextAttemptAt: '2026-12-25T10:13:00.000Z',
+      lastError: 'lease_expired',
+    }));
+    const recovered = await repo.recoverExpired('2026-12-25T10:06:00.000Z', decide);
+    expect(recovered.map((job) => job.id)).toEqual(['a']);
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(await repo.findById('a')).toMatchObject({ status: 'deferred' });
+    expect(await repo.findById('b')).toMatchObject({
+      status: 'running',
+      leaseExpiresAt: '2026-12-25T10:12:00.000Z',
+    });
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-2', expires_at: '2026-12-25T10:12:00.000Z' },
+    ]);
   });
 
   it('releases only a matching owner', async () => {

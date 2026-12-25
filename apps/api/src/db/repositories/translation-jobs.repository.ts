@@ -75,6 +75,11 @@ export class KnexTranslationJobsRepository implements TranslationJobsRepository 
     if (existing.fingerprint !== input.fingerprint) {
       const fields = resetTranslationJobFields(input.fingerprint, input.at);
       await trx(JOBS).where('id', existing.id).update(fields);
+      if (existing.status === 'running' && existing.lease_expires_at !== null) {
+        // Only the lease of this run: an expired row may already have been taken over by another
+        // run whose live lease has a later expiry and must survive this reset.
+        await trx(LEASE).where({ name: LEASE_NAME, expires_at: existing.lease_expires_at }).del();
+      }
       return { job: mapTranslationJob({ ...existing, ...fields }), created: false, reset: true };
     }
     const fields = sameFingerprintFields(existing, input.at);
@@ -135,11 +140,14 @@ export class KnexTranslationJobsRepository implements TranslationJobsRepository 
 
   async renewLease(name: string, owner: string, expiresAt: string): Promise<boolean> {
     return this.db.transaction(async (trx) => {
-      const updated = await trx(LEASE).where({ name, owner }).update({ expires_at: expiresAt });
-      if (updated === 0) return false;
+      const lease = await trx(LEASE).where({ name, owner }).first<{ expires_at: string }>();
+      if (lease === undefined) return false;
+      await trx(LEASE).where({ name, owner }).update({ expires_at: expiresAt });
+      // Match the job by the lease expiry it was claimed/renewed with, never every running row:
+      // under an expired-lease overlap an older stale job keeps its old expiry and must stay due
+      // for `recoverExpired`/`nextDueAt`.
       await trx(JOBS)
-        .where('status', 'running')
-        .whereNotNull('lease_token')
+        .where({ status: 'running', lease_expires_at: lease.expires_at })
         .update({ lease_expires_at: expiresAt });
       return true;
     });
@@ -164,7 +172,9 @@ export class KnexTranslationJobsRepository implements TranslationJobsRepository 
         .where({ id: jobId, status: 'running', lease_token: leaseToken })
         .update(fields);
       if (updated === 0) return null;
-      await trx(LEASE).where('name', LEASE_NAME).del();
+      // Scope the release to the lease expiry of this run: a late callback for a stale job must
+      // not delete the live lease a newer run acquired after the old one expired.
+      await trx(LEASE).where({ name: LEASE_NAME, expires_at: row.lease_expires_at }).del();
       return mapTranslationJob({ ...row, ...fields });
     });
   }

@@ -290,3 +290,10 @@ Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 1)
   - Prova: `node scripts/quality.mjs` → `QUALITY: PASS`; `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (player-contract/visual skipped); `quality-baseline.json` só registrou o crescimento de `nest.providers.ts`, `ports.ts`, `rows.ts`, `types.ts`
 - [done] Step 6: Commit com caminhos explícitos e relatório `task-1-report.md`
   - Prova: commit `add translation jobs and lease tables` com caminhos explícitos; relatório em `.superpowers/sdd/2026-12-25-translation-control-plane/task-1-report.md`; sem push, merge ou deploy
+
+## Fix round 1/5 — escopo do lease por run
+- [done] Finding 1: `complete` libera o lease só quando `expires_at` bate com o `lease_expires_at` do job concluído (callback velho não apaga lease de run mais novo)
+- [done] Finding 2: `renewLease` atualiza só o job running cujo `lease_expires_at` é a expiração antiga do lease renovado
+- [done] Finding 3: reset por fingerprint novo de job running remove o lease do próprio run (escopado por `expires_at`), sem tocar lease de outro run
+  - Prova RED: `pnpm --dir apps/api exec vitest run src/db/repositories/translation-jobs.repository.spec.ts` → exit 1, `3 failed | 18 passed (21)`
+  - Prova GREEN: `pnpm --dir apps/api exec vitest run src/db/repositories/translation-jobs.repository.spec.ts test/db/migrations.spec.ts` → exit 0, `39 passed (39)`; `test/db src/db/repositories` → `183 passed (183)` em 16 arquivos; `node scripts/gate.sh` → exit 0, `GATE: PASS`, `2334 passed | 1 skipped` tests
