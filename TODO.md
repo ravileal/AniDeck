@@ -237,3 +237,19 @@ proxy `/player` encaminha o corpo de POST ao player (seek deixa de chegar vazio/
   - Prova: `vendor:check` exit 0; `conformance` exit 0 (`12 provado, 0 pendente`); gate exit 0 `GATE: PASS` 8/10 steps verdes (domain 51, event-hub 39, indexers 832, api 2290, web 1577); `web:build` exit 0 com `index-BqjFRQq0.js` (sha256 `452c62ce…2ce439`, 2 `/hls/seek`, 4 `tickPos`); `git diff --check` limpo
 - [done] Step 4: Merge na `main`, push, pipeline `anideck` gated e verificação de produção (container saudável, bundle novo, POST de seek pelo proxy retornando 200)
   - Prova: `git ls-remote origin main` = `beb00654fb8ef41dfd95030104627a08d316e967`; pipeline `anideck` run 1177 `succeeded` (`mode=gated`, `ref=main`) com `checkout`/`gates`/`build`/`deploy` exit 0 e `deploy: recreated 82e92aef6ff0` (imagem `sha256:82e92aef6ff04d19c5d33a6bba1cd9ed9268f76ec67aa16264a15a391f4b9a5d`); container `anime2-anideck` `running`/`healthy` `RestartCount` 0 na mesma imagem; `/health` 200 `status ok`; `/play` serve `/assets/index-BqjFRQq0.js` (sha256 `452c62ce8f838e64cbe73a260e8326e3d464493b5ccb72721e905c30632ce439`, 2 `/hls/seek`, 4 `tickPos`); `POST /player/api/local/hls/seek?ref=…` com `{"seconds":123}` → HTTP 200 `{"ok": true}`, log do player 200 vindo do container do AniDeck e 0 respostas 400 desde o restart; player `v0.6.20` contract 1
+
+# Task 15: Tradução em background do episódio (lado AniDeck, spec 71)
+
+## Goal
+Reconhecer os status terminais/retentáveis do `subtitle.status` (sem pedir tradução ou live para
+arquivo sem legenda traduzível), versionar a chave de idempotência do pedido permanente com a
+revisão do status e expor `deferred` no contrato, DTO e helpers da fila. Design:
+`docs/superpowers/specs/2026-12-25-background-episode-translation-design.md`; plano:
+`docs/superpowers/plans/2026-12-25-background-episode-translation.md`.
+
+## Plan
+- [ ] Task 1: Predicados terminais e de revisão em `player.subtitles.ts` + testes
+- [ ] Task 2: Decisão de playback, target e chave de idempotência com revisão + testes
+- [ ] Task 3: Status `deferred` no DTO, schema e `docs/contracts.md`/README/runbook + testes
+- [ ] Task 4: Web — tipo e rótulo `deferred` nos helpers + testes
+- [ ] Task 5: Docs finais, gate `GATE: PASS`, reviewer read-only e entrega
