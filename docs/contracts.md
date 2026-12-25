@@ -477,10 +477,12 @@ on top.
 The search is **read-only** (T42): neither `/metadata/search` nor `/metadata/season` creates a
 series or a queue row, and the web client's result cards only navigate. The verb "add" exists in
 one place — the anime preview, `/anilist/:id` — and it always posts `{anilistId, mode}` with the
-mode the user picked (`all` sweeps the backlog, `future` follows the airing scan, `none` only
-bookmarks): a click on "Adicionar à biblioteca" opens the three choices instead of adding with the
-api's `monitored`/`autoDownload` defaults. The TV shelf obeys the same rule: OK on a search result
-opens the preview (`/anilist/:id`) instead of minting a local id with `POST /series`.
+mode the user picked. The preview offers two choices: «Baixar e acompanhar» (`future`, follows the
+airing scan) and «Adicionar» (`none`, only bookmarks) — it no longer offers the backlog sweep
+(`all`), while `POST /api/v1/series` keeps accepting all three values. A click on "Adicionar à
+biblioteca" opens those choices instead of adding with the api's `monitored`/`autoDownload`
+defaults. The TV shelf obeys the same rule: OK on a search result opens the preview
+(`/anilist/:id`) instead of minting a local id with `POST /series`.
 
 **The TV season screen (T63).** `/tv/season` («Lançamentos») is the same discovery route, walked page
 by page instead of paged on screen: it asks for 50 entries at a time and loads the next page when the

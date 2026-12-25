@@ -32,8 +32,8 @@ export { previewMeta, previewTitle } from './preview-screen/previewParts';
  * library: the viewer fell out of the 10-foot mode mid-flow without ever asking to. The TV preview
  * is a route of its own, under `/tv/**`:
  *
- * - it speaks the same three add modes the desktop preview (T42) does, with the same labels and the
- *   same required choice — no automatic "monitor + sweep the backlog");
+ * - it speaks the same two add choices the desktop preview (T42) does («Baixar e acompanhar» and
+ *   «Adicionar»), with the same labels and required choice — no automatic "monitor + sweep" default;
  * - adding lands on `/tv/series/:id` (the TV series screen), and leaving is the `Voltar` pill
  *   above the group (S64) running the same leave verb `usePreviewLeave` always ran — never the
  *   browser's `history.back()` (a deep link does not have and which may lead anywhere);

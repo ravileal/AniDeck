@@ -164,3 +164,21 @@ produzido, `POST .../hls/seek`), substituindo o tarball vendorizado 0.6.18. Spec
   - Prova: `vendor:check` exit 0; `conformance` exit 0 (`12 provado, 0 pendente`, `CONFORMANCE: PASS`); gate `GATE: PASS` 8/10 steps green (player-contract/visual skipped), domain 51 + event-hub 39 + indexers 832 + api 2289 + web 1548 testes; `web:build` exit 0 com `index-WigYjfr6.js` (sha256 `f2c0a87c…747c192`) e 2 ocorrências de `/hls/seek`; `git diff --check` limpo
 - [done] Step 4: Merge na `main`, push `origin/main`, pipeline `anideck` run 1171 e verificação de produção
   - Prova: `git ls-remote origin main` = `7d760598714e6829491402511eb40f706504f18e`; run 1171 `succeeded` com estágios `checkout`/`gates`/`build`/`deploy` exit 0 e `deploy: recreated 6dec99cbd68b` (imagem `sha256:6dec99cbd68b282f93fd092b2ddef797f73bb4c8eeb2a44973d141c673dfca97`); container `anime2-anideck` `running`/`healthy` na mesma imagem; `/health` 200 `status ok`; `/play` serve `/assets/index-WigYjfr6.js` (sha256 `f2c0a87cb0c33b7575e17f719cc1691fe5d689863b07bae5848e71202747c192`, 2 `/hls/seek`, 0 `mostrando a legenda original`); player `v0.6.19` contract 1
+
+# Task 12: Remover «Baixar tudo» da tela de adicionar e renomear para «Adicionar» (spec 68)
+
+## Goal
+A prévia de adicionar anime (`/anilist/:id` / `/tv/anilist/:id`) deixa de oferecer a varredura do
+backlog (`mode:'all'`, «Baixar tudo»/«Baixar tudo e acompanhar») e o botão `none` passa a se chamar
+«Adicionar». A API e o modal da biblioteca continuam com `mode:'all'`/`download-all`. Spec:
+`spec/68-add-screen-no-download-all.md`.
+
+## Plan
+- [done] Step 1: Registrar RED atualizando/adicionando asserts em `apps/web/src/tv/TvPreviewPage.test.tsx` (presença de «Baixar tudo», rótulo «Apenas adicionar», stop `all`) e rodar o teste alvo, anotando comando, exit code e falhas
+  - Prova: `pnpm --dir apps/web exec vitest run src/tv/TvPreviewPage.test.tsx` → exit 1, 12 failed | 18 passed (30); falhas certas: 2 ações em FINISHED, 3 em RELEASING, `all` focado no controle, rótulo «Apenas adicionar» ausente de `/^Adicionar:/` e ícone `download` presente
+- [done] Step 2: Implementar em `addModeRows.tsx`, `previewActions.ts`, `previewParts.tsx`, `TvPreviewPage.tsx`, `icons.tsx`, `useAddToLibrary.ts`, `library.ts` (comentários) mantendo `AddMode`/API intactos
+  - Prova: `pnpm --dir apps/web exec vitest run src/tv/TvPreviewPage.test.tsx` → exit 0, 31 passed (31); `addModeRows` só emite `future`/`none` e «Adicionar»
+- [done] Step 3: Atualizar `docs/contracts.md`, comentário de `tests/visual/tv-anilist.spec.ts`, tentar re-gravar baseline `/tv/anilist/16498@*` em porta privada e validar diff `web-design-guidelines`
+  - Prova: `docs/contracts.md` atualizado; `tests/visual/tv-anilist.spec.ts` com duas ações; visual bloqueado por redirect legado `/tv/anilist/:id` → literal `/anilist/:anilistId` (`apps/web/src/routes.tsx:74-77`), preview cai no fallback «Anime» sem `[data-tv-preview-cover]` em 4/4 viewports (`selector for "poster" not found`), baseline intacto (waiver); skill `web-design-guidelines` carregada e diff sem achados (ícone decorativo `aria-hidden`, `aria-label`, botão nativo, «Adicionando…»)
+- [done] Step 4: GREEN testes web + gate `GATE: PASS` + build web sem «Baixar tudo» da prévia + `git diff --check` limpo + commit explícito + Resultado do spec
+  - Prova: `pnpm --dir apps/web exec vitest run src/tv/TvPreviewPage.test.tsx` → exit 0, 31 passed (31); `pnpm -s exec nx test web` → 104 files, 1553 passed; `PLAYER_REPO=/home/ravi/projects/liveplay CONFORMANCE_STRICT=1 node scripts/gate.sh` → `GATE: PASS` (8/10 steps green; player-contract skipped player down; visual skipped `VISUAL` not 1); `pnpm -s exec nx run web:build` exit 0, bundle `index-DlZRlwjG.js` com 0 «Baixar tudo», 0 «Apenas adicionar», 1 «Adicionar», 1 «Baixar e acompanhar»; `git diff --check` limpo; Resultado do spec preenchido; commit explícito com owner paths (hash no relatório final)

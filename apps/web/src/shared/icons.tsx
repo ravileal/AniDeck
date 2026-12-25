@@ -132,7 +132,7 @@ export function EyeIcon(): ReactElement {
   );
 }
 
-/** "Apenas adicionar": a plus inside a shelf, the option that downloads and follows nothing. */
+/** "Adicionar": a plus inside a shelf, the option that downloads and follows nothing. */
 export function BookmarkPlusIcon(): ReactElement {
   return (
     <svg {...GLYPH_PROPS}>

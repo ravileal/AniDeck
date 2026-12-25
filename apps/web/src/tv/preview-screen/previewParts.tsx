@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import type { AnimePreviewDTO } from '../../api/types';
-import { BookmarkPlusIcon, DownloadIcon, EyeIcon } from '../../shared/icons';
+import { BookmarkPlusIcon, EyeIcon } from '../../shared/icons';
 import type { PreviewActionIcon } from './previewActions';
 import { LibraryIcon } from '../components/TvRailIcons';
 import { TvLoading } from '../TvLoading';
@@ -52,7 +52,7 @@ export function previewTitle(entry: AnimePreviewDTO | null): string {
 /**
  * The screen's stop graph: one row, declared as the vertical column it is.
  *
- * Without the map the generic shelf walk treated ←/→ as a ring — `→` on «Apenas adicionar» wrapped
+ * Without the map the generic shelf walk treated ←/→ as a ring — `→` on «Adicionar» wrapped
  * to «Voltar» — which is a horizontal walk in a screen that has no horizontal neighbour: the ring
  * floated through a vertical list. The map says so in one line: ↑/↓ walk the buttons, ←/→ have
  * nowhere to go and clamp.
@@ -66,8 +66,6 @@ const stopLabel = (stop: PreviewStop): string =>
 /** The glyph one stop leads with: the established marks, named by `previewActions`. */
 function StopIcon({ icon }: { icon: PreviewActionIcon }): ReactElement {
   switch (icon) {
-    case 'download':
-      return <DownloadIcon />;
     case 'follow':
       return <EyeIcon />;
     case 'add':

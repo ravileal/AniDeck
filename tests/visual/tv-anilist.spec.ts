@@ -3,13 +3,13 @@ import { visualContract } from './screen';
 /**
  * `/tv/anilist/16498` — the TV's search preview (T46 §3).
  *
- * It is a full-bleed screen (backdrop, poster, title, three action rows), so the anchor is the
+ * It is a full-bleed screen (backdrop, poster, title, two action rows), so the anchor is the
  * title element the ready branch paints — `[data-tv-preview-title]` — and not the poster: the
  * backdrop and the poster are drawn from the same answer, but the title is the node the screen
  * adds last.
  *
  * The same fixture as the desktop preview (`anilist-16498.json`): 16498 is not in the library, so
- * the three actions are «voltar / baixar tudo / apenas adicionar».
+ * the preview has two actions: «voltar» and «adicionar».
  */
 visualContract({
   name: 'tv-anilist',

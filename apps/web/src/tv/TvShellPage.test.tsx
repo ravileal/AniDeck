@@ -1048,7 +1048,9 @@ describe('the bar’s remote (←/→ walk, ↓ hands the wall back)', () => {
     expect(document.activeElement).toBe(cards()[0]);
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'Enter' });
     await screen.findByRole('heading', { name: 'Bleach' });
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-action-id')).toBe('none'),
+    );
 
     // ↑ da primeira ação sobe à pill; ↑ da pill entrega o anel ao menu.
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });

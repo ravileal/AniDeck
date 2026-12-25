@@ -43,9 +43,9 @@ export type AddMode = 'all' | 'future' | 'none';
 /**
  * `POST /api/v1/series` — add by AniList id with an explicit mode (T42).
  *
- * The mode is required: the preview asks the user which of the three consequences they want, so
- * the api must never fall back to its "monitor and sweep the whole backlog" default because a
- * caller forgot to choose.
+ * The mode is required: the preview asks the user which of the two choices they want (`future` or
+ * `none`), so the api must never fall back to its "monitor and sweep the whole backlog" default
+ * because a caller forgot to choose. The api still accepts `all` for other callers.
  */
 export const addAnimeToLibrary = (
   anilistId: number,

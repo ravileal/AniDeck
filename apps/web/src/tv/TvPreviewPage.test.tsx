@@ -104,8 +104,124 @@ const renderPreview = (entry: AnimePreviewDTO = preview): { calls: Call[] } => {
   return stub;
 };
 
+const renderPendingPreview = (
+  entry: AnimePreviewDTO = preview,
+): { calls: Call[]; answer: () => void } => {
+  const calls: Call[] = [];
+  let resolvePost: ((response: Response) => void) | null = null;
+  const mock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input);
+    const method = (init.method ?? 'GET').toUpperCase();
+    calls.push({ url, method, body: init.body });
+    if (method === 'GET' && url === `/api/v1/metadata/anilist/${entry.anilistId}`) {
+      return Promise.resolve(jsonResponse(entry));
+    }
+    if (method === 'POST' && url === '/api/v1/series') {
+      return new Promise<Response>((resolvePromise) => {
+        resolvePost = resolvePromise;
+      });
+    }
+    return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
+  });
+  vi.stubGlobal('fetch', mock);
+  render(
+    <MemoryRouter initialEntries={[`/anilist/${entry.anilistId}`]}>
+      <Routes>
+        <Route path="/" element={<div>estante</div>} />
+        <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
+        <Route path="/series/:id" element={<LocationProbe />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  return {
+    calls,
+    answer: () => {
+      resolvePost?.(
+        jsonResponse({ id: 7, anilistId: entry.anilistId, titleRomaji: entry.titleRomaji }, 201),
+      );
+    },
+  };
+};
+
 const press = (key: string): void => {
   fireEvent.keyDown(window, { key });
+};
+
+const actionButtons = (): HTMLElement[] =>
+  Array.from(document.querySelectorAll<HTMLElement>('.tv-preview-action'));
+
+const expectNoLegacyActions = (): void => {
+  expect(screen.queryByRole('button', { name: /Baixar tudo/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Apenas adicionar/ })).toBeNull();
+  expect(screen.queryByText(/Baixar tudo/)).toBeNull();
+  expect(screen.queryByText(/Apenas adicionar/)).toBeNull();
+  expect(document.querySelector('[data-action-id="all"]')).toBeNull();
+  expect(document.querySelector('[data-tv-preview-icon="download"]')).toBeNull();
+};
+
+const expectFocusedAction = async (id: string): Promise<void> => {
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe(id));
+};
+
+const expectFocusedPill = async (): Promise<void> => {
+  await waitFor(() =>
+    expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(true),
+  );
+};
+
+const expectIdleAddButtons = (count: number): HTMLElement[] => {
+  expect(screen.queryByText('Adicionando…')).toBeNull();
+  const buttons = actionButtons();
+  expect(buttons).toHaveLength(count);
+  expect(buttons.every((button) => button.getAttribute('aria-disabled') === null)).toBe(true);
+  return buttons;
+};
+
+const expectAllAddBusy = (): void => {
+  expect(actionButtons().every((button) => button.getAttribute('aria-disabled') === 'true')).toBe(
+    true,
+  );
+};
+
+const expectVoltarLive = (): void => {
+  const voltar = screen.getByRole('button', { name: 'Voltar' });
+  expect(voltar).toBeTruthy();
+  expect(voltar.getAttribute('aria-disabled')).toBeNull();
+};
+
+const expectSinglePost = (calls: Call[]): void => {
+  expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+};
+
+const expectNoAllOrDownload = (stops: ReturnType<typeof previewActions>): void => {
+  expect(stops.some((stop) => stop.key === 'all' || String(stop.icon) === 'download')).toBe(false);
+};
+
+const pressAndFocusAction = async (key: string, id: string): Promise<void> => {
+  press(key);
+  await expectFocusedAction(id);
+};
+
+const pressAndFocusPill = async (key: string): Promise<void> => {
+  press(key);
+  await expectFocusedPill();
+};
+
+const expectStopsForStatus = (
+  status: AnimePreviewDTO['status'],
+  expected: { keys: string[]; icons: string[] },
+): void => {
+  const stops = previewActions(
+    { ...preview, status },
+    { adding: false, onOpen: vi.fn(), onAdd: vi.fn() },
+  );
+  expect(stops.map((stop) => stop.key)).toEqual(expected.keys);
+  expect(stops.map((stop) => stop.icon)).toEqual(expected.icons);
+  expectNoAllOrDownload(stops);
+};
+
+const expectAllBusy = (stops: ReturnType<typeof previewActions>): void => {
+  expect(stops.every((stop) => stop.run === null)).toBe(true);
 };
 
 afterEach(() => {
@@ -132,18 +248,67 @@ describe('/anilist/:anilistId (T46 §3)', () => {
     expect(await screen.findByText('estante')).toBeTruthy();
   });
 
-  it('adds only after the mode the viewer picked, with the mode in the body', async () => {
+  it('offers only «Adicionar» on a FINISHED show and posts mode none', async () => {
     const { calls } = renderPreview();
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
-    // The three modes are on screen: no "monitor + sweep" default without a choice.
-    expect(screen.getByRole('button', { name: /Apenas adicionar/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
+    // A série encerrada tem uma única escolha: «Adicionar», sem varredura do backlog.
+    const buttons = actionButtons();
+    expect(buttons).toHaveLength(1);
+    expect(buttons.map((button) => button.getAttribute('data-action-id'))).toEqual(['none']);
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Adicionar: Entra na biblioteca sem baixar nada',
+    ]);
+    expect(
+      buttons[0]?.querySelector('[data-tv-preview-icon]')?.getAttribute('data-tv-preview-icon'),
+    ).toBe('add');
+    expectNoLegacyActions();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Adicionar:/ }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0]?.body))).toEqual({ anilistId: 101573, mode: 'none' });
+  });
+
+  it('offers «Baixar e acompanhar» and «Adicionar» in order on a RELEASING show', async () => {
+    const { calls } = renderPreview({ ...preview, status: 'RELEASING' });
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+
+    const buttons = actionButtons();
+    expect(buttons).toHaveLength(2);
+    expect(buttons.map((button) => button.getAttribute('data-action-id'))).toEqual([
+      'future',
+      'none',
+    ]);
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Baixar e acompanhar: Segue o que ainda vai ao ar, sem baixar o que já saiu',
+      'Adicionar: Entra na biblioteca sem baixar nada',
+    ]);
+    expect(
+      buttons.map((button) =>
+        button.querySelector('[data-tv-preview-icon]')?.getAttribute('data-tv-preview-icon'),
+      ),
+    ).toEqual(['follow', 'add']);
+    expectNoLegacyActions();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Baixar e acompanhar:/ }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0]?.body))).toEqual({ anilistId: 101573, mode: 'future' });
+  });
+
+  it('posts mode none when «Adicionar» is picked on a RELEASING show', async () => {
+    const { calls } = renderPreview({ ...preview, status: 'RELEASING' });
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Adicionar:/ }));
 
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
-    const post = calls.find((call) => call.method === 'POST');
-    expect(post).toBeTruthy();
-    expect(JSON.parse(String(post?.body))).toEqual({ anilistId: 101573, mode: 'none' });
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0]?.body))).toEqual({ anilistId: 101573, mode: 'none' });
   });
 
   it('walks the actions with the remote, without leaving /tv/**', async () => {
@@ -151,23 +316,50 @@ describe('/anilist/:anilistId (T46 §3)', () => {
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
     // S64: o anel nasce na primeira ação restante (não na pill); ↑ sobe à pill, ↓ volta, OK posta.
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-action-id')).toBe('none'),
+    );
     expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(false);
     press('ArrowUp');
     await waitFor(() =>
       expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(true),
     );
     press('ArrowDown');
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-action-id')).toBe('none'),
+    );
     press('Enter');
     await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0]?.body))).toEqual({ anilistId: 101573, mode: 'none' });
+  });
+
+  it('starts the remote ring on future for a RELEASING show and posts the focused mode', async () => {
+    const { calls } = renderPreview({ ...preview, status: 'RELEASING' });
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+
+    await expectFocusedAction('future');
+    await pressAndFocusAction('ArrowRight', 'future');
+    await pressAndFocusPill('ArrowUp');
+    await pressAndFocusPill('ArrowLeft');
+    await pressAndFocusAction('ArrowRight', 'future');
+    await pressAndFocusAction('ArrowDown', 'none');
+    await pressAndFocusAction('ArrowUp', 'future');
+    press('Enter');
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
+    expectSinglePost(calls);
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(JSON.parse(String(posts[0]?.body))).toEqual({ anilistId: 101573, mode: 'future' });
   });
 
   it('← from an action reaches the Voltar pill and → from the pill returns to the first action (S67)', async () => {
     renderPreview();
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-action-id')).toBe('none'),
+    );
 
     press('ArrowLeft');
     await waitFor(() =>
@@ -175,12 +367,35 @@ describe('/anilist/:anilistId (T46 §3)', () => {
     );
 
     press('ArrowRight');
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-action-id')).toBe('all'));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-action-id')).toBe('none'),
+    );
+
+    // ←/→ clampam nos extremos: não voltam para o outro lado do anel.
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-action-id')).toBe('none'),
+    );
+    press('ArrowLeft');
+    press('ArrowLeft');
+    await waitFor(() =>
+      expect(document.activeElement?.hasAttribute('data-tv-preview-voltar')).toBe(true),
+    );
   });
 
   it('opens the TV series when the entry is already tracked, and never posts', async () => {
     const { calls } = renderPreview({ ...preview, trackedSeriesId: 9 });
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+
+    const actions = Array.from(document.querySelectorAll('.tv-preview-action'));
+    expect(actions).toHaveLength(1);
+    expect(actions[0]?.getAttribute('data-action-id')).toBe('open');
+    expect(actions[0]?.getAttribute('aria-label')).toBe(
+      'Abrir na biblioteca: esta série já está na biblioteca',
+    );
+    expect(screen.queryByRole('button', { name: /^Adicionar:/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Baixar/ })).toBeNull();
+    expect(document.querySelector('[data-action-id="all"]')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Abrir na biblioteca/ }));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/9'));
@@ -285,7 +500,7 @@ describe('/anilist/:anilistId (T46 §3)', () => {
     );
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
-    fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Adicionar:/ }));
 
     expect(await screen.findByText(/Não foi possível adicionar/)).toBeTruthy();
     // The viewer stays on the preview: no `/series/undefined`, no route at all.
@@ -344,37 +559,70 @@ describe('S61-A action icons', () => {
       .querySelector('[data-tv-preview-icon]')
       ?.getAttribute('data-tv-preview-icon') ?? null;
 
-  it('carries the icon metadata in previewActions without changing the stops', () => {
+  it('maps each status to its add stops with icons and no legacy download/all', () => {
     const options = {
       adding: false,
       onOpen: vi.fn(),
       onAdd: vi.fn(),
     };
     const finished = previewActions(preview, options);
-    expect(finished.map((stop) => stop.icon)).toEqual(['download', 'add']);
-    expect(finished.map((stop) => stop.key)).toEqual(['all', 'none']);
+    expect(finished.map((stop) => stop.icon)).toEqual(['add']);
+    expect(finished.map((stop) => stop.key)).toEqual(['none']);
     expect(finished.some((stop) => stop.icon === 'follow')).toBe(false);
+    expectNoAllOrDownload(finished);
     // S64: sem o stop home, uma entrada ainda não lida não lista ação alguma (a saída é a pill).
     expect(previewActions(null, options)).toEqual([]);
 
     const releasing = previewActions({ ...preview, status: 'RELEASING' }, options);
-    expect(releasing.map((stop) => stop.icon)).toEqual(['download', 'follow', 'add']);
+    expect(releasing.map((stop) => stop.key)).toEqual(['future', 'none']);
+    expect(releasing.map((stop) => stop.icon)).toEqual(['follow', 'add']);
+    expectNoAllOrDownload(releasing);
 
+    // Variantes: encerradas só oferecem «Adicionar»; as demais (ou status ausente) oferecem as duas.
+    for (const status of ['FINISHED', 'CANCELLED'] as const) {
+      expectStopsForStatus(status, { keys: ['none'], icons: ['add'] });
+    }
+    for (const status of ['RELEASING', 'NOT_YET_RELEASED', null] as const) {
+      expectStopsForStatus(status, { keys: ['future', 'none'], icons: ['follow', 'add'] });
+    }
+  });
+
+  it('keeps the tracked open stop, the add handlers and the busy state in previewActions', () => {
+    const options = {
+      adding: false,
+      onOpen: vi.fn(),
+      onAdd: vi.fn(),
+    };
     const tracked = previewActions({ ...preview, trackedSeriesId: 9 }, options);
+    expect(tracked.map((stop) => stop.key)).toEqual(['open']);
     expect(tracked.map((stop) => stop.icon)).toEqual(['open']);
 
     // The metadata is paint only: running a stop still fires the same handler, once.
-    finished[1]?.run?.();
+    const finished = previewActions(preview, options);
+    finished[0]?.run?.();
     expect(options.onAdd).toHaveBeenCalledTimes(1);
     expect(options.onAdd).toHaveBeenCalledWith('none');
+    const releasing = previewActions({ ...preview, status: 'RELEASING' }, options);
+    releasing[0]?.run?.();
+    expect(options.onAdd).toHaveBeenCalledTimes(2);
+    expect(options.onAdd).toHaveBeenLastCalledWith('future');
+
+    // Durante o POST nenhum stop de add tem run: o botão fica desabilitado.
+    expectAllBusy(previewActions(preview, { ...options, adding: true }));
+    expectAllBusy(
+      previewActions({ ...preview, status: 'RELEASING' }, { ...options, adding: true }),
+    );
   });
 
   it('paints a leading aria-hidden icon on every action card', async () => {
     renderPreview();
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
-    expect(iconOf(/Baixar tudo/)).toBe('download');
-    expect(iconOf(/Apenas adicionar/)).toBe('add');
+    expect(iconOf(/^Adicionar:/)).toBe('add');
+    expect(screen.queryByRole('button', { name: /Baixar tudo/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Apenas adicionar/ })).toBeNull();
+    expect(document.querySelector('[data-action-id="all"]')).toBeNull();
+    expect(document.querySelector('[data-tv-preview-icon="download"]')).toBeNull();
     expect(screen.queryByRole('button', { name: /Baixar e acompanhar/ })).toBeNull();
 
     const glyph = screen
@@ -386,51 +634,58 @@ describe('S61-A action icons', () => {
   it('paints the follow icon on the releasing show and the open icon when tracked', async () => {
     renderPreview({ ...preview, status: 'RELEASING' });
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
-    expect(iconOf(/Baixar e acompanhar/)).toBe('follow');
-    expect(iconOf(/Apenas adicionar/)).toBe('add');
+    expect(iconOf(/^Baixar e acompanhar:/)).toBe('follow');
+    expect(iconOf(/^Adicionar:/)).toBe('add');
+    expect(screen.queryByRole('button', { name: /Baixar tudo/ })).toBeNull();
+    expect(document.querySelector('[data-action-id="all"]')).toBeNull();
+    expect(document.querySelector('[data-tv-preview-icon="download"]')).toBeNull();
   });
 });
 
 describe('S61-A adding in flight (antes/durante/depois)', () => {
-  it('shows Adicionando… during the POST, keeps the Voltar pill live and never posts twice', async () => {
-    const pendingPost: { resolve: ((response: Response) => void) | null } = { resolve: null };
-    const calls: Call[] = [];
-    const mock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
-      const url = String(input);
-      const method = (init.method ?? 'GET').toUpperCase();
-      calls.push({ url, method, body: init.body });
-      if (method === 'GET') return Promise.resolve(jsonResponse(preview));
-      return new Promise<Response>((resolvePromise) => {
-        pendingPost.resolve = resolvePromise;
-      });
-    });
-    vi.stubGlobal('fetch', mock);
-    render(
-      <MemoryRouter initialEntries={[`/anilist/${preview.anilistId}`]}>
-        <Routes>
-          <Route path="/" element={<div>estante</div>} />
-          <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
-          <Route path="/series/:id" element={<LocationProbe />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+  it('shows one Adicionando… on FINISHED, keeps the Voltar pill live and never posts twice', async () => {
+    const { calls, answer } = renderPendingPreview();
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
 
-    // ANTES: the three choices are live and none of them is already adding.
+    // ANTES: a única escolha está viva e ninguém está adicionando.
+    expectIdleAddButtons(1);
+    const addButton = screen.getByRole('button', { name: /^Adicionar:/ });
+    fireEvent.click(addButton);
+
+    // DURANTE: só a ação restante pinta «Adicionando…», fica aria-disabled, a pílula «Voltar»
+    // continua viva e um segundo clique não posta de novo.
+    await waitFor(() => expect(screen.getAllByText('Adicionando…')).toHaveLength(1));
+    expectAllAddBusy();
+    expectVoltarLive();
+    fireEvent.click(addButton);
+    fireEvent.click(addButton);
+    expectSinglePost(calls);
+
+    // DEPOIS: o POST responde, a tela vai para a série nova e o texto de busy some.
+    answer();
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
     expect(screen.queryByText('Adicionando…')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
+  });
 
-    // DURANTE: the add modes paint themselves busy, the Voltar pill stays live, and a second
-    // press on an add mode does not post a second time.
+  it('shows two Adicionando… on RELEASING, disables both add actions and keeps Voltar live', async () => {
+    const { calls, answer } = renderPendingPreview({ ...preview, status: 'RELEASING' });
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+
+    // ANTES: as duas escolhas estão vivas e nenhuma está adicionando.
+    expectIdleAddButtons(2);
+    fireEvent.click(screen.getByRole('button', { name: /^Baixar e acompanhar:/ }));
+
+    // DURANTE: as duas ações de add pintam «Adicionando…» e ficam aria-disabled; a pílula
+    // «Voltar» segue viva e cliques repetidos não geram segundo POST.
     await waitFor(() => expect(screen.getAllByText('Adicionando…')).toHaveLength(2));
-    expect(screen.getByRole('button', { name: 'Voltar' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
-    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    expectAllAddBusy();
+    expectVoltarLive();
+    fireEvent.click(screen.getByRole('button', { name: /^Baixar e acompanhar:/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Adicionar:/ }));
+    expectSinglePost(calls);
 
-    // DEPOIS: the POST answers and the screen lands on the new series, busy text gone.
-    pendingPost.resolve?.(
-      jsonResponse({ id: 7, anilistId: preview.anilistId, titleRomaji: preview.titleRomaji }, 201),
-    );
+    // DEPOIS: o POST responde, a tela vai para a série nova e o texto de busy some.
+    answer();
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/7'));
     expect(screen.queryByText('Adicionando…')).toBeNull();
   });
