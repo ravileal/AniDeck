@@ -29,8 +29,9 @@ const TRANSLATION_SCHEDULER_DEPS = 'ANIDECK_TRANSLATION_SCHEDULER_DEPS';
  * The scheduler is wired through factories with explicit tokens (vitest/esbuild has no
  * `design:paramtypes`). `TranslationService` and the scheduler resolve each other's collaborators
  * lazily through `ModuleRef` because the wake port forms a cycle with `QueueEventService`:
- * scheduler → recorder → TranslationService → wake port → scheduler. `ModuleRef.get(token)` with
- * the default non-strict lookup reaches the app-wide provider without a circular module import.
+ * scheduler → recorder → TranslationService → wake port → scheduler. `ModuleRef.get` defaults to
+ * strict lookup (host module only), so resolving `QueueEventService` from the app module requires
+ * `{ strict: false }`; without it the callback completed the job and skipped the local recording.
  */
 @Module({
   imports: [DatabaseModule],
@@ -82,7 +83,7 @@ const TRANSLATION_SCHEDULER_DEPS = 'ANIDECK_TRANSLATION_SCHEDULER_DEPS';
           ...deps,
           queueEvents: {
             recordSubtitleStatus: (payload: SubtitleStatusPayload) =>
-              moduleRef.get(QueueEventService).recordSubtitleStatus(payload),
+              moduleRef.get(QueueEventService, { strict: false }).recordSubtitleStatus(payload),
           },
         }),
     },
