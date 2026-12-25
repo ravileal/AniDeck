@@ -329,3 +329,19 @@ Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 3)
   - Prova: `node scripts/quality.mjs` → `QUALITY: PASS`; `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (player-contract/visual skipped); baseline atualizado só nas linhas dos 5 arquivos alterados (`app.module.ts`, `player.module.ts`, `player.port.ts`, `queue.events.ts`, `queue.providers.ts`)
 - [done] Step 6: Commit com caminhos explícitos e relatório `task-3-report.md`
   - Prova: commit `feat(translation): enqueue jobs from import and playback` com caminhos explícitos; relatório em `.superpowers/sdd/2026-12-25-translation-control-plane/task-3-report.md`; sem push, merge ou deploy
+
+# Translation control plane — Task 5: `POST /api/v1/translator/cues` (live via AniDeck, prioridade sobre batch)
+
+Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 5)
+
+## Plan
+- [done] Step 1: Escrever testes RED em `translation.controller.spec.ts`, `translator-executor.client.spec.ts` e `translation.scheduler.spec.ts`
+  - Prova RED: `pnpm --dir apps/api exec vitest run src/translation/translation.controller.spec.ts src/translation/translation.scheduler.spec.ts` → exit 1, `16 failed | 22 passed (38)` (rota `/cues` 404, OPTIONS 404, JSON inválido com corpo Nest, 150 kb rejeitado pelo limite global 100 kb, >4 MiB com corpo Nest genérico, `noteLiveCue` ausente); `translator-executor.client.spec.ts` → exit 1, `1 failed | 11 passed (12)` (erro de rede não virava `TranslatorUnavailableError`)
+- [done] Step 2: Implementar rota `POST/OPTIONS /api/v1/translator/cues`, parser JSON 4 MiB escopado à rota, CORS do translator, `TranslatorExecutorClient.cues` com erro de rede, `TranslationScheduler.noteLiveCue` e janela de 2 s
+  - Prova: `translator-cues.http.ts` monta `express.json({limit: 4 MiB})` antes do parser global e mapeia `entity.too.large` → 413 `{error:'corpo grande demais', limit}` e JSON inválido → 400 `{error:'json invalido'}`; controller valida `cues` antes de chamar o cliente, chama `noteLiveCue` e encaminha status/body intactos (falha → 503 `model_not_loaded`); scheduler registra `lastLiveCueAt`, acorda o executor best effort, não despacha batch durante 2 s e reagenda o timer para o fim da janela
+- [done] Step 3: Rodar focados e registrar GREEN
+  - Prova GREEN: `pnpm --dir apps/api exec vitest run src/translation` → exit 0, `5 passed (5)` files / `83 passed (83)` tests; ESLint, Prettier e `tsc --noEmit` exit 0
+- [done] Step 4: Atualizar `quality-baseline.json` (crescimento justificado de `main.ts`) e rodar `node scripts/gate.sh`
+  - Prova: `node scripts/quality.mjs --update --force` registra `main.ts` (71 linhas/38 function lines/14 statements) e o novo `translator-cues.http.ts`; `node scripts/gate.sh` → `GATE: PASS`
+- [done] Step 5: Commit com caminhos explícitos e relatório `task-5-report.md`
+  - Prova: commit `feat(translation): route live cues through AniDeck`; relatório em `.superpowers/sdd/2026-12-25-translation-control-plane/task-5-report.md`

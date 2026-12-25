@@ -142,6 +142,21 @@ those files deserve. The boot hook only starts the run — `/health` keeps answe
 walked — and a second boot finds every series and link already written, so a restart costs nothing.
 `LIBRARY_SCAN_ON_BOOT=0` restores the manual-only behaviour.
 
+### 4.2 Translation control plane
+
+AniDeck owns translation state, the single batch slot and live-cue priority:
+
+- `translation_jobs` + `translation_lease` persist jobs and the DB-backed `translator` lease; the
+  scheduler claims one due job at a time, wakes the executor (hub ephemeral gate, direct fallback),
+  submits it, renews the lease through a heartbeat and applies backoff on transient outcomes.
+- `POST /api/v1/events/translation-job` is the authenticated executor callback: stale leases are
+  acknowledged with `accepted:false`, accepted transitions publish `subtitle.status` and record it.
+- `POST /api/v1/translator/cues` forwards live player cues through AniDeck with a 4 MiB JSON body
+  limit, records live activity (best-effort executor wake) and holds new batch dispatch for 2 s;
+  translator statuses/bodies pass through intact, and client failures answer 503
+  `{error:'model_not_loaded'}` so the player keeps the original subtitle. `OPTIONS` answers 204
+  with the translator CORS headers.
+
 ### 5. Read paths
 
 The web bundle is served by the api itself (single ingress). Static files are tried first,

@@ -204,6 +204,8 @@ Everything is JSON, `camelCase` at the boundary, timestamps are ISO-8601 UTC wit
 | POST | `/api/v1/queue/:id/retry` | failed → queued and re-arms its `download.queued` outbox (same key) in one transaction; a hub outage stays pending and is retried automatically |
 | POST | `/api/v1/queue/:id/cancel` | active → cancelled with `cancelled_by_user` |
 | POST | `/api/v1/events/download.completed` | hub webhook; HMAC-verified when configured |
+| POST | `/api/v1/events/translation-job` | authenticated translator executor callback (`X-Translation-Token`) |
+| POST | `/api/v1/translator/cues` | live player cues forwarded to the translator; CORS preflight on `OPTIONS` |
 
 `GET /api/v1/series/:id/releases` is in `docs/contracts.md` but **not mounted in v1**; see the
 divergence list. The web series page calls it and renders its error state.

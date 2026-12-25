@@ -14,6 +14,7 @@ import { createValidationPipe } from '../src/common/validation.js';
 import { loadConfig } from '../src/config/config.js';
 import type { AppConfig } from '../src/config/config.js';
 import { APP_CONFIG } from '../src/config/config.module.js';
+import { installTranslatorCuesBodyParser } from '../src/translation/translator-cues.http.js';
 
 /**
  * Test harness that boots the real `AppModule` with the same wiring as `main.ts`
@@ -64,6 +65,7 @@ export const createTestApp = async (options: TestAppOptions = {}): Promise<TestA
   const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>(rawBodyOptions);
+  installTranslatorCuesBodyParser(app);
   app.useGlobalPipes(createValidationPipe());
   // Same call as `main.ts`: the CORS headers a spec asserts must be the ones the container sends.
   enableCors(app, config);

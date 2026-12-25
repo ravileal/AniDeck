@@ -114,18 +114,23 @@ export class TranslatorExecutorClient implements TranslatorExecutorPort {
   /** Forward a live `/cues` request untouched and hand the status/body back to the caller. */
   async cues(body: unknown, timeoutMs: number): Promise<{ status: number; body: unknown }> {
     const url = `${trimSlash(this.config.translatorUrl)}/cues`;
-    const response = await fetchWithTrace(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const text = await response.text();
-    if (text.trim() === '') return { status: response.status, body: null };
     try {
-      return { status: response.status, body: JSON.parse(text) as unknown };
-    } catch {
-      return { status: response.status, body: text };
+      const response = await fetchWithTrace(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const text = await response.text();
+      if (text.trim() === '') return { status: response.status, body: null };
+      try {
+        return { status: response.status, body: JSON.parse(text) as unknown };
+      } catch {
+        return { status: response.status, body: text };
+      }
+    } catch (error) {
+      if (error instanceof TranslatorUnavailableError) throw error;
+      throw new TranslatorUnavailableError(`translator cues failed: ${describe(error)}`);
     }
   }
 }

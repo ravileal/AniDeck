@@ -26,7 +26,7 @@ import { createSeriesTestApp } from '../series/helpers.js';
  * The table is written by hand on purpose: a generated table would only echo the decorators back.
  */
 
-type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' | 'OPTIONS';
 
 interface RouteRow {
   readonly method: HttpMethod;
@@ -102,6 +102,8 @@ const ROUTES: readonly RouteRow[] = [
   { method: 'POST', path: '/api/v1/series/refresh-metadata', ok: [200] },
   { method: 'GET', path: '/api/v1/series/:seriesId/releases', ok: [200] },
   { method: 'GET', path: '/api/v1/series/:seriesId/releases/coverage', ok: [200] },
+  { method: 'POST', path: '/api/v1/translator/cues', ok: [200] },
+  { method: 'OPTIONS', path: '/api/v1/translator/cues', ok: [204] },
 ];
 
 /** Nest's own default when a handler declares no `@HttpCode` (only POST differs). */
@@ -111,6 +113,7 @@ const DEFAULT_STATUS: Readonly<Record<HttpMethod, number>> = {
   PATCH: 200,
   PUT: 200,
   DELETE: 200,
+  OPTIONS: 200,
 };
 
 const METHOD_NAME: Readonly<Record<number, HttpMethod>> = {
@@ -119,6 +122,7 @@ const METHOD_NAME: Readonly<Record<number, HttpMethod>> = {
   [RequestMethod.PATCH]: 'PATCH',
   [RequestMethod.PUT]: 'PUT',
   [RequestMethod.DELETE]: 'DELETE',
+  [RequestMethod.OPTIONS]: 'OPTIONS',
 };
 
 interface RegisteredRoute {
@@ -250,7 +254,7 @@ describe('status codes — the table against the metadata', () => {
     const table = ROUTES.map(keyOf).sort();
     const registered = registeredRoutes(app).map(keyOf).sort();
 
-    expect(table).toHaveLength(61);
+    expect(table).toHaveLength(63);
     expect(registered).toEqual(table);
   });
 

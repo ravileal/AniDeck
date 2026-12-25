@@ -1622,13 +1622,13 @@
       "statements": 0
     },
     "apps/api/src/main.ts": {
-      "lines": 68,
-      "functionLines": 36,
+      "lines": 71,
+      "functionLines": 38,
       "complexity": 3,
       "cognitive": 1,
       "depth": 0,
       "params": 1,
-      "statements": 13
+      "statements": 14
     },
     "apps/api/src/metadata/cache.ts": {
       "lines": 129,

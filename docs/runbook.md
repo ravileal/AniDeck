@@ -170,6 +170,17 @@ neither stack declares a producer for that topic, so the hub answers `400 produc
 translation itself already happened (the track is in the file); prod logs the same error. Do not
 "fix" it here alone — it would make the sandbox disagree with prod.
 
+## 2.2 Translation control plane
+
+The AniDeck api is the translation control plane: import/playback enqueue rows in
+`translation_jobs`, the scheduler claims one batch job under the DB-backed `translator` lease and
+the executor reports back to `POST /api/v1/events/translation-job` with `X-Translation-Token`.
+Live player cues use `POST /api/v1/translator/cues` (JSON up to 4 MiB, CORS preflight on
+`OPTIONS`): the api wakes the executor best effort, forwards the request to `TRANSLATOR_URL/cues`
+and holds new batch dispatch for 2 s. Translator statuses/bodies pass through; a client failure is
+answered as 503 `{error:'model_not_loaded'}`. Contract details and env knobs are in
+`docs/contracts.md` (`TRANSLATION_*`, `TRANSLATOR_URL`).
+
 ## 3. Verify
 
 ### 3.1 Compose file and one-screen status

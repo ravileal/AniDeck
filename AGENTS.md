@@ -24,6 +24,7 @@ rollback), recorded as such.
 | Path | Responsibility | Rules for it |
 | --- | --- | --- |
 | `apps/api` | NestJS 11: config, SQLite, metadata, queue, importer, hub subscriber, serves the web bundle | `docs/contracts.md`, `docs/contract-drift.md` |
+| `apps/api/src/translation` | Translation control plane: job queue/lease scheduler, executor client, callback and live `/cues` route | `docs/contracts.md` |
 | `apps/web` | React 18 + Vite: library, series detail, queue, TV shell and its screens | `docs/quality-gates.md` (tokens, 12 px font floor), visual contract below |
 | `packages/domain` | Pure entities and the queue state machine, no I/O | `docs/contracts.md` |
 | `packages/indexers` | Nyaa/TokyoTosho adapters, title parser, release scorer | `docs/quality-gates.md` (dead-code, duplication) |

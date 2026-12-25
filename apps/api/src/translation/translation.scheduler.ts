@@ -13,6 +13,8 @@ import type { SubtitleStatusRecorder } from './translation.status.js';
 import { TranslationRunner } from './translation.runner.js';
 import type { TranslationWakePort } from './translation.service.js';
 
+export const LIVE_CUE_WINDOW_MS = 2_000;
+
 export {
   SYSTEM_TRANSLATION_CLOCK,
   TRANSLATION_CLOCK,
@@ -50,6 +52,7 @@ export class TranslationScheduler
   private readonly jobs: TranslationJobsRepository;
   private readonly clock: TranslationClock;
   private readonly secret: string;
+  private readonly executor: TranslatorExecutorPort;
   private readonly runner: TranslationRunner;
 
   private chain: Promise<void> = Promise.resolve();
@@ -57,12 +60,14 @@ export class TranslationScheduler
   private timer: unknown = null;
   private timerRun: Promise<void> | null = null;
   private scheduleToken = 0;
+  private lastLiveCueAt: number | null = null;
   private closed = false;
 
   constructor(deps: TranslationSchedulerDeps) {
     this.jobs = deps.jobs;
     this.clock = deps.clock ?? SYSTEM_TRANSLATION_CLOCK;
     this.secret = deps.config.translationJobToken;
+    this.executor = deps.executor;
     this.runner = new TranslationRunner({
       config: deps.config,
       jobs: deps.jobs,
@@ -124,6 +129,21 @@ export class TranslationScheduler
     return tracked;
   }
 
+  /**
+   * Record live `/cues` activity: the translator is woken best effort and no new batch job is
+   * dispatched for the next 2 s, giving the player's live cues priority over batch translation.
+   */
+  async noteLiveCue(atMs: number): Promise<void> {
+    this.lastLiveCueAt = atMs;
+    if (this.closed) return;
+    try {
+      await this.executor.wake();
+    } catch (error) {
+      this.logger.warn(this.safe(`live translation wake failed: ${describeError(error)}`));
+    }
+    await this.wake();
+  }
+
   /** Resolves when the current drain, timer callback and heartbeat pass have settled (tests). */
   async whenIdle(): Promise<void> {
     for (;;) {
@@ -150,7 +170,12 @@ export class TranslationScheduler
     if (this.closed) return;
     const nowMs = this.clock.now();
     await this.runner.recoverExpired(nowMs);
+    if (this.inLiveCueWindow(nowMs)) return;
     await this.runner.dispatchNext(nowMs);
+  }
+
+  private inLiveCueWindow(nowMs: number): boolean {
+    return this.lastLiveCueAt !== null && nowMs - this.lastLiveCueAt < LIVE_CUE_WINDOW_MS;
   }
 
   private async scheduleNext(): Promise<void> {
@@ -166,7 +191,9 @@ export class TranslationScheduler
       this.logger.warn('translation job has an invalid next_attempt_at');
       return;
     }
-    const delayMs = Math.max(0, dueMs - this.clock.now());
+    const liveUntilMs =
+      this.lastLiveCueAt === null ? dueMs : this.lastLiveCueAt + LIVE_CUE_WINDOW_MS;
+    const delayMs = Math.max(0, Math.max(dueMs, liveUntilMs) - this.clock.now());
     this.timer = this.clock.setTimeout(() => {
       this.timer = null;
       const run = this.tick().then(() => this.wake());

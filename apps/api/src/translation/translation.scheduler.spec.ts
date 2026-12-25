@@ -763,3 +763,102 @@ describe('TranslationScheduler recovery and heartbeat', () => {
     SYSTEM_TRANSLATION_CLOCK.clearTimeout(handle);
   });
 });
+
+describe('TranslationScheduler live cue window', () => {
+  it('does not dispatch a due batch job during the 2 s live window and dispatches after it', async () => {
+    const job = await enqueue();
+    const h = harness();
+
+    await h.scheduler.noteLiveCue(AT_MS);
+    expect(h.wake).toHaveBeenCalledTimes(1);
+
+    h.clock.advance(1_000);
+    await h.scheduler.tick();
+
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'queued',
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(h.submit).not.toHaveBeenCalled();
+    expect(h.published).toEqual([]);
+    expect(await leaseRows()).toEqual([]);
+
+    h.clock.advance(1_000);
+    await h.scheduler.tick();
+
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'running',
+      leaseToken: expect.any(String),
+    });
+    expect(h.submit).toHaveBeenCalledTimes(1);
+    expect(h.published.at(-1)).toMatchObject({
+      topic: 'subtitle.status',
+      payload: { status: 'translating' },
+    });
+  });
+
+  it('reschedules the pending timer to the end of the live window so the batch is not stranded', async () => {
+    const job = await enqueue();
+    const h = harness();
+
+    await h.scheduler.wake();
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([0]);
+
+    await h.scheduler.noteLiveCue(AT_MS);
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([2_000]);
+
+    h.clock.advance(1_999);
+    await h.scheduler.tick();
+    expect(await repo.findById(job.id)).toMatchObject({ status: 'queued' });
+    expect(h.submit).not.toHaveBeenCalled();
+
+    h.clock.advance(1);
+    h.clock.fireNext();
+    await h.scheduler.whenIdle();
+
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'running',
+      leaseToken: expect.any(String),
+    });
+    expect(h.submit).toHaveBeenCalledTimes(1);
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+  });
+
+  it('swallows a wake failure in noteLiveCue and still records the live window', async () => {
+    const job = await enqueue();
+    const h = harness();
+    h.wake.mockRejectedValueOnce(new TranslatorUnavailableError('hub down'));
+
+    await expect(h.scheduler.noteLiveCue(AT_MS)).resolves.toBeUndefined();
+
+    h.clock.advance(1_000);
+    await h.scheduler.tick();
+    expect(await repo.findById(job.id)).toMatchObject({ status: 'queued' });
+    expect(h.submit).not.toHaveBeenCalled();
+
+    h.clock.advance(1_000);
+    await h.scheduler.tick();
+    expect(await repo.findById(job.id)).toMatchObject({ status: 'running' });
+    expect(h.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not interrupt a batch job that is already running when a live cue arrives', async () => {
+    const h = harness();
+    await enqueue();
+    await h.scheduler.tick();
+    const running = await repo.findById('job-1');
+    if (running === null || running.leaseToken === null) throw new Error('job did not start');
+    const publishedBefore = h.published.length;
+
+    await h.scheduler.noteLiveCue(AT_MS + 500);
+
+    expect(await repo.findById('job-1')).toMatchObject({
+      status: 'running',
+      leaseToken: running.leaseToken,
+    });
+    expect(h.submit).toHaveBeenCalledTimes(1);
+    expect(h.published).toHaveLength(publishedBefore);
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+  });
+});

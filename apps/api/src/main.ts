@@ -12,6 +12,7 @@ import type { AppConfig } from './config/config.js';
 import { HubLogEmitter } from './logs/hub-log-emitter.js';
 import { HubLogsLogger } from './logs/hub-logs.logger.js';
 import { resolveWebDist } from './static.js';
+import { installTranslatorCuesBodyParser } from './translation/translator-cues.http.js';
 
 /**
  * Boots the single HTTP ingress (task T1.3).
@@ -41,6 +42,8 @@ async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
 
   app.use(traceMiddleware);
+  // Route-scoped 4 MiB JSON parser for live cues, before Nest's 100 kb global parser.
+  installTranslatorCuesBodyParser(app);
   app.useGlobalPipes(createValidationPipe());
   // The player runs on its own origin and calls `POST …/progress` from its page: without this the
   // browser's preflight (OPTIONS + `X-Player-Token`) is a 404 and the report never leaves the tab.

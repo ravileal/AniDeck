@@ -161,7 +161,36 @@ describe('TranslatorExecutorClient.cues', () => {
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe('http://translator:8080/cues');
     expect(init?.method).toBe('POST');
+    expect(init?.headers).toEqual({ 'content-type': 'application/json' });
     expect(JSON.parse(String(init?.body))).toEqual({ cues: [{ text: 'hello' }] });
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    assertNoTokenLeaked();
+  });
+
+  it('returns non-JSON answers as text and an empty body as null', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('plain failure', { status: 502 }));
+    await expect(client.cues({ cues: [] }, 5_000)).resolves.toEqual({
+      status: 502,
+      body: 'plain failure',
+    });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(client.cues({ cues: [] }, 5_000)).resolves.toEqual({
+      status: 204,
+      body: null,
+    });
+  });
+
+  it('throws TranslatorUnavailableError on network errors or timeouts', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    await expect(client.cues({ cues: [] }, 5_000)).rejects.toBeInstanceOf(
+      TranslatorUnavailableError,
+    );
+
+    fetchMock.mockRejectedValueOnce(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+    await expect(client.cues({ cues: [] }, 5_000)).rejects.toThrow(TranslatorUnavailableError);
     assertNoTokenLeaked();
   });
 });
