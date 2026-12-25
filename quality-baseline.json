@@ -1972,7 +1972,7 @@
       "statements": 0
     },
     "apps/api/src/player/player.port.ts": {
-      "lines": 233,
+      "lines": 235,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -2020,7 +2020,7 @@
       "statements": 19
     },
     "apps/api/src/player/player.resolver.ts": {
-      "lines": 306,
+      "lines": 307,
       "functionLines": 42,
       "complexity": 10,
       "cognitive": 8,
@@ -2061,29 +2061,29 @@
       "statements": 18
     },
     "apps/api/src/player/player.subtitle-decision.ts": {
-      "lines": 123,
-      "functionLines": 56,
-      "complexity": 9,
-      "cognitive": 10,
+      "lines": 141,
+      "functionLines": 66,
+      "complexity": 11,
+      "cognitive": 12,
       "depth": 2,
       "params": 4,
-      "statements": 19
+      "statements": 26
     },
     "apps/api/src/player/player.subtitles.spec.ts": {
       "complexity": 2,
       "cognitive": 1,
       "depth": 1,
       "params": 2,
-      "statements": 5
+      "statements": 6
     },
     "apps/api/src/player/player.subtitles.ts": {
-      "lines": 88,
+      "lines": 130,
       "functionLines": 22,
       "complexity": 8,
       "cognitive": 5,
       "depth": 1,
       "params": 2,
-      "statements": 7
+      "statements": 8
     },
     "apps/api/src/player/player.target.spec.ts": {
       "complexity": 3,
@@ -2093,7 +2093,7 @@
       "statements": 4
     },
     "apps/api/src/player/player.target.ts": {
-      "lines": 141,
+      "lines": 142,
       "functionLines": 20,
       "complexity": 5,
       "cognitive": 3,
@@ -2102,8 +2102,8 @@
       "statements": 5
     },
     "apps/api/src/player/player.translation.ts": {
-      "lines": 50,
-      "functionLines": 25,
+      "lines": 52,
+      "functionLines": 27,
       "complexity": 3,
       "cognitive": 3,
       "depth": 1,
@@ -4308,7 +4308,7 @@
       "statements": 11
     },
     "apps/web/src/api/queue.ts": {
-      "lines": 313,
+      "lines": 315,
       "functionLines": 24,
       "complexity": 12,
       "cognitive": 13,
