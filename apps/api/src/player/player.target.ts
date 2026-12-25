@@ -1,5 +1,6 @@
 import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';
 import type { PlaybackDto } from './dto/playback.dto.js';
+import type { TranslationVerdict } from './player.subtitles.js';
 
 /**
  * The playback target and the pure predicates both routes decide with.
@@ -15,7 +16,7 @@ export interface PlaybackTarget {
   /** The episode behind the request, or `null` for the queue route (a row may cover a pack). */
   episode: Episode | null;
   /** Newest `queue_item_translations` delivery of the row, or `null`. */
-  translation: { status: string } | null;
+  translation: TranslationVerdict | null;
   /** Library file to ask the translator for, or `null` while the episode is still downloading. */
   libraryPath: string | null;
   /** The torrent's own name for that file (`episode_files.source_path`), the index hint. */
@@ -94,7 +95,7 @@ export const deletedFromLibrary = (row: QueueItem, episodeNumber: number): boole
 export const playbackTargetOf = (
   row: QueueItem,
   episode: Episode,
-  translation: { status: string } | null,
+  translation: TranslationVerdict | null,
   fileRemoved: boolean,
 ): PlaybackTarget => {
   const file = episode.file;

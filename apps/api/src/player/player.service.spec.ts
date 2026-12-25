@@ -278,12 +278,16 @@ const queueRow = (overrides: Partial<QueueItemWithContext> = {}): QueueItemWithC
   ...overrides,
 });
 
-const delivery = (status: string): QueueItemTranslation => ({
+const delivery = (
+  status: string,
+  reason: string | null = null,
+  at = '2026-11-12T11:00:00.000Z',
+): QueueItemTranslation => ({
   downloadId: QUEUE_ID,
   status,
-  reason: null,
+  reason,
   file: LIBRARY_PATH,
-  at: '2026-11-12T11:00:00.000Z',
+  at,
 });
 
 interface Harness {
@@ -476,8 +480,140 @@ describe('PlayerService — the three subtitle decisions', () => {
         episode: 3,
         path: LIBRARY_PATH,
         title: 'Ao vivo',
+        revision: 'none',
       },
     ]);
+  });
+
+  it('stops live and permanent translation for a no_translatable_subtitle skip', async () => {
+    const { service, player, translation } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [
+        episode({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 3,
+            path: LIBRARY_PATH,
+            sourcePath: TORRENT_PATH,
+            size: 1_200,
+            quality: '1080p',
+            releaseGroup: 'SubsPlease',
+            importedAt: '2026-11-12T11:00:00.000Z',
+          },
+        }),
+      ],
+      translations: [delivery('skipped', 'no_translatable_subtitle')],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.subtitle).toEqual({
+      state: 'none',
+      source: 'none',
+      translated: false,
+      track: null,
+    });
+    expect(answer.reason).toBe('no_translatable_subtitle');
+    expect(player.translateCalls).toEqual([]);
+    expect(translation.requests).toEqual([]);
+  });
+
+  it('stops live and permanent translation for a legacy has_pt skip', async () => {
+    const { service, player, translation } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [
+        episode({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 3,
+            path: LIBRARY_PATH,
+            sourcePath: TORRENT_PATH,
+            size: 1_200,
+            quality: '1080p',
+            releaseGroup: 'SubsPlease',
+            importedAt: '2026-11-12T11:00:00.000Z',
+          },
+        }),
+      ],
+      translations: [delivery('skipped', 'ja tem PT: por')],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.subtitle).toEqual({
+      state: 'none',
+      source: 'none',
+      translated: false,
+      track: null,
+    });
+    expect(answer.reason).toBe('portuguese_track_present');
+    expect(player.translateCalls).toEqual([]);
+    expect(translation.requests).toEqual([]);
+  });
+
+  it('still asks for live and permanent translation after an original_replaced skip', async () => {
+    const { service, player, translation } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [
+        episode({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 3,
+            path: LIBRARY_PATH,
+            sourcePath: TORRENT_PATH,
+            size: 1_200,
+            quality: '1080p',
+            releaseGroup: 'SubsPlease',
+            importedAt: '2026-11-12T11:00:00.000Z',
+          },
+        }),
+      ],
+      translations: [delivery('skipped', 'original_replaced')],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.subtitle.state).toBe('live');
+    expect(player.translateCalls).toHaveLength(1);
+    expect(translation.requests).toHaveLength(1);
+  });
+
+  it('asks again with the deferred status revision when there is no space', async () => {
+    const { service, player, translation } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [
+        episode({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 3,
+            path: LIBRARY_PATH,
+            sourcePath: TORRENT_PATH,
+            size: 1_200,
+            quality: '1080p',
+            releaseGroup: 'SubsPlease',
+            importedAt: '2026-11-12T11:00:00.000Z',
+          },
+        }),
+      ],
+      translations: [delivery('deferred', 'no_space', '2026-11-12T11:30:00.000Z')],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.subtitle.state).toBe('live');
+    expect(player.translateCalls).toHaveLength(1);
+    expect(translation.requests).toHaveLength(1);
+    expect(translation.requests[0]).toMatchObject({
+      revision: 'deferred@2026-11-12T11:30:00.000Z',
+    });
   });
 });
 

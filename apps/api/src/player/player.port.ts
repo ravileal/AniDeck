@@ -222,6 +222,8 @@ export interface TranslationRequest {
    * and the queue route (which has no series join) sends an empty string rather than guessing.
    */
   title: string;
+  /** revisão da última entrega (status@at) ou 'none'. */
+  revision: string;
 }
 
 /**

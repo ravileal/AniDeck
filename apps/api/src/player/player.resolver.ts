@@ -18,6 +18,7 @@ import { resolveStoredFileVerdict } from './player.probes.js';
 import type { PlayerProbes } from './player.probes.js';
 import type { PlayerSessions } from './player.sessions.js';
 import type { SubtitleDecision } from './player.subtitle-decision.js';
+import type { TranslationVerdict } from './player.subtitles.js';
 import { deletedFromLibrary, isLive, playbackTargetOf, pickProducingRow } from './player.target.js';
 import type { PlaybackTarget } from './player.target.js';
 import type { PlayerUrls } from './player.urls.js';
@@ -266,7 +267,7 @@ export class PlaybackResolver {
   }
 
   /** The newest translation delivery of one row, or `null` when the translator never answered. */
-  private async translationOf(downloadId: string): Promise<{ status: string } | null> {
+  private async translationOf(downloadId: string): Promise<TranslationVerdict | null> {
     const translations = await this.deps.queue.findTranslations([downloadId]);
     return translations.get(downloadId) ?? null;
   }

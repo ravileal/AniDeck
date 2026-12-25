@@ -4,7 +4,14 @@ import { playerUnreachable } from './player.errors.js';
 import { PlayerNotReadyError, PlayerUnknownTorrentError } from './player.port.js';
 import type { PlayerPort, PlayerSubtitleInfo, TranslationDispatcherPort } from './player.port.js';
 import type { PlaybackTarget } from './player.target.js';
-import { chosenTrack, isTranslationDone, noSubtitle, translatedTrack } from './player.subtitles.js';
+import {
+  chosenTrack,
+  isTranslationDone,
+  noSubtitle,
+  translatedTrack,
+  translationRevision,
+  translationTerminal,
+} from './player.subtitles.js';
 
 interface SubtitleDeps {
   player: PlayerPort;
@@ -66,6 +73,16 @@ export class SubtitleDecision {
       };
     }
 
+    const terminal = translationTerminal(target.translation);
+    if (terminal === 'no_translatable_subtitle') {
+      notes.push('no_translatable_subtitle');
+      return noSubtitle();
+    }
+    if (terminal === 'has_pt') {
+      notes.push('portuguese_track_present');
+      return noSubtitle();
+    }
+
     if (isTranslationDone(target.translation)) {
       return {
         state: 'ptbr',
@@ -107,6 +124,7 @@ export class SubtitleDecision {
       episode,
       path: target.libraryPath ?? '',
       title: target.episode?.title ?? '',
+      revision: translationRevision(target.translation),
     });
     if (accepted) return null;
 

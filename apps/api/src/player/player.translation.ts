@@ -35,7 +35,9 @@ export class HubTranslationDispatcher implements TranslationDispatcherPort {
           path: request.path,
           download_id: request.downloadId,
         },
-        { idempotencyKey: `playback:${request.downloadId}:${request.episode}` },
+        {
+          idempotencyKey: `playback:${request.downloadId}:${request.episode}:${request.revision}`,
+        },
       );
       return true;
     } catch (error) {
