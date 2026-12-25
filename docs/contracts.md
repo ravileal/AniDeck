@@ -1059,13 +1059,13 @@ torrent list stopped being the identity permutation.
 The player's **UI** is consumed as a package, not embedded from another origin:
 
 ```
-vendor/liveplay-player-0.6.19.tgz    ← the artifact that ships (copied, never edited)
+vendor/liveplay-player-0.6.20.tgz    ← the artifact that ships (copied, never edited)
   package/dist/player-ui.js          ← ES module: `mount(container, options)`
   package/dist/player-ui.css         ← everything under `.lp-root`
-apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.6.19.tgz"
+apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.6.20.tgz"
 ```
 
-`pnpm add --filter @ravileal/anideck-web "file:../../vendor/liveplay-player-0.6.19.tgz"` is the
+`pnpm add --filter @ravileal/anideck-web "file:../../vendor/liveplay-player-0.6.20.tgz"` is the
 only install step; the CSS is imported once, in `apps/web/src/main.tsx`, for its side effect.
 
 **Updating the player UI is dropping a new tarball in `vendor/`** (new file name, new version in the
@@ -1091,6 +1091,14 @@ p.handleKey('ArrowRight');    // true = the player consumed it, the host must sw
 p.title;                      // the label the bar is showing (0.4.0): the host owns the tab title
 p.destroy();                  // removes the subtree, its listeners and its timers
 ```
+
+**The `/player` proxy is a full pipe, body included.** On a `*.localhost` public base the api
+serves `PLAYER_INTERNAL_URL` under `/player/*`: method, query, request headers and the request
+body travel through, and the upstream's status, headers and body come back. Nest's body parser runs
+before module middleware and drains JSON/urlencoded POST streams, so the proxy replays the exact
+bytes `rawBodyOptions` captures in `req.rawBody` (falling back to streaming only when no parser
+touched the request); without that, `POST /api/local/hls/seek` reached the player empty, answered
+400 and kept the player's seek latch stuck.
 
 **The host's `title` is authoritative (0.4.0).** The library no longer replaces it with the local
 file name — it only falls back to that name (or to `/api/torrents`) when the host sends nothing —

@@ -219,3 +219,21 @@ biblioteca». Ligado grava `{monitored:true,autoDownload:true}`; desligado grava
   - Prova: RED da corrida `pnpm --dir apps/web exec vitest run src/tv/series-screen/useSeriesSituation.test.tsx` → exit 1, `2 failed | 10 passed (12)`; GREEN do arquivo → exit 0, `12 passed (12)`; 9 arquivos focados → exit 0, `9 passed (9)` arquivos, `254 passed (254)` testes; `pnpm -s exec nx test web` → exit 0, `105 passed` arquivos, `1576 passed` testes; `PLAYER_REPO=/home/ravi/projects/liveplay CONFORMANCE_STRICT=1 node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green, quality 976 files PASS; `nx run web:build` → exit 0, bundle `index-tzNRgFOG.js` com «Pausada» 0 e «Automático» só 2 no player vendorizado; `git diff --check` limpo; `docs/contracts.md` com `/series/:id` e redirect legado `/tv/series/:id` quebrado; comentário de `tests/visual/tv-series.spec.ts` atualizado sem tocar seletores/baseline
 - [done] Step 7: Fechar ressalva não-bloqueante do re-review: rollback de erro atual restaura o último estado confirmado pelo servidor (`confirmedRef` sincronizada com a série/liveTracking e atualizada em sucesso da API), não o `previous` otimista intermediário; teste de dois toggles concorrentes ON→OFF→ON ambos falhando
   - Prova: RED `pnpm --dir apps/web exec vitest run src/tv/series-screen/useSeriesSituation.test.tsx` → exit 1, `1 failed | 12 passed (13)` (rollback voltava OFF em vez de ON); GREEN do arquivo → exit 0, `13 passed (13)`; 9 arquivos focados → exit 0, `9 passed (9)` arquivos, `255 passed (255)` testes; `pnpm -s exec nx test web` → exit 0, `105 passed` arquivos, `1577 passed` testes; `PLAYER_REPO=/home/ravi/projects/liveplay CONFORMANCE_STRICT=1 node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green, quality 976 files PASS; `nx run web:build` → exit 0, bundle `index-D4yXqP87.js` com «Pausada» 0 e «Automático» só 2 no player vendorizado; `git diff --check` limpo
+
+# Task 14: Player vendorizado 0.6.20 e corpo de POST no proxy (spec 70)
+
+## Goal
+O `/play` passa a executar o player vendorizado 0.6.20 (fix do anel durante a reprodução) e o
+proxy `/player` encaminha o corpo de POST ao player (seek deixa de chegar vazio/400). Spec:
+`spec/70-vendor-player-0.6.20.md`.
+
+## Plan
+- [done] Step 1: Registrar RED do `vendor:check` e do teste de POST com corpo consumido pelo parser; gerar `vendor/liveplay-player-0.6.20.tgz` a partir de `11fb198`, remover o 0.6.19 e provar hashes dist iguais ao liveplay
+  - RED: `vendor:check` exit 1 (`web vendors the player 0.6.19 but the liveplay checkout is at 0.6.20`); teste POST exit 1 `1 failed | 5 passed (6)` com `Response timeout of 1500ms exceeded`
+  - Prova: tarball sha256 `9cd40503…da07b1`, package.json interno `0.6.20`, dist `player-ui.js` `0a8a13f4…2f9cf6` e `player-ui.css` `406d51c7…14cfc0` iguais ao liveplay; `tickPos` 0 no 0.6.19 e 4 no 0.6.20; 0.6.19 removido
+- [done] Step 2: Implementar `forwardRequestBody` em `player.proxy-body.ts`, chamar no `player.proxy.ts`, adicionar regressão `player.proxy-body.spec.ts`; atualizar `apps/web/package.json`, `pnpm-lock.yaml` (via pnpm), docs e spec
+  - Prova: `pnpm install --frozen-lockfile` exit 0; testes do proxy 2 arquivos/6 testes verdes; docs (`conformance.md` 0.6.20, `contracts.md` tarball 0.6.20 + proxy encaminha corpo); `player.proxy.ts` mantido no baseline de quality
+- [done] Step 3: GREEN `vendor:check`, `conformance`, gate (`GATE: PASS`), build web com o fix, `git diff --check` limpo, commit explícito e reviewer read-only separado
+  - Prova: `vendor:check` exit 0; `conformance` exit 0 (`12 provado, 0 pendente`); gate exit 0 `GATE: PASS` 8/10 steps verdes (domain 51, event-hub 39, indexers 832, api 2290, web 1577); `web:build` exit 0 com `index-BqjFRQq0.js` (sha256 `452c62ce…2ce439`, 2 `/hls/seek`, 4 `tickPos`); `git diff --check` limpo
+- [ ] Step 4: Merge na `main`, push, pipeline `anideck` gated e verificação de produção (container saudável, bundle novo, POST de seek pelo proxy retornando 200)
+  - Prova: a registrar

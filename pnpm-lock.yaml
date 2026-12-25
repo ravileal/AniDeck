@@ -169,8 +169,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/domain
       '@ravileal/liveplay-player':
-        specifier: file:../../vendor/liveplay-player-0.6.19.tgz
-        version: file:vendor/liveplay-player-0.6.19.tgz
+        specifier: file:../../vendor/liveplay-player-0.6.20.tgz
+        version: file:vendor/liveplay-player-0.6.20.tgz
       '@ravileal/ui':
         specifier: 1.6.5
         version: 1.6.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1207,9 +1207,9 @@ packages:
     resolution: {integrity: sha512-gyuSTU/nMoStONNSEXOc7N0tp1/RZovW9U2X40VVcpRGGThTtAzCpCW630uQ9qlEXPCqmcTrFFOkQ+MTLinf6A==}
     engines: {node: '>=18'}
 
-  '@ravileal/liveplay-player@file:vendor/liveplay-player-0.6.19.tgz':
-    resolution: {integrity: sha512-a+4iV+GqgZw2QViTyxkwW9c4Bq4SlGv9swLxgH7D1mwmFYLp/L0Lrt0r+vuHj/+lx5xFND4bej4eRfXj6YdTaQ==, tarball: file:vendor/liveplay-player-0.6.19.tgz}
-    version: 0.6.19
+  '@ravileal/liveplay-player@file:vendor/liveplay-player-0.6.20.tgz':
+    resolution: {integrity: sha512-NCQ6bfv0fO0lYxE5cY1gNW1edSEYAoPBnhqRiluRSb/PB1O6zJZIaX07jmbLliJbP2zRRGPqxoLQO+EeF6dFqQ==, tarball: file:vendor/liveplay-player-0.6.20.tgz}
+    version: 0.6.20
     engines: {node: '>=18'}
 
   '@ravileal/ui@1.6.5':
@@ -5355,7 +5355,7 @@ snapshots:
 
   '@ravileal/event-hub@1.4.0': {}
 
-  '@ravileal/liveplay-player@file:vendor/liveplay-player-0.6.19.tgz': {}
+  '@ravileal/liveplay-player@file:vendor/liveplay-player-0.6.20.tgz': {}
 
   '@ravileal/ui@1.6.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:

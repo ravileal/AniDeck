@@ -7,6 +7,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { PLAYER_PROXY_PATH, isLocalhostAlias } from './player-base.js';
+import { forwardRequestBody } from './player.proxy-body.js';
 import { requestHeaders, responseHeaders } from './player.upstream-headers.js';
 
 /**
@@ -30,7 +31,6 @@ import { requestHeaders, responseHeaders } from './player.upstream-headers.js';
  * The one addition is the configured `PLAYER_TOKEN`: the master playlist's `?token=` never reaches
  * the relative child URIs hls.js asks for, and `player.upstream-headers.ts` carries the why.
  */
-
 /** The upstream path of one request: the `/player` prefix removed, the query kept verbatim. */
 export const playerUpstreamPath = (url: string): string | null => {
   const queryAt = url.indexOf('?');
@@ -106,7 +106,7 @@ export class PlayerProxyMiddleware implements NestMiddleware {
     // The viewer closing the player must close the upstream too, or a paused segment keeps a
     // socket to the player open for the rest of the session.
     res.on('close', () => upstream.destroy());
-    req.pipe(upstream);
+    forwardRequestBody(req, upstream);
   }
 
   /** The sentence every refusal is: a JSON error the web can read, never a hung socket. */
