@@ -86,3 +86,45 @@ export const isTranslationDone = (translation: { status: string } | null): boole
   const status = translation?.status.trim().toLowerCase() ?? '';
   return status === 'ok' || status === 'done';
 };
+
+/** The last `subtitle.status` delivery the decision reads. */
+export interface TranslationVerdict {
+  status: string;
+  reason?: string | null;
+  at?: string | null;
+}
+
+/** A terminal `skipped` reason: the file will never need another translation request. */
+export type TranslationTerminal = 'no_translatable_subtitle' | 'has_pt' | null;
+
+const matchesReason = (reason: string, token: string): boolean =>
+  reason === token || reason.startsWith(`${token}:`);
+
+/**
+ * Classifies the translator's terminal `skipped` reasons, including the legacy texts already stored
+ * (`sem subtitle EN...` / `ja tem PT...`). Only `skipped` is terminal: a `failure` or `deferred`
+ * with the same reason still retries.
+ */
+export const translationTerminal = (
+  translation: TranslationVerdict | null,
+): TranslationTerminal => {
+  if (translation === null) return null;
+  if (translation.status.trim().toLowerCase() !== 'skipped') return null;
+  const reason = (translation.reason ?? '').trim().toLowerCase();
+  if (matchesReason(reason, 'no_translatable_subtitle') || reason.startsWith('sem subtitle en')) {
+    return 'no_translatable_subtitle';
+  }
+  if (matchesReason(reason, 'has_pt') || reason.startsWith('ja tem pt')) {
+    return 'has_pt';
+  }
+  return null;
+};
+
+/**
+ * Revision of the last delivery for the permanent-translation idempotency key: the same status and
+ * timestamp collapse, while a new status or timestamp lets a later play ask again.
+ */
+export const translationRevision = (translation: TranslationVerdict | null): string => {
+  if (translation === null) return 'none';
+  return `${translation.status.trim().toLowerCase()}@${translation.at ?? ''}`;
+};

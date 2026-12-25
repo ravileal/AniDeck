@@ -6,6 +6,8 @@ import {
   isTranslationDone,
   noSubtitle,
   subtitleFromInfo,
+  translationRevision,
+  translationTerminal,
 } from './player.subtitles.js';
 
 /**
@@ -88,5 +90,58 @@ describe('isTranslationDone', () => {
     expect(isTranslationDone({ status: 'pending' })).toBe(false);
     expect(isTranslationDone({ status: 'failed' })).toBe(false);
     expect(isTranslationDone(null)).toBe(false);
+  });
+});
+
+describe('translationTerminal', () => {
+  it('recognizes the two terminal skipped reasons and their legacy prefixes', () => {
+    expect(translationTerminal({ status: 'skipped', reason: 'no_translatable_subtitle' })).toBe(
+      'no_translatable_subtitle',
+    );
+    expect(
+      translationTerminal({
+        status: 'skipped',
+        reason: 'no_translatable_subtitle: only image tracks',
+      }),
+    ).toBe('no_translatable_subtitle');
+    expect(translationTerminal({ status: 'skipped', reason: 'sem subtitle EN: nenhuma' })).toBe(
+      'no_translatable_subtitle',
+    );
+    expect(translationTerminal({ status: 'skipped', reason: 'has_pt' })).toBe('has_pt');
+    expect(translationTerminal({ status: 'skipped', reason: 'ja tem PT: por' })).toBe('has_pt');
+  });
+
+  it('does not treat other statuses or non-terminal reasons as terminal', () => {
+    expect(translationTerminal({ status: 'skipped', reason: 'original_replaced' })).toBeNull();
+    expect(translationTerminal({ status: 'skipped', reason: 'outro motivo' })).toBeNull();
+    expect(
+      translationTerminal({ status: 'failure', reason: 'no_translatable_subtitle' }),
+    ).toBeNull();
+    expect(translationTerminal({ status: 'deferred', reason: 'no_space' })).toBeNull();
+    expect(translationTerminal({ status: 'ok', reason: null })).toBeNull();
+    expect(translationTerminal(null)).toBeNull();
+  });
+});
+
+describe('translationRevision', () => {
+  it('is stable for the same delivery and changes with status or timestamp', () => {
+    expect(translationRevision(null)).toBe('none');
+    expect(
+      translationRevision({
+        status: 'failure',
+        reason: 'qa_systemic',
+        at: '2026-12-25T10:00:00.000Z',
+      }),
+    ).toBe('failure@2026-12-25T10:00:00.000Z');
+    expect(translationRevision({ status: ' FAILURE ', at: '2026-12-25T10:00:00.000Z' })).toBe(
+      'failure@2026-12-25T10:00:00.000Z',
+    );
+    expect(translationRevision({ status: 'failure' })).toBe('failure@');
+    expect(translationRevision({ status: 'deferred', at: '2026-12-25T10:00:00.000Z' })).not.toBe(
+      translationRevision({ status: 'failure', at: '2026-12-25T10:00:00.000Z' }),
+    );
+    expect(translationRevision({ status: 'failure', at: '2026-12-25T10:01:00.000Z' })).not.toBe(
+      translationRevision({ status: 'failure', at: '2026-12-25T10:00:00.000Z' }),
+    );
   });
 });

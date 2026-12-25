@@ -248,7 +248,8 @@ revisão do status e expor `deferred` no contrato, DTO e helpers da fila. Design
 `docs/superpowers/plans/2026-12-25-background-episode-translation.md`.
 
 ## Plan
-- [ ] Task 1: Predicados terminais e de revisão em `player.subtitles.ts` + testes
+- [done] Task 1: Predicados terminais e de revisão em `player.subtitles.ts` + testes
+  - Prova: RED `pnpm --dir apps/api exec vitest run src/player/player.subtitles.spec.ts` → exit 1, `3 failed | 9 passed (12)` (`translationTerminal`/`translationRevision is not a function`); GREEN mesmo comando → exit 0, `12 passed (12)`; commit `add translation terminal and revision predicates`
 - [ ] Task 2: Decisão de playback, target e chave de idempotência com revisão + testes
 - [ ] Task 3: Status `deferred` no DTO, schema e `docs/contracts.md`/README/runbook + testes
 - [ ] Task 4: Web — tipo e rótulo `deferred` nos helpers + testes
