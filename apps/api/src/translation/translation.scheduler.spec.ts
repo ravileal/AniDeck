@@ -579,6 +579,153 @@ describe('TranslationScheduler recovery and heartbeat', () => {
     expect(h.health).toHaveBeenCalledTimes(1);
   });
 
+  it('clears the active job on lease loss and later recovers and redispatches it', async () => {
+    const h = harness();
+    await enqueue();
+    await h.scheduler.tick();
+    const started = await repo.findById('job-1');
+    if (started === null || started.leaseToken === null) throw new Error('job did not start');
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+
+    // Another writer removes the lease row while the job is still running.
+    await temp.context.knex('translation_lease').where({ name: 'translator' }).del();
+    h.clock.advance(60_000);
+    h.clock.fireNext();
+    await h.scheduler.whenIdle();
+
+    // The lost lease clears the in-memory active job and arms recovery at the lease expiry.
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([240_000]);
+    expect(await repo.findById('job-1')).toMatchObject({
+      status: 'running',
+      leaseToken: started.leaseToken,
+    });
+    expect(h.published).toHaveLength(1);
+    expect(h.published.at(-1)).toMatchObject({ payload: { status: 'translating' } });
+
+    h.clock.advance(240_000);
+    h.clock.fireNext();
+    await h.scheduler.whenIdle();
+
+    expect(await repo.findById('job-1')).toMatchObject({
+      status: 'deferred',
+      reason: 'retry_wait',
+      attempts: 1,
+      leaseToken: null,
+      leaseExpiresAt: null,
+      nextAttemptAt: iso(AT_MS + 300_000 + 60_000),
+    });
+    expect(h.published.at(-1)).toMatchObject({
+      payload: { status: 'deferred', reason: 'retry_wait' },
+    });
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+
+    h.clock.advance(60_000);
+    h.clock.fireNext();
+    await h.scheduler.whenIdle();
+
+    const redone = await repo.findById('job-1');
+    expect(redone).toMatchObject({ status: 'running', attempts: 1 });
+    expect(redone?.leaseToken).not.toBeNull();
+    expect(redone?.leaseToken).not.toBe(started.leaseToken);
+    expect(h.submit).toHaveBeenCalledTimes(2);
+    expect(h.published.at(-1)).toMatchObject({ payload: { status: 'translating' } });
+  });
+
+  it('keeps the heartbeat chain alive after a transient renewLease rejection', async () => {
+    const h = harness();
+    await enqueue();
+    await h.scheduler.tick();
+    const spy = vi
+      .spyOn(repo, 'renewLease')
+      .mockRejectedValueOnce(new Error('SQLITE_BUSY: database is locked'));
+    try {
+      h.clock.advance(60_000);
+      h.clock.fireNext();
+      await h.scheduler.whenIdle();
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(h.health).not.toHaveBeenCalled();
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+      expect(await repo.findById('job-1')).toMatchObject({ status: 'running' });
+
+      h.clock.advance(60_000);
+      h.clock.fireNext();
+      await h.scheduler.whenIdle();
+
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(h.health).toHaveBeenCalledTimes(1);
+      expect(await repo.findById('job-1')).toMatchObject({
+        status: 'running',
+        leaseExpiresAt: iso(AT_MS + 120_000 + 300_000),
+      });
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a stale beat cannot stop the heartbeat of a newer job', async () => {
+    const h = harness();
+    await enqueue();
+    await h.scheduler.tick();
+    const first = await repo.findById('job-1');
+    if (first === null || first.leaseToken === null) throw new Error('job did not start');
+
+    let resolveStaleRenew: (renewed: boolean) => void = () => undefined;
+    const staleRenew = new Promise<boolean>((resolve) => {
+      resolveStaleRenew = resolve;
+    });
+    const spy = vi.spyOn(repo, 'renewLease').mockImplementationOnce(() => staleRenew);
+    try {
+      h.clock.advance(60_000);
+      h.clock.fireNext();
+
+      await h.scheduler.complete({
+        job_id: 'job-1',
+        lease_token: first.leaseToken,
+        status: 'ok',
+        reason: null,
+      });
+      expect(h.clock.pending()).toEqual([]);
+
+      await repo.enqueue({
+        id: 'job-2',
+        path: '/animes/Show/Show - S01E02.mkv',
+        fingerprint: '9999:1700000000000000000',
+        at: iso(AT_MS + 60_000),
+      });
+      await h.scheduler.tick();
+      const second = await repo.findById('job-2');
+      if (second === null || second.leaseToken === null)
+        throw new Error('second job did not start');
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+
+      resolveStaleRenew(false);
+      await h.scheduler.whenIdle();
+
+      expect(h.health).not.toHaveBeenCalled();
+      expect(await repo.findById('job-2')).toMatchObject({
+        status: 'running',
+        leaseToken: second.leaseToken,
+      });
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+
+      h.clock.advance(60_000);
+      h.clock.fireNext();
+      await h.scheduler.whenIdle();
+
+      expect(h.health).toHaveBeenCalledTimes(1);
+      expect(await repo.findById('job-2')).toMatchObject({
+        status: 'running',
+        leaseToken: second.leaseToken,
+        leaseExpiresAt: iso(AT_MS + 120_000 + 300_000),
+      });
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('never logs the shared callback token during failures', async () => {
     const logs: string[] = [];
     const capture = (...args: unknown[]): void => {

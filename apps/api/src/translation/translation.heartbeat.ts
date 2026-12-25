@@ -85,30 +85,37 @@ export class TranslationHeartbeat {
   }
 
   private async beat(job: ActiveJob, generation: number): Promise<void> {
-    const expiresAt = new Date(
-      this.deps.clock.now() + this.deps.config.translationLeaseTtlMs,
-    ).toISOString();
-    const renewed = await this.deps.jobs.renewLease(
-      TRANSLATOR_LEASE_NAME,
-      this.deps.owner,
-      expiresAt,
-    );
-    if (!renewed) {
-      this.stop();
-      await this.deps.onLeaseLost(job);
-      return;
-    }
     try {
-      await this.deps.executor.health();
-    } catch (error) {
-      this.deps.logger.warn(
-        redactSecret(
-          this.deps.config.translationJobToken,
-          `translator health probe failed for ${job.jobId}: ${describeError(error)}`,
-        ),
+      const expiresAt = new Date(
+        this.deps.clock.now() + this.deps.config.translationLeaseTtlMs,
+      ).toISOString();
+      const renewed = await this.deps.jobs.renewLease(
+        TRANSLATOR_LEASE_NAME,
+        this.deps.owner,
+        expiresAt,
       );
+      // A newer job may have started while this renewal was in flight; its heartbeat wins.
+      if (generation !== this.generation || this.active !== job) return;
+      if (!renewed) {
+        this.stop();
+        await this.deps.onLeaseLost(job);
+        return;
+      }
+      try {
+        await this.deps.executor.health();
+      } catch (error) {
+        this.deps.logger.warn(
+          redactSecret(
+            this.deps.config.translationJobToken,
+            `translator health probe failed for ${job.jobId}: ${describeError(error)}`,
+          ),
+        );
+      }
+    } finally {
+      // Even a failed renewal keeps the chain alive; the next beat retries the lease and health.
+      if (!this.closed && generation === this.generation && this.active === job) {
+        this.schedule(job, generation);
+      }
     }
-    if (generation !== this.generation || this.active !== job) return;
-    this.schedule(job, generation);
   }
 }

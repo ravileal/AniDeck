@@ -58,7 +58,7 @@ export class TranslationRunner {
       clock: deps.clock,
       owner: deps.owner,
       logger: this.logger,
-      onLeaseLost: () => deps.onWake(),
+      onLeaseLost: (job) => this.handleLeaseLost(job),
     });
   }
 
@@ -77,6 +77,18 @@ export class TranslationRunner {
   stop(): void {
     this.heartbeat.close();
     this.runningJob = null;
+  }
+
+  /** Lease loss only clears the matching active job; a newer job must keep running. */
+  private async handleLeaseLost(job: ActiveJob): Promise<void> {
+    if (
+      this.runningJob !== null &&
+      this.runningJob.jobId === job.jobId &&
+      this.runningJob.leaseToken === job.leaseToken
+    ) {
+      this.runningJob = null;
+    }
+    await this.deps.onWake();
   }
 
   async recoverExpired(nowMs: number): Promise<void> {
