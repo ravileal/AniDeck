@@ -297,3 +297,18 @@ Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 1)
 - [done] Finding 3: reset por fingerprint novo de job running remove o lease do próprio run (escopado por `expires_at`), sem tocar lease de outro run
   - Prova RED: `pnpm --dir apps/api exec vitest run src/db/repositories/translation-jobs.repository.spec.ts` → exit 1, `3 failed | 18 passed (21)`
   - Prova GREEN: `pnpm --dir apps/api exec vitest run src/db/repositories/translation-jobs.repository.spec.ts test/db/migrations.spec.ts` → exit 0, `39 passed (39)`; `test/db src/db/repositories` → `183 passed (183)` em 16 arquivos; `node scripts/gate.sh` → exit 0, `GATE: PASS`, `2334 passed | 1 skipped` tests
+
+# Translation control plane — Task 2: política pura de job (fingerprint, backoff, terminais, prioridade)
+
+Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 2)
+
+## Plan
+- [done] Step 1: Escrever testes RED em `src/translation/translation.policy.spec.ts` (constantes, fingerprint, todos os outcomes/backoffs/terminais, todos os status em `shouldAcceptPlaybackRequest`)
+- [done] Step 2: Rodar e registrar RED
+  - Prova RED: `pnpm --dir apps/api exec vitest run src/translation/translation.policy.spec.ts` → exit 1, `Cannot find module './translation.policy.js'`
+- [done] Step 3: Implementar `src/translation/translation.policy.ts` (funções puras, sem I/O)
+  - Prova: `fingerprintOf`, `nextAfterOutcome` (no_space 15m/1h/6h/12h com cap, falha transitória 1m/10m e terminal na 3ª, `ok`/`skipped` terminais), `shouldAcceptPlaybackRequest` (todos os 6 status) e constantes exportadas
+- [done] Step 4: Rodar focados + suíte da pasta `src/translation`, ESLint/tsc
+  - Prova GREEN: `pnpm --dir apps/api exec vitest run src/translation` → exit 0, `12 passed (12)`; ESLint, `tsc --noEmit -p tsconfig.json --rootDir ../..`, Prettier e `node scripts/quality.mjs` (`QUALITY: PASS`) exit 0
+- [done] Step 5: Commit com caminhos explícitos e relatório `task-2-report.md`
+  - Prova: commit `feat(translation): add translation job policy` com `TODO.md` e os dois arquivos de `apps/api/src/translation/`; relatório em `.superpowers/sdd/2026-12-25-translation-control-plane/task-2-report.md`
