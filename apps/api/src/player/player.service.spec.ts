@@ -126,6 +126,11 @@ class FakePlayer implements PlayerPort {
   }
 }
 
+/**
+ * The permanent-translation port as the real `QueueTranslationDispatcher` exposes it: it answers
+ * the same boolean as `TranslationService.requestForPlayback` (true when the job was accepted,
+ * prioritized or already terminal; false when the file could not be read or the job was refused).
+ */
 class FakeTranslation implements TranslationDispatcherPort {
   readonly requests: TranslationRequest[] = [];
 
@@ -689,7 +694,7 @@ describe('PlayerService — the live path never takes the playback down', () => 
     expect(player.translateCalls).toHaveLength(1);
   });
 
-  it('keeps playing when the permanent request cannot be published', async () => {
+  it('keeps playing when the permanent request is refused (translation_request_failed)', async () => {
     const { service, translation } = build({
       rows: [queueRow({ state: 'imported' })],
       episodes: [
@@ -721,6 +726,7 @@ describe('PlayerService — the live path never takes the playback down', () => 
     });
     expect(answer.reason).toBe('translation_request_failed');
     expect(translation.requests).toHaveLength(1);
+    expect(translation.requests[0]).toMatchObject({ path: LIBRARY_PATH, episode: 3, seriesId: 12 });
   });
 
   it('notes that a still-downloading episode has no library file to translate yet', async () => {

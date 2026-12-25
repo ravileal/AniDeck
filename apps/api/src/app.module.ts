@@ -42,6 +42,7 @@ import { ScoringModule } from './scoring/scoring.module.js';
 import { SeriesModule } from './series/series.module.js';
 import { WatchModule } from './watch/watch.module.js';
 import { StaticIngressMiddleware } from './static.js';
+import { TranslationModule } from './translation/translation.module.js';
 import { TvDiagController } from './tvdiag.controller.js';
 
 /**
@@ -65,6 +66,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
   imports: [
     AppConfigModule,
     DatabaseModule,
+    TranslationModule,
     OutboxModule,
     EventHubModule.forRoot({}),
     SeriesModule,

@@ -312,3 +312,20 @@ Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 2)
   - Prova GREEN: `pnpm --dir apps/api exec vitest run src/translation` → exit 0, `12 passed (12)`; ESLint, `tsc --noEmit -p tsconfig.json --rootDir ../..`, Prettier e `node scripts/quality.mjs` (`QUALITY: PASS`) exit 0
 - [done] Step 5: Commit com caminhos explícitos e relatório `task-2-report.md`
   - Prova: commit `feat(translation): add translation job policy` com `TODO.md` e os dois arquivos de `apps/api/src/translation/`; relatório em `.superpowers/sdd/2026-12-25-translation-control-plane/task-2-report.md`
+
+# Translation control plane — Task 3: job service e enfileiramento no import e no playback
+
+Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 3)
+
+## Plan
+- [done] Step 1: Escrever testes RED em `src/translation/translation.service.spec.ts`, reescrever `src/player/player.translation.spec.ts`, ajustar `src/player/player.service.spec.ts` e criar `src/queue/queue.events.spec.ts`
+- [done] Step 2: Rodar focados e registrar RED
+  - Prova RED: `pnpm --dir apps/api exec vitest run src/translation/translation.service.spec.ts src/player/player.translation.spec.ts src/player/player.service.spec.ts src/queue/queue.events.spec.ts` → exit 1 (módulo `translation.service.js` ausente; `QueueTranslationDispatcher` não é construtor; gancho pós-import ainda inexistente)
+- [done] Step 3: Implementar `TranslationService`, `TranslationModule`, `QueueTranslationDispatcher` (sem `EVENT_PUBLISHER`), gancho best-effort no import e wiring
+  - Prova: `TranslationService` usa `stat` + `fingerprintOf` + `repo.enqueue`/`findByPath` + `shouldAcceptPlaybackRequest`; `requestForPlayback` valida path absoluto, prioriza/enfileira/ignora terminal e nunca lança; `wake()` chama `TranslationWakePort` opcional e engole falha; `QueueEventService` enfileira por arquivo importado em try/catch; `AppModule` importa `TranslationModule` e `PlayerModule` liga `PLAYBACK_TRANSLATION_PORT` ao `QueueTranslationDispatcher`
+- [done] Step 4: Rodar focados + suíte relevante (`src/translation`, `src/player`, `src/queue`, `src/importer`, `test/boot.spec.ts`) e registrar GREEN
+  - Prova GREEN: focados `129 passed (129)` em 4 arquivos; `src/translation src/player src/queue src/importer` verde; `test/boot.spec.ts` `1 passed (1)`; ESLint/Prettier/`tsc --noEmit` exit 0
+- [done] Step 5: Atualizar `quality-baseline.json`, TODO e rodar `node scripts/gate.sh`
+  - Prova: `node scripts/quality.mjs` → `QUALITY: PASS`; `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (player-contract/visual skipped); baseline atualizado só nas linhas dos 5 arquivos alterados (`app.module.ts`, `player.module.ts`, `player.port.ts`, `queue.events.ts`, `queue.providers.ts`)
+- [done] Step 6: Commit com caminhos explícitos e relatório `task-3-report.md`
+  - Prova: commit `feat(translation): enqueue jobs from import and playback` com caminhos explícitos; relatório em `.superpowers/sdd/2026-12-25-translation-control-plane/task-3-report.md`; sem push, merge ou deploy

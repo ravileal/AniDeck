@@ -28,9 +28,9 @@ interface SubtitleDeps {
  * 2. no embedded track, but `queue_item_translations` already holds a successful delivery for the
  *    row → `{state:'ptbr',source:'translated'}` and the player is not asked again;
  * 3. neither → `{state:'live'}`: the api switches live translation on for that (hash, index) and, in
- *    parallel, asks the permanent path (the translator, through `media.imported`) to translate the
- *    library file so the next play already has a track. Neither half can fail the playback; both
- *    halves report through `reason`.
+ *    parallel, asks the permanent path (the translation control plane) to queue the library file
+ *    so the next play already has a track. Neither half can fail the playback; both halves report
+ *    through `reason`.
  *
  * T41: with a PT-BR track in the file the verdict is final — `translated:false`, the track named by
  * ordinal/lang and **no** translation request of either kind. That is the tracker's own negative
@@ -109,9 +109,9 @@ export class SubtitleDecision {
   }
 
   /**
-   * The background half: ask the translator, through the hub, to translate the library file so the
-   * next play has a stored track. A still-downloading episode has no library file to name yet, which
-   * is a note (`translation_pending_import`), not a failure.
+   * The background half: ask the translation control plane to queue the library file so the next
+   * play has a stored track. A still-downloading episode has no library file to name yet, which is
+   * a note (`translation_pending_import`), not a failure.
    */
   private async requestPermanent(target: PlaybackTarget): Promise<string | null> {
     const episode = this.translatableEpisode(target);

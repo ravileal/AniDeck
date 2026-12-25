@@ -24,16 +24,20 @@ import type { QueueEventDeps } from './queue.ports.js';
 import { recomputeWantedAfterTerminal } from './active-episodes.js';
 import type { TransmissionPort } from './transmission.port.js';
 import { fetchWithTrace } from '../common/trace-fetch.js';
+import type { TranslationService } from '../translation/translation.service.js';
 
 /**
  * The subscriber deps plus the spec-53 recompute collaborators. Optional so every existing
  * construction site (tests, boot wiring predating the recompute) keeps compiling; an absent
- * publisher/client makes the recompute warn-and-skip instead of failing the import.
+ * publisher/client makes the recompute warn-and-skip instead of failing the import. `translation`
+ * is optional for the same reason: the import hook is best effort and a construction without the
+ * service simply skips it.
  */
 export type QueueEventServiceDeps = QueueEventDeps & {
   readonly publisher?: EventPublisherPort | null;
   readonly transmission?: TransmissionPort | null;
   readonly releases?: ReleaseRepository | null;
+  readonly translation?: TranslationService | null;
 };
 
 /** The two terminal answers `complete` can give before the importer is involved. */
@@ -256,6 +260,7 @@ export class QueueEventService implements OnApplicationBootstrap {
       }
       await this.deps.queue.transition(item.id, 'imported', { lastError: null });
       await this.recomputeWanted(item);
+      await this.enqueueTranslations(item, result.files);
     } catch (error) {
       const failure = toFailure(error);
       // A completion that fires before the payload is on disk (grab/watch race: the player or a
@@ -278,6 +283,22 @@ export class QueueEventService implements OnApplicationBootstrap {
         lastError: failure.code === '' ? IMPORT_FAILED : failure.code,
       });
       await this.recomputeWanted(item);
+    }
+  }
+
+  /**
+   * Task 3: every placed file becomes a translation job, best effort. The import row is already
+   * durable; a translation failure is one log line and never changes the row or the answer.
+   */
+  private async enqueueTranslations(item: QueueItem, files: readonly string[]): Promise<void> {
+    const translation = this.deps.translation;
+    if (translation === null || translation === undefined) return;
+    for (const path of files) {
+      try {
+        await translation.enqueueForFile({ path, seriesId: item.seriesId, source: 'import' });
+      } catch (error) {
+        this.logger.warn(`could not enqueue translation for ${path}: ${describeError(error)}`);
+      }
     }
   }
 

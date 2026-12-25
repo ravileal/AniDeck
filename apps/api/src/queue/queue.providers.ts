@@ -23,6 +23,7 @@ import type { TorrentHealthPort } from './torrent-health.port.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
 import type { TransmissionPort } from './transmission.port.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
+import { TranslationService } from '../translation/translation.service.js';
 export const QUEUE_ROWS = Symbol('QUEUE_ROWS');
 export const DOWNLOAD_CONTROL = Symbol('DOWNLOAD_CONTROL');
 export const queueProviders: Provider[] = [
@@ -82,13 +83,21 @@ export const queueProviders: Provider[] = [
   },
   {
     provide: QueueEventService,
-    inject: [QUEUE_ROWS, IMPORT_PORT, APP_CONFIG, EVENT_PUBLISHER, TRANSMISSION_PORT],
+    inject: [
+      QUEUE_ROWS,
+      IMPORT_PORT,
+      APP_CONFIG,
+      EVENT_PUBLISHER,
+      TRANSMISSION_PORT,
+      TranslationService,
+    ],
     useFactory: (
       rows: QueueRows,
       importer: ImporterPort,
       config: AppConfig,
       publisher: EventPublisherPort,
       transmission: TransmissionPort,
+      translation: TranslationService,
     ): QueueEventService =>
       new QueueEventService({
         queue: rows.queue,
@@ -97,6 +106,7 @@ export const queueProviders: Provider[] = [
         config,
         publisher,
         transmission,
+        translation,
       }),
   },
   {

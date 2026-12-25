@@ -14,7 +14,7 @@ import type { PlayerFileVerdict } from './player.failures.js';
  *   POST /api/torrents/{hash}/{index}/translate      → live pt-BR for that pair (idempotent)
  *
  * `PLAYBACK_TRANSLATION_PORT` is the second, permanent path: when playback starts on a file with no
- * PT-BR track, the api also asks the translator (through the hub) to translate it for the next play.
+ * PT-BR track, the api queues a translation job in the control plane for the next play.
  *
  * The failure vocabulary (what each non-2xx answer means, and the per-file verdict) lives in
  * `player.failures.ts` and is re-exported here: consumers keep importing it from the port.
@@ -218,8 +218,9 @@ export interface TranslationRequest {
   /** Absolute library path of the file. */
   path: string;
   /**
-   * Series title as `media.imported` carries it. Informational: the translator works from `path`,
-   * and the queue route (which has no series join) sends an empty string rather than guessing.
+   * Series title carried by the playback request. Informational: the control plane works from
+   * `path`, and the queue route (which has no series join) sends an empty string rather than
+   * guessing.
    */
   title: string;
   /** revisão da última entrega (status@at) ou 'none'. */
@@ -227,8 +228,9 @@ export interface TranslationRequest {
 }
 
 /**
- * The permanent translation path (`media.imported` → translator → `subtitle.status`), best effort:
- * `false` when the request could not be published. Playback keeps working either way.
+ * The permanent translation path (playback request → translation job → `subtitle.status`), best
+ * effort: `false` when the job could not be queued or prioritized. Playback keeps working either
+ * way.
  */
 export interface TranslationDispatcherPort {
   request(request: TranslationRequest): Promise<boolean>;

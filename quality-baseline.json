@@ -88,7 +88,7 @@
       "statements": 1
     },
     "apps/api/src/app.module.ts": {
-      "lines": 132,
+      "lines": 134,
       "functionLines": 7,
       "complexity": 1,
       "cognitive": 0,
@@ -1963,7 +1963,7 @@
       "statements": 11
     },
     "apps/api/src/player/player.module.ts": {
-      "lines": 44,
+      "lines": 46,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -1972,7 +1972,7 @@
       "statements": 0
     },
     "apps/api/src/player/player.port.ts": {
-      "lines": 235,
+      "lines": 237,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -2565,7 +2565,7 @@
       "statements": 3
     },
     "apps/api/src/queue/queue.events.ts": {
-      "lines": 401,
+      "lines": 422,
       "functionLines": 80,
       "complexity": 12,
       "cognitive": 12,
@@ -2642,8 +2642,8 @@
       "statements": 0
     },
     "apps/api/src/queue/queue.providers.ts": {
-      "lines": 111,
-      "functionLines": 15,
+      "lines": 121,
+      "functionLines": 17,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,

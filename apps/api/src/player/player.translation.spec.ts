@@ -1,49 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HubTranslationDispatcher } from './player.translation.js';
+import type { TranslationService } from '../translation/translation.service.js';
+import type { TranslationRequest } from './player.port.js';
+import { QueueTranslationDispatcher } from './player.translation.js';
 
-describe('HubTranslationDispatcher', () => {
-  it('publishes media.imported with the status revision in the idempotency key', async () => {
-    const publish = vi.fn().mockResolvedValue({ eventId: 1, status: 'ok' });
-    const dispatcher = new HubTranslationDispatcher({ publish } as never);
-    const accepted = await dispatcher.request({
-      downloadId: 'q1',
-      seriesId: 12,
-      season: 1,
-      episode: 3,
-      path: '/animes/x.mkv',
-      title: 'X',
-      revision: 'failure@2026-12-25T10:00:00.000Z',
-    });
-    expect(accepted).toBe(true);
-    expect(publish).toHaveBeenCalledWith(
-      'media.imported',
-      {
-        event: 'Download',
-        title: 'X',
-        series_id: 12,
-        season: 1,
-        episodes: [3],
-        path: '/animes/x.mkv',
-        download_id: 'q1',
-      },
-      { idempotencyKey: 'playback:q1:3:failure@2026-12-25T10:00:00.000Z' },
-    );
+const request = (): TranslationRequest => ({
+  downloadId: 'q1',
+  seriesId: 12,
+  season: 1,
+  episode: 3,
+  path: '/animes/x.mkv',
+  title: 'X',
+  revision: 'failure@2026-12-25T10:00:00.000Z',
+});
+
+describe('QueueTranslationDispatcher', () => {
+  it('delegates the playback request to TranslationService.requestForPlayback', async () => {
+    const requestForPlayback = vi.fn(async () => true);
+    const service = { requestForPlayback } as unknown as TranslationService;
+    const dispatcher = new QueueTranslationDispatcher(service);
+
+    await expect(dispatcher.request(request())).resolves.toBe(true);
+
+    expect(requestForPlayback).toHaveBeenCalledTimes(1);
+    expect(requestForPlayback).toHaveBeenCalledWith(request());
   });
 
-  it('returns false when the publisher throws', async () => {
-    const dispatcher = new HubTranslationDispatcher({
-      publish: vi.fn().mockRejectedValue(new Error('down')),
-    } as never);
-    await expect(
-      dispatcher.request({
-        downloadId: 'q1',
-        seriesId: 12,
-        season: 1,
-        episode: 3,
-        path: '/animes/x.mkv',
-        title: 'X',
-        revision: 'none',
-      }),
-    ).resolves.toBe(false);
+  it('propagates a rejected playback request as false without publishing anything', async () => {
+    const requestForPlayback = vi.fn(async () => false);
+    const service = { requestForPlayback } as unknown as TranslationService;
+    const dispatcher = new QueueTranslationDispatcher(service);
+
+    await expect(dispatcher.request(request())).resolves.toBe(false);
+
+    expect(requestForPlayback).toHaveBeenCalledTimes(1);
   });
 });
