@@ -15,3 +15,4 @@ export * from './types/episode.types.js';
 export * from './types/release.types.js';
 export * from './types/queue.types.js';
 export * from './types/swap.types.js';
+export * from './types/translation.types.js';

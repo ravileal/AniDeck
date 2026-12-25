@@ -273,3 +273,20 @@ revisão do status e expor `deferred` no contrato, DTO e helpers da fila. Design
   - Prova: `pnpm --dir apps/api exec vitest run src/player` → exit 0, `17 passed (17)` files / `226 passed (226)` tests; `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player-contract skipped com player down, visual skipped por `VISUAL != 1`); `quality-baseline.json` atualizado só nas linhas de `player.library.ts` (162→218) e `player.probes.ts` (288→298)
 - [done] Step 6: Commit explicit paths and report evidence
   - Prova: commit `fix(player): refresh stale library probe after background translation` com paths explícitos; sem merge, push ou deploy
+
+# Translation control plane — Task 1: migração `translation_jobs` + `translation_lease` e repositório
+
+Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 1)
+
+## Plan
+- [done] Step 1: Escrever testes RED em `test/db/migrations.spec.ts` e `src/db/repositories/translation-jobs.repository.spec.ts`; atualizar listas/contagem de migrações (`migrations.spec.ts`, `lifecycle.spec.ts`)
+- [done] Step 2: Rodar testes focados e registrar FAIL (tabelas/repositório ausentes)
+  - Prova RED: `pnpm --dir apps/api exec vitest run test/db/migrations.spec.ts src/db/repositories/translation-jobs.repository.spec.ts` → exit 1, `2 failed` files, `7 failed | 11 passed (18)` (módulo `translation-jobs.repository.js` ausente, tabelas `translation_jobs`/`translation_lease` ausentes)
+- [done] Step 3: Implementar migração, tipos, porta, repositório e provider Nest (`TRANSLATION_JOBS_REPOSITORY`)
+  - Prova: `20261225000001_translation_jobs` cria as duas tabelas, índices e CHECK; `KnexTranslationJobsRepository` cobre enqueue/requestAgain/claimDue/complete/recoverExpired/lease/find/nextDueAt; `TRANSLATION_JOBS_REPOSITORY` registrado em `nest.providers.ts`
+- [done] Step 4: Rodar focados + suíte relevante (`test/db`, `src/db/repositories`) e registrar GREEN
+  - Prova: focados `35 passed (35)` em 2 arquivos; `test/db` + `src/db/repositories` `179 passed (179)` em 16 arquivos; ESLint e `tsc --noEmit` exit 0
+- [done] Step 5: Atualizar `quality-baseline.json` e TODO; rodar quality/gate relevante
+  - Prova: `node scripts/quality.mjs` → `QUALITY: PASS`; `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (player-contract/visual skipped); `quality-baseline.json` só registrou o crescimento de `nest.providers.ts`, `ports.ts`, `rows.ts`, `types.ts`
+- [done] Step 6: Commit com caminhos explícitos e relatório `task-1-report.md`
+  - Prova: commit `add translation jobs and lease tables` com caminhos explícitos; relatório em `.superpowers/sdd/2026-12-25-translation-control-plane/task-1-report.md`; sem push, merge ou deploy

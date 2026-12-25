@@ -32,6 +32,7 @@ import * as queueItemJump from './20261204000001_queue_item_jump.js';
 import * as playerPendingSessions from './20261214000001_player_pending_sessions.js';
 import * as episodeFilePlayback from './20261219000001_episode_file_playback.js';
 import * as queueOutbox from './20261219000002_queue_outbox.js';
+import * as translationJobs from './20261225000001_translation_jobs.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -86,6 +87,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261214000001_player_pending_sessions', ...playerPendingSessions },
   { name: '20261219000001_episode_file_playback', ...episodeFilePlayback },
   { name: '20261219000002_queue_outbox', ...queueOutbox },
+  { name: '20261225000001_translation_jobs', ...translationJobs },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

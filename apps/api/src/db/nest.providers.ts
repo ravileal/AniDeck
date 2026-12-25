@@ -11,8 +11,10 @@ import type {
   ReleaseRepository,
   SeriesRepository,
   SettingsRepository,
+  TranslationJobsRepository,
 } from './ports.js';
 import { KnexPendingPlayerSessionsRepository } from './repositories/pending-player-sessions.repository.js';
+import { KnexTranslationJobsRepository } from './repositories/translation-jobs.repository.js';
 
 /**
  * Nest provider factory for the persistence layer (T1.1). The repository classes themselves stay
@@ -33,6 +35,7 @@ export const OUTBOX_REPOSITORY = 'ANIDECK_OUTBOX_REPOSITORY';
 export const PLAYER_PENDING_SESSIONS_REPOSITORY = 'ANIDECK_PLAYER_PENDING_SESSIONS_REPOSITORY';
 export const SETTINGS_REPOSITORY = 'ANIDECK_SETTINGS_REPOSITORY';
 export const DESCRIPTION_REPOSITORY = 'ANIDECK_DESCRIPTION_REPOSITORY';
+export const TRANSLATION_JOBS_REPOSITORY = 'ANIDECK_TRANSLATION_JOBS_REPOSITORY';
 
 export const REPOSITORY_TOKENS = [
   SERIES_REPOSITORY,
@@ -44,6 +47,7 @@ export const REPOSITORY_TOKENS = [
   SETTINGS_REPOSITORY,
   DESCRIPTION_REPOSITORY,
   PLAYER_PENDING_SESSIONS_REPOSITORY,
+  TRANSLATION_JOBS_REPOSITORY,
 ] as const;
 
 export interface DatabaseProviderOptions {
@@ -104,5 +108,11 @@ export const createDatabaseProviders = (options: DatabaseProviderOptions = {}): 
     inject: [DATABASE_CONTEXT],
     useFactory: (context: DatabaseContext): PendingPlayerSessionsRepository =>
       new KnexPendingPlayerSessionsRepository(context.knex),
+  },
+  {
+    provide: TRANSLATION_JOBS_REPOSITORY,
+    inject: [DATABASE_CONTEXT],
+    useFactory: (context: DatabaseContext): TranslationJobsRepository =>
+      new KnexTranslationJobsRepository(context.knex),
   },
 ];

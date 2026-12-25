@@ -13,3 +13,4 @@ export * from './rows/queue.row.js';
 export * from './rows/outbox.row.js';
 export * from './rows/queue-insert.row.js';
 export * from './rows/swap.row.js';
+export * from './rows/translation-job.row.js';

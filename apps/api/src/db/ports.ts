@@ -36,6 +36,7 @@ export type {
   DescriptionCacheRepository,
   SettingsRepository,
 } from './ports.cache.js';
+export type { TranslationJobsRepository } from './ports.translation.js';
 
 /** Everything a Nest module needs to inject (see `nest.providers.ts`). */
 export interface Repositories {

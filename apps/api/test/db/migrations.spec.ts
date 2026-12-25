@@ -25,6 +25,8 @@ const PLAN_TABLES = [
   'releases',
   'series',
   'settings',
+  'translation_jobs',
+  'translation_lease',
 ];
 
 /** Columns of one table, in declaration order — proves a migration `down()` really dropped them. */
@@ -90,6 +92,7 @@ describe('migrations', () => {
       '20261214000001_player_pending_sessions',
       '20261219000001_episode_file_playback',
       '20261219000002_queue_outbox',
+      '20261225000001_translation_jobs',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -224,7 +227,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(33);
+    expect(result.migrations).toHaveLength(34);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -241,7 +244,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(33);
+    expect(result.migrations).toHaveLength(34);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -286,6 +289,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261214000001_player_pending_sessions',
         '20261219000001_episode_file_playback',
         '20261219000002_queue_outbox',
+        '20261225000001_translation_jobs',
       ]);
       const before = migrations.filter((migration) => !held.has(migration.name));
       expect(before.at(-1)?.name).toBe('20261113000005_series_description');
@@ -331,6 +335,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261214000001_player_pending_sessions',
         '20261219000001_episode_file_playback',
         '20261219000002_queue_outbox',
+        '20261225000001_translation_jobs',
       ]);
       expect(await blocklistRows(temp)).toEqual([
         { info_hash: 'b'.repeat(40), reason: 'no_video_files' },
@@ -407,6 +412,7 @@ describe('20261219000001_episode_file_playback', () => {
       expect(applied.migrations).toEqual([
         '20261219000001_episode_file_playback',
         '20261219000002_queue_outbox',
+        '20261225000001_translation_jobs',
       ]);
       const row = await temp.context.knex('episode_files').first<Record<string, unknown>>();
       expect(row).toMatchObject({
@@ -458,7 +464,10 @@ describe('20261219000002_queue_outbox', () => {
 
       const applied = await runMigrations(temp.context.knex);
 
-      expect(applied.migrations).toEqual(['20261219000002_queue_outbox']);
+      expect(applied.migrations).toEqual([
+        '20261219000002_queue_outbox',
+        '20261225000001_translation_jobs',
+      ]);
       expect(await tableNames(temp.context)).toContain('queue_outbox');
       expect(await columnNames(temp, 'queue_outbox')).toEqual([
         'id',
@@ -496,6 +505,75 @@ describe('20261219000002_queue_outbox', () => {
       expect(
         await temp.context.knex('queue_items').where('id', 'legacy-queued-1').first(),
       ).toMatchObject({ state: 'queued', last_error: 'hub_unavailable' });
+    } finally {
+      await temp.cleanup();
+    }
+  });
+});
+
+/**
+ * Translation control plane (Task 1): the job table and the DB-backed lease are additive, with
+ * the status check constraint and the two query indexes; `down()` drops both tables and indexes.
+ */
+describe('20261225000001_translation_jobs', () => {
+  it('creates both tables with their indexes and drops them on down', async () => {
+    const temp = await createTempDatabase();
+    try {
+      expect(await tableNames(temp.context)).toEqual(
+        expect.arrayContaining(['translation_jobs', 'translation_lease']),
+      );
+      expect(await columnNames(temp, 'translation_jobs')).toEqual([
+        'id',
+        'path',
+        'fingerprint',
+        'status',
+        'reason',
+        'attempts',
+        'defer_count',
+        'priority',
+        'next_attempt_at',
+        'lease_token',
+        'lease_expires_at',
+        'last_error',
+        'created_at',
+        'updated_at',
+      ]);
+      expect(await columnNames(temp, 'translation_lease')).toEqual(['name', 'owner', 'expires_at']);
+      expect(await indexNames(temp.context)).toEqual(
+        expect.arrayContaining(['translation_jobs_path_unique', 'translation_jobs_due']),
+      );
+
+      const migration = migrations.find(
+        (candidate) => candidate.name === '20261225000001_translation_jobs',
+      );
+      if (migration === undefined) throw new Error('translation jobs migration not registered');
+      await migration.down(temp.context.knex);
+
+      const tables = await tableNames(temp.context);
+      expect(tables).not.toContain('translation_jobs');
+      expect(tables).not.toContain('translation_lease');
+      const indexes = await indexNames(temp.context);
+      expect(indexes).not.toContain('translation_jobs_path_unique');
+      expect(indexes).not.toContain('translation_jobs_due');
+    } finally {
+      await temp.cleanup();
+    }
+  });
+
+  it('rejects a status outside the enum', async () => {
+    const temp = await createTempDatabase();
+    try {
+      await expect(
+        temp.context.knex('translation_jobs').insert({
+          id: 'bad',
+          path: '/animes/bad.mkv',
+          fingerprint: '1:1',
+          status: 'unknown',
+          next_attempt_at: '2026-12-25T10:00:00.000Z',
+          created_at: '2026-12-25T10:00:00.000Z',
+          updated_at: '2026-12-25T10:00:00.000Z',
+        }),
+      ).rejects.toThrow(/CHECK constraint/i);
     } finally {
       await temp.cleanup();
     }

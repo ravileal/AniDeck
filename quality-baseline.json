@@ -618,8 +618,8 @@
       "statements": 3
     },
     "apps/api/src/db/nest.providers.ts": {
-      "lines": 108,
-      "functionLines": 53,
+      "lines": 118,
+      "functionLines": 59,
       "complexity": 2,
       "cognitive": 0,
       "depth": 0,
@@ -663,7 +663,7 @@
       "statements": 0
     },
     "apps/api/src/db/ports.ts": {
-      "lines": 52,
+      "lines": 53,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -882,7 +882,7 @@
       "statements": 5
     },
     "apps/api/src/db/rows.ts": {
-      "lines": 15,
+      "lines": 16,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -1047,7 +1047,7 @@
       "statements": 5
     },
     "apps/api/src/db/types.ts": {
-      "lines": 17,
+      "lines": 18,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
