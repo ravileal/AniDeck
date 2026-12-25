@@ -149,9 +149,12 @@ Translation is **not** a subscriber of `media.imported`: the importer enqueues o
 row per placed file directly in the translation control plane (§2.2), and the old `translator`
 webhook on that topic is retired. The sandbox topology (`infra/sandbox/events.json`) already
 reflects that: `media.imported` keeps only the library consumers, and `subtitle.status` is
-published by AniDeck (`source:"anideck"`) with no hub subscriber. A `400 producer unknown` for
-`subtitle.status` means the hub booted with a topology older than the control plane; recreate the
-hub so it reconciles `events.json`.
+published by AniDeck (`source:"anideck"`) with no hub subscriber. AniDeck publishes through the
+SDK's `POST /events/{topic}`, not `/ingest?origem=`, so a `400 producer unknown` for
+`subtitle.status` means a pre-control-plane translator container is still posting
+`/ingest?origem=translator` to a hub whose current topology no longer declares that producer;
+recreate the translator with the new image instead of the hub. Recreate the hub after
+`events.json` changes so it reconciles missing topics and subscribers.
 
 Prerequisites, all automated by `scripts/sandbox-up.sh` (re-runnable at any time):
 
