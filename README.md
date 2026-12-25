@@ -92,6 +92,9 @@ under the hub's ephemeral lifecycle (woken by the hub gate, stopped after ~5 min
   (`POST /api/v1/events/translation-job`, `X-Translation-Token`), and records it locally in
   `queue_item_translations`. The callback token is never logged, exposed by `/config` or placed
   in a URL.
+- **Heartbeat:** the running job's heartbeat probes `GET {TRANSLATOR_URL}/health` and renews the
+  `translator` lease every `TRANSLATION_HEARTBEAT_MS`; three consecutive unhealthy beats log a
+  redacted warning, stop renewing and clear the active job so expiry recovery retries it.
 - **Live cues through AniDeck:** the player's `TRANSLATOR_URL` points at the AniDeck
   `/api/v1/translator` prefix, so `/cues` lands on `POST /api/v1/translator/cues`; AniDeck wakes the
   executor best effort, holds new batch dispatch for 2 s and forwards `{TRANSLATOR_URL}/cues`,

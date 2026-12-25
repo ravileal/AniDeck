@@ -168,8 +168,10 @@ technical executor with no queue; `media.imported` is not a translation request 
    single-flight tick. `claimDue` acquires the DB-backed `translator` lease and claims one due job
    atomically in the same transaction, so two API replicas cannot run two batch jobs at once. A
    running job keeps the lease alive through a chained heartbeat (`TRANSLATION_HEARTBEAT_MS`) that
-   renews `lease_expires_at` and pings the executor's `/health`; an expired lease
-   (`TRANSLATION_LEASE_TTL_MS`) is recovered as a transient failure.
+   pings the executor's `/health` and renews `lease_expires_at`; three consecutive unhealthy beats
+   abandon the lease (no renewal on the third, active job cleared) so expiry recovery can
+   redispatch it. An expired lease (`TRANSLATION_LEASE_TTL_MS`) is recovered as a transient
+   failure.
 3. **Hub wake / gate.** The scheduler calls
    `POST ${HUB_URL}/ephemeral/services/{TRANSLATION_EPHEMERAL_NAME}/wake` to let the hub start the
    ephemeral translator (gate in production: `TRANSLATOR_URL=http://hub:8091`). A 404 means the hub

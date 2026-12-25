@@ -739,10 +739,13 @@ The scheduler uses one unref'd timer and a serialized single-flight tick. On dis
 `POST ${HUB_URL}/ephemeral/services/{TRANSLATION_EPHEMERAL_NAME}/wake` (404 means the hub has no
 ephemeral service and the submit goes straight to `TRANSLATOR_URL`), then submits
 `POST {TRANSLATOR_URL}/jobs` with `{job_id, lease_token, path, fingerprint}`; 202 is accepted and
-409 is busy. A chained heartbeat every `TRANSLATION_HEARTBEAT_MS` renews the lease and pings
-`GET {TRANSLATOR_URL}/health`, keeping the lease and the hub's idle reaper alive during long jobs.
-An expired lease (`TRANSLATION_LEASE_TTL_MS`) is recovered on the next tick as a transient failure
-(`unexpected`) and publishes the resulting `subtitle.status`. The scheduler publishes `translating`
+409 is busy. A chained heartbeat every `TRANSLATION_HEARTBEAT_MS` pings
+`GET {TRANSLATOR_URL}/health` and renews the lease, keeping it and the hub's idle reaper alive
+during long jobs. An unhealthy probe (false or error) logs a redacted warning naming the job; on
+the third consecutive unhealthy beat the heartbeat does not renew, stops and clears the active job,
+so the lease expires at the last renewed expiry. An expired lease (`TRANSLATION_LEASE_TTL_MS`) is
+recovered on the next tick as a transient failure (`unexpected`) and publishes the resulting
+`subtitle.status`. The scheduler publishes `translating`
 on dispatch (idempotency key `translation:<jobId>:translating:<leaseToken>`) and the final mapped
 status on callback, recovery or dispatch failure.
 

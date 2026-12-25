@@ -14,6 +14,7 @@ import type {
 } from './translation.scheduler.js';
 import type { TranslatorExecutorPort } from './translator-executor.client.js';
 import { TranslatorUnavailableError } from './translator-executor.client.js';
+import { MAX_CONSECUTIVE_UNHEALTHY_BEATS } from './translation.heartbeat.js';
 
 /**
  * Task 4: scheduler lease/backoff/heartbeat/callback against a real temporary repository and a
@@ -110,6 +111,15 @@ const enqueue = async (id = 'job-1', at = AT): Promise<TranslationJob> => {
   return job;
 };
 
+const captureWarnLogs = (): { logs: string[]; restore: () => void } => {
+  const logs: string[] = [];
+  const capture = (...args: unknown[]): void => {
+    logs.push(args.map(String).join(' '));
+  };
+  const spy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(capture);
+  return { logs, restore: () => spy.mockRestore() };
+};
+
 interface HarnessOptions {
   executor?: Partial<TranslatorExecutorPort>;
   clock?: ManualClock;
@@ -157,6 +167,33 @@ const harness = (
   const scheduler = new TranslationScheduler(deps);
   schedulers.push(scheduler);
   return { scheduler, clock, wake, submit, health, publish, published, record };
+};
+
+const expectRedactedLogs = (logs: string[], jobId: string): void => {
+  expect(logs.join('\n')).toContain(jobId);
+  expect(logs.join('\n')).not.toContain(SECRET);
+};
+
+const fireAfter = async (h: ReturnType<typeof harness>, ms: number): Promise<void> => {
+  h.clock.advance(ms);
+  h.clock.fireNext();
+  await h.scheduler.whenIdle();
+};
+
+const fireBeat = (h: ReturnType<typeof harness>): Promise<void> => fireAfter(h, 60_000);
+
+const expectRunningWithLease = async (
+  leaseToken: string,
+  leaseExpiresAt: string,
+): Promise<void> => {
+  expect(await repo.findById('job-1')).toMatchObject({
+    status: 'running',
+    leaseToken,
+    leaseExpiresAt,
+  });
+  expect(await leaseRows()).toEqual([
+    { name: 'translator', owner: 'owner-test', expires_at: leaseExpiresAt },
+  ]);
 };
 
 describe('TranslationScheduler dispatch', () => {
@@ -644,16 +681,19 @@ describe('TranslationScheduler recovery and heartbeat', () => {
       await h.scheduler.whenIdle();
 
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(h.health).not.toHaveBeenCalled();
+      expect(h.health).toHaveBeenCalledTimes(1);
       expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
-      expect(await repo.findById('job-1')).toMatchObject({ status: 'running' });
+      expect(await repo.findById('job-1')).toMatchObject({
+        status: 'running',
+        leaseExpiresAt: iso(AT_MS + 300_000),
+      });
 
       h.clock.advance(60_000);
       h.clock.fireNext();
       await h.scheduler.whenIdle();
 
       expect(spy).toHaveBeenCalledTimes(2);
-      expect(h.health).toHaveBeenCalledTimes(1);
+      expect(h.health).toHaveBeenCalledTimes(2);
       expect(await repo.findById('job-1')).toMatchObject({
         status: 'running',
         leaseExpiresAt: iso(AT_MS + 120_000 + 300_000),
@@ -661,6 +701,147 @@ describe('TranslationScheduler recovery and heartbeat', () => {
       expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('logs a redacted warning for an unhealthy beat and still renews the lease', async () => {
+    const { logs, restore } = captureWarnLogs();
+    try {
+      const h = harness({
+        executor: {
+          health: async () => false,
+        },
+      });
+      await enqueue();
+      await h.scheduler.tick();
+      const started = await repo.findById('job-1');
+      if (started === null || started.leaseToken === null) throw new Error('job did not start');
+
+      h.clock.advance(60_000);
+      h.clock.fireNext();
+      await h.scheduler.whenIdle();
+
+      expect(h.health).toHaveBeenCalledTimes(1);
+      expect(await repo.findById('job-1')).toMatchObject({
+        status: 'running',
+        leaseToken: started.leaseToken,
+        leaseExpiresAt: iso(AT_MS + 60_000 + 300_000),
+      });
+      expect(await leaseRows()).toEqual([
+        { name: 'translator', owner: 'owner-test', expires_at: iso(AT_MS + 60_000 + 300_000) },
+      ]);
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+      expect(logs.length).toBeGreaterThan(0);
+      expectRedactedLogs(logs, 'job-1');
+      expect(h.published).toHaveLength(1);
+      expect(h.published.at(-1)).toMatchObject({ payload: { status: 'translating' } });
+    } finally {
+      restore();
+    }
+  });
+
+  it('resets the unhealthy counter after a healthy beat (two unhealthy, one healthy, two unhealthy)', async () => {
+    const sequence = [false, false, true, false, false];
+    const h = harness();
+    h.health.mockImplementation(async () => sequence.shift() ?? true);
+    await enqueue();
+    await h.scheduler.tick();
+    const started = await repo.findById('job-1');
+    if (started === null || started.leaseToken === null) throw new Error('job did not start');
+
+    for (let beat = 1; beat <= 5; beat += 1) {
+      await fireBeat(h);
+      await expectRunningWithLease(started.leaseToken, iso(AT_MS + beat * 60_000 + 300_000));
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+    }
+
+    expect(h.health).toHaveBeenCalledTimes(5);
+    expect(h.published).toHaveLength(1);
+    expect(h.published.at(-1)).toMatchObject({ payload: { status: 'translating' } });
+  });
+
+  it('exposes the consecutive unhealthy beat threshold', () => {
+    expect(MAX_CONSECUTIVE_UNHEALTHY_BEATS).toBe(3);
+  });
+
+  it('abandons the lease after three consecutive unhealthy beats and recovers the job at lease expiry', async () => {
+    const { logs, restore } = captureWarnLogs();
+    try {
+      let probes = 0;
+      const h = harness({
+        executor: {
+          health: async () => {
+            probes += 1;
+            if (probes === 2) throw new TranslatorUnavailableError(`probe failed with ${SECRET}`);
+            return false;
+          },
+        },
+      });
+      await enqueue();
+      await h.scheduler.tick();
+      const started = await repo.findById('job-1');
+      if (started === null || started.leaseToken === null) throw new Error('job did not start');
+      expect(started.leaseExpiresAt).toBe(iso(AT_MS + 300_000));
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+      expect(h.published).toHaveLength(1);
+
+      // Below the threshold the beat still renews and re-arms the heartbeat.
+      for (let beat = 1; beat < MAX_CONSECUTIVE_UNHEALTHY_BEATS; beat += 1) {
+        await fireBeat(h);
+        await expectRunningWithLease(started.leaseToken, iso(AT_MS + beat * 60_000 + 300_000));
+        expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+        expect(h.published).toHaveLength(1);
+      }
+
+      // The abandonment beat does not renew; recovery is armed at the last renewed expiry.
+      await fireBeat(h);
+      const lastRenewedExpiry = iso(
+        AT_MS + (MAX_CONSECUTIVE_UNHEALTHY_BEATS - 1) * 60_000 + 300_000,
+      );
+      await expectRunningWithLease(started.leaseToken, lastRenewedExpiry);
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([240_000]);
+      expectRedactedLogs(logs, 'job-1');
+
+      // At lease expiry the job recovers to deferred/retry_wait and the lease is cleared.
+      await fireAfter(h, 240_000);
+      const retryAt = iso(Date.parse(lastRenewedExpiry) + 60_000);
+      expect(await repo.findById('job-1')).toMatchObject({
+        status: 'deferred',
+        reason: 'retry_wait',
+        attempts: 1,
+        leaseToken: null,
+        leaseExpiresAt: null,
+        nextAttemptAt: retryAt,
+      });
+      expect(await leaseRows()).toEqual([]);
+      expect(h.published).toHaveLength(2);
+      expect(h.published.at(-1)).toMatchObject({
+        payload: { status: 'deferred', reason: 'retry_wait' },
+      });
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+      expect(h.health).toHaveBeenCalledTimes(MAX_CONSECUTIVE_UNHEALTHY_BEATS);
+
+      // The retry ladder redispatches the job with a fresh lease token.
+      await fireBeat(h);
+      const redone = await repo.findById('job-1');
+      expect(redone).toMatchObject({
+        status: 'running',
+        attempts: 1,
+        leaseToken: expect.any(String),
+      });
+      expect(redone?.leaseToken).not.toBe(started.leaseToken);
+      expect(redone?.leaseExpiresAt).toBe(iso(Date.parse(retryAt) + 300_000));
+      expect(h.submit).toHaveBeenCalledTimes(2);
+      expect(h.submit).toHaveBeenLastCalledWith({
+        jobId: 'job-1',
+        leaseToken: redone?.leaseToken,
+        path: PATH,
+        fingerprint: FINGERPRINT,
+      });
+      expect(h.published.at(-1)).toMatchObject({ payload: { status: 'translating' } });
+      expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+    } finally {
+      restore();
     }
   });
 
@@ -703,7 +884,7 @@ describe('TranslationScheduler recovery and heartbeat', () => {
       resolveStaleRenew(false);
       await h.scheduler.whenIdle();
 
-      expect(h.health).not.toHaveBeenCalled();
+      expect(h.health).toHaveBeenCalledTimes(1);
       expect(await repo.findById('job-2')).toMatchObject({
         status: 'running',
         leaseToken: second.leaseToken,
@@ -714,7 +895,7 @@ describe('TranslationScheduler recovery and heartbeat', () => {
       h.clock.fireNext();
       await h.scheduler.whenIdle();
 
-      expect(h.health).toHaveBeenCalledTimes(1);
+      expect(h.health).toHaveBeenCalledTimes(2);
       expect(await repo.findById('job-2')).toMatchObject({
         status: 'running',
         leaseToken: second.leaseToken,

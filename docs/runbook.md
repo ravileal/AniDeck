@@ -193,7 +193,9 @@ requests translation.
   skipped | deferred | failed`). A play/import of the same file bumps priority; a new file
   fingerprint resets the row; `done`/`skipped` are terminal for that fingerprint.
 - **Lease / heartbeat:** `translation_lease` holds the single `translator` lease. The heartbeat
-  renews it and pings `GET {TRANSLATOR_URL}/health` every `TRANSLATION_HEARTBEAT_MS`; a busy
+  pings `GET {TRANSLATOR_URL}/health` and renews the lease every `TRANSLATION_HEARTBEAT_MS`; an
+  unhealthy probe logs a redacted warning naming the job, and three consecutive unhealthy beats
+  stop renewing and clear the active job so the lease expires at the last renewed expiry. A busy
   executor (409) requeues the job after 30 s without consuming an attempt. An expired lease is
   recovered by the next scheduler tick as a transient failure (`unexpected`).
 - **Backoff:** `deferred` with `no_space` does not consume attempts and waits `15m → 1h → 6h → 12h`

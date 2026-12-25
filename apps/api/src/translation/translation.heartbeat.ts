@@ -6,6 +6,8 @@ import type { TranslationClock } from './translation.clock.js';
 import { TRANSLATOR_LEASE_NAME } from './translation.clock.js';
 import { describeError, redactSecret } from './translation.status.js';
 
+export const MAX_CONSECUTIVE_UNHEALTHY_BEATS = 3;
+
 export interface ActiveJob {
   readonly jobId: string;
   readonly leaseToken: string;
@@ -33,11 +35,13 @@ export class TranslationHeartbeat {
   private generation = 0;
   private active: ActiveJob | null = null;
   private closed = false;
+  private consecutiveUnhealthyBeats = 0;
 
   constructor(private readonly deps: TranslationHeartbeatDeps) {}
 
   start(job: ActiveJob): void {
     this.stop();
+    this.consecutiveUnhealthyBeats = 0;
     this.active = job;
     const generation = this.generation;
     this.schedule(job, generation);
@@ -84,8 +88,46 @@ export class TranslationHeartbeat {
     }, this.deps.config.translationHeartbeatMs);
   }
 
+  private isCurrent(job: ActiveJob, generation: number): boolean {
+    return generation === this.generation && this.active === job;
+  }
+
+  private async probeHealth(): Promise<{ healthy: boolean; error: unknown }> {
+    try {
+      return { healthy: await this.deps.executor.health(), error: null };
+    } catch (error) {
+      return { healthy: false, error };
+    }
+  }
+
+  private async abandon(job: ActiveJob): Promise<void> {
+    this.stop();
+    await this.deps.onLeaseLost(job);
+  }
+
+  private noteUnhealthy(job: ActiveJob, error: unknown): boolean {
+    this.consecutiveUnhealthyBeats += 1;
+    const detail = error === null ? '' : `: ${describeError(error)}`;
+    this.deps.logger.warn(
+      redactSecret(
+        this.deps.config.translationJobToken,
+        `translator unhealthy for ${job.jobId} (${this.consecutiveUnhealthyBeats}/${MAX_CONSECUTIVE_UNHEALTHY_BEATS})${detail}`,
+      ),
+    );
+    return this.consecutiveUnhealthyBeats >= MAX_CONSECUTIVE_UNHEALTHY_BEATS;
+  }
+
   private async beat(job: ActiveJob, generation: number): Promise<void> {
     try {
+      const probe = await this.probeHealth();
+      // A newer job may have started while this health probe was in flight; its heartbeat wins.
+      if (!this.isCurrent(job, generation)) return;
+      if (probe.healthy) {
+        this.consecutiveUnhealthyBeats = 0;
+      } else if (this.noteUnhealthy(job, probe.error)) {
+        await this.abandon(job);
+        return;
+      }
       const expiresAt = new Date(
         this.deps.clock.now() + this.deps.config.translationLeaseTtlMs,
       ).toISOString();
@@ -95,25 +137,14 @@ export class TranslationHeartbeat {
         expiresAt,
       );
       // A newer job may have started while this renewal was in flight; its heartbeat wins.
-      if (generation !== this.generation || this.active !== job) return;
+      if (!this.isCurrent(job, generation)) return;
       if (!renewed) {
-        this.stop();
-        await this.deps.onLeaseLost(job);
+        await this.abandon(job);
         return;
-      }
-      try {
-        await this.deps.executor.health();
-      } catch (error) {
-        this.deps.logger.warn(
-          redactSecret(
-            this.deps.config.translationJobToken,
-            `translator health probe failed for ${job.jobId}: ${describeError(error)}`,
-          ),
-        );
       }
     } finally {
       // Even a failed renewal keeps the chain alive; the next beat retries the lease and health.
-      if (!this.closed && generation === this.generation && this.active === job) {
+      if (!this.closed && this.isCurrent(job, generation)) {
         this.schedule(job, generation);
       }
     }
