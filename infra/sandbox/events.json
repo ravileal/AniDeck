@@ -27,13 +27,6 @@
       "description": "A file finished importing into the library (the AniDeck api publishes it); the consumers keep the library view in sync",
       "subscribers": [
         {
-          "name": "translator",
-          "kind": "webhook",
-          "url": "http://translator:8080/events",
-          "max_attempts": 4,
-          "backoff_ms": 5000
-        },
-        {
           "name": "jellyfin-refresh",
           "kind": "command",
           "command": "jellyfin-refresh",
@@ -52,16 +45,8 @@
       "subscribers": []
     },
     "subtitle.status": {
-      "description": "Subtitle translation result (translator)",
-      "subscribers": [
-        {
-          "name": "api-subtitle-status",
-          "kind": "webhook",
-          "url": "http://api:8481/api/v1/events/subtitle.status",
-          "secret": "sandbox-secret",
-          "timeout_ms": 30000
-        }
-      ]
+      "description": "Subtitle translation result published by AniDeck's translation control plane (source anideck); recorded locally on the executor callback, so the sandbox has no hub subscriber",
+      "subscribers": []
     },
     "unclassified": {
       "description": "Event received on /ingest with no route in the table",
@@ -232,21 +217,6 @@
         "name": "/name",
         "dir": "/dir",
         "download_id": "/download_id"
-      }
-    },
-    "translator": {
-      "selector": "/event",
-      "routes": {
-        "translation": ["subtitle.status"]
-      },
-      "fields": {
-        "event": "/event",
-        "status": "/status",
-        "file": "/file",
-        "path": "/path",
-        "reason": "/reason",
-        "seconds": "/seconds",
-        "tvdb_id": "/tvdb_id"
       }
     }
   },

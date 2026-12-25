@@ -105,10 +105,10 @@ fi
 # that is actually running. PLAYER_FROM_SOURCE=1 is the dev exception: it adds
 # docker-compose.player.source.yml, which builds the neighbor checkout and tags it
 # `liveplay:source` — local code never shadows a published tag.
-# Shell > .env > default, so `PLAYER_VERSION=0.2.0 bash scripts/sandbox-up.sh` works on a stack
-# whose .env pins 0.1.0 (the same precedence the media-stack setup.sh uses).
+# Shell > .env > default, so `PLAYER_VERSION=v0.6.20 bash scripts/sandbox-up.sh` works on a stack
+# whose .env pins another tag (the same precedence the media-stack setup.sh uses).
 PLAYER_IMAGE=${PLAYER_IMAGE:-$(env_get PLAYER_IMAGE ghcr.io/ravileal/liveplay)}
-PLAYER_VERSION=${PLAYER_VERSION:-$(env_get PLAYER_VERSION 0.1.0)}
+PLAYER_VERSION=${PLAYER_VERSION:-$(env_get PLAYER_VERSION v0.6.20)}
 PLAYER_FROM_SOURCE=${PLAYER_FROM_SOURCE:-$(env_get PLAYER_FROM_SOURCE 0)}
 case "$PLAYER_FROM_SOURCE" in
 0 | 1) ;;
@@ -393,7 +393,7 @@ cat <<EOF
   jellyfin      http://${JELLYFIN_BIND}:${JELLYFIN_PORT}          (library "Animes" -> /animes; admin from .env)
   plex          http://${PLEX_BIND}:${PLEX_PORT}          (biblioteca "${PLEX_SECTION}" -> /animes; claim: https://plex.tv/claim)
   player        ${PLAYER_PUBLIC_URL}          (bind ${PLAYER_BIND}:${PLAYER_PORT}; ${PLAYER_LINE}; token PLAYER_TOKEN in .env)
-  translator    -                                (container anideck-sandbox-translator: en->pt-BR on media.imported)
+  translator    -                                (container anideck-sandbox-translator: stateless en->pt-BR executor, POST /jobs + /cues)
   web           -                                (single ingress: served by the api; WEB_PORT ${WEB_PORT} is reserved for the Vite dev server)
   downloads     ${SANDBOX_DOWNLOADS}
   library       ${SANDBOX_LIBRARY}

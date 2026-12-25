@@ -543,9 +543,9 @@ const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> 
     OUTBOX_RETRY_MAX_MS: OUTBOX_MAX_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
     TORRENT_WATCHDOG_STALL_SECONDS: STALL_WINDOW_SAFE,
-    TRANSLATION_EPHEMERAL_NAME: TRANSLATION_EPHEMERAL_NAME_SAFE,
+    // The sandbox sets TRANSLATION_JOB_TOKEN (sandbox-only literal) and TRANSLATION_EPHEMERAL_NAME
+    // explicitly: the api and translator must agree on the callback token to complete a job.
     TRANSLATION_HEARTBEAT_MS: TRANSLATION_HEARTBEAT_SAFE,
-    TRANSLATION_JOB_TOKEN: TRANSLATION_JOB_TOKEN_SAFE,
     TRANSLATION_LEASE_TTL_MS: TRANSLATION_LEASE_TTL_SAFE,
   },
   production: {
@@ -891,6 +891,31 @@ describe('the reader', () => {
       raw: '${PLAYER_TOKEN:?defina PLAYER_TOKEN no .env}',
       source: 'PLAYER_TOKEN',
       fallback: null,
+    });
+  });
+
+  it('shares the translation callback token between the sandbox api and translator', () => {
+    const compose = parseCompose(readFileSync(join(SANDBOX_DIR, 'docker-compose.yml'), 'utf8'));
+    const translator = compose.get('translator');
+    expect(translator, 'sandbox: no translator service').toBeDefined();
+    expect(SANDBOX.api.get('TRANSLATION_JOB_TOKEN')).toEqual({
+      raw: '${TRANSLATION_JOB_TOKEN:-sandbox-translation-token}',
+      source: 'TRANSLATION_JOB_TOKEN',
+      fallback: 'sandbox-translation-token',
+    });
+    expect(translator?.get('TRANSLATION_JOB_TOKEN')).toEqual(
+      SANDBOX.api.get('TRANSLATION_JOB_TOKEN'),
+    );
+    expect(translator?.get('ANIDECK_CALLBACK_URL')?.raw).toBe(
+      'http://api:8481/api/v1/events/translation-job',
+    );
+    expect(translator?.get('TRANSLATOR_SCRATCH_DIR')?.raw).toBe('/work');
+    expect(SANDBOX.api.get('TRANSLATION_EPHEMERAL_NAME')?.raw).toBe('translator');
+    expect(SANDBOX.api.get('TRANSLATOR_URL')?.raw).toBe('http://translator:8080');
+    expect(SANDBOX.player?.get('TRANSLATOR_URL')).toEqual({
+      raw: '${PLAYER_TRANSLATOR_URL:-http://api:8481/api/v1/translator}',
+      source: 'PLAYER_TRANSLATOR_URL',
+      fallback: 'http://api:8481/api/v1/translator',
     });
   });
 

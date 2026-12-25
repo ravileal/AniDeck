@@ -7,12 +7,13 @@
 # the hub/transmission config, which lives in ./data inside this directory so a
 # `rm -rf infra/sandbox/data` is a complete reset (see docs/runbook.md).
 #
-#   hub           -> host 127.0.0.1:8495   (real image ghcr.io/ravileal/event-hub:1.4.0)
+#   hub           -> host 127.0.0.1:8495   (real image ghcr.io/ravileal/event-hub:1.13.1)
 #   transmission  -> host 127.0.0.1:8491   (real lscr.io/linuxserver/transmission)
 #   jellyfin      -> host 127.0.0.1:8496   (real lscr.io/linuxserver/jellyfin; reads /animes)
-#   translator    -> no host port          (webhook subscriber of media.imported; en->pt-BR)
+#   plex          -> host 0.0.0.0:8497     (real lscr.io/linuxserver/plex; reads /animes)
+#   translator    -> no host port          (translation executor; driven by the api control plane)
 #   player        -> host 0.0.0.0:8498     (liveplay: magnet -> HLS from the partial file, token-gated)
-#   api / web     -> host 127.0.0.1:8481 / 8480  (placeholders, built in P1/P7)
+#   api           -> host 127.0.0.1:8481   (Nest api + single HTTP ingress; serves the web bundle)
 #
 # Defaults are overridable from infra/sandbox/.env (see .env.example).
 
@@ -22,7 +23,7 @@ services:
   # Event hub: receives events, fans out to subscribers, routes producer payloads
   # (`POST /ingest?origem=<producer>`) into topics. Topology = ./events.json.
   hub:
-    image: ${HUB_IMAGE:-ghcr.io/ravileal/event-hub:1.4.0}
+    image: ${HUB_IMAGE:-ghcr.io/ravileal/event-hub:1.13.1}
     container_name: anideck-sandbox-hub
     restart: unless-stopped
     # event-hub 1.4.0 parses CLI flags only (it does not read the environment), so the
@@ -240,28 +241,50 @@ services:
       retries: 10
       start_period: 60s
 
-  # Subtitle translator: webhook subscriber of `media.imported` (prod's shape). It injects a PT-BR
-  # track into the imported file when — and only when — the file has an English subtitle and no
-  # Portuguese one; it prints PULADO and does nothing otherwise.
+  # Static ffmpeg/ffprobe for the player: the published liveplay image is python-slim and expects
+  # the binaries from a shared read-only volume (prod: media-stack's ffmpeg-tools). The translator
+  # image already carries the same static pair (johnvansickle build), so this one-shot copies them
+  # into the named volume and exits. Runs as root because the translator image user is uid 1000
+  # and a fresh named volume is root-owned.
+  ffmpeg-tools:
+    image: ${TRANSLATOR_IMAGE:-translator:latest}
+    container_name: anideck-sandbox-ffmpeg-tools
+    user: '0:0'
+    entrypoint:
+      [
+        'sh',
+        '-c',
+        'mkdir -p /opt/ffmpeg && cp /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /opt/ffmpeg/ && chmod +x /opt/ffmpeg/ffmpeg /opt/ffmpeg/ffprobe',
+      ]
+    volumes:
+      - ffmpeg-bin:/opt/ffmpeg
+    networks:
+      - anideck_sandbox
+    restart: 'no'
+
+  # Subtitle translator: stateless executor of the translation control plane (prod's shape). The
+  # AniDeck api owns the queue and lease (`translation_jobs`/`translation_lease`), wakes/submits a
+  # batch job with `POST /jobs` and serves the player's live `/cues` through `/api/v1/translator`.
+  # The translator injects a PT-BR track into the file in place when it has English and no
+  # Portuguese one, then reports the outcome to the authenticated callback. It has no queue or
+  # state of its own; `media.imported` never requests translation.
   #
   # The image is built from the media-stack checkout (`bash scripts/sandbox-translator.sh`), the
   # same cross-repo pattern scripts/sandbox-executor.sh uses for the executor: that Dockerfile
-  # downloads the Argos en->pb model, so it is not duplicated in this repo. No host port: only the
-  # hub talks to it, over the sandbox network.
+  # downloads the Argos en->pb model, so it is not duplicated in this repo. No host port: the api
+  # reaches it by service name over the sandbox network. The sandbox hub has no ephemeral manager,
+  # so the scheduler's wake answers 404 and falls back to a direct submit.
   translator:
     image: ${TRANSLATOR_IMAGE:-translator:latest}
     container_name: anideck-sandbox-translator
-    restart: unless-stopped
-    depends_on:
-      hub:
-        condition: service_healthy
+    restart: 'no'
     environment:
       TRADUZ_NOME: PT-BR
-      # The name the hub knows this publisher by (`?origem=`): the `translator` producer in
-      # events.json routes `event=translation` to `subtitle.status`.
-      HUB_PRODUCER: ${TRANSLATOR_PRODUCER:-translator}
       TZ: ${TZ:-America/Sao_Paulo}
-      HUB_URL: http://hub:8095
+      # Outcome callback of the executor; the shared token travels only in `X-Translation-Token`.
+      ANIDECK_CALLBACK_URL: http://api:8481/api/v1/events/translation-job
+      TRANSLATION_JOB_TOKEN: ${TRANSLATION_JOB_TOKEN:-sandbox-translation-token}
+      TRANSLATOR_SCRATCH_DIR: /work
     volumes:
       # the same library mount the api imports into: the translator rewrites the file in place
       - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
@@ -295,13 +318,13 @@ services:
   # Without it compose never looks at the source tree, so a routine boot cannot silently
   # replace a released image with local code.
   player:
-    image: ${PLAYER_IMAGE:-ghcr.io/ravileal/liveplay}:${PLAYER_VERSION:-0.1.0}
+    image: ${PLAYER_IMAGE:-ghcr.io/ravileal/liveplay}:${PLAYER_VERSION:-v0.6.20}
     container_name: anideck-sandbox-player
     restart: unless-stopped
     environment:
       # What /api/health reports (and the Server header): the same value as the image tag, so
       # `curl /api/health` names the release that is actually running instead of drifting.
-      PLAYER_VERSION: ${PLAYER_VERSION:-0.1.0}
+      PLAYER_VERSION: ${PLAYER_VERSION:-v0.6.20}
       # the sandbox Transmission, over the sandbox network (never the published 8491 port)
       TRANSMISSION_URL: http://transmission:9091/transmission/rpc
       # the torrent's download-dir is resolved against this: /downloads and /animes below
@@ -317,12 +340,17 @@ services:
       # 16+ chars, generated into .env by scripts/sandbox-up.sh; the same value goes to the api,
       # which sends it as X-Player-Token. Empty would disable the gate — the `:?` forbids that.
       PLAYER_TOKEN: ${PLAYER_TOKEN:?defina PLAYER_TOKEN no .env}
-      # live subtitle translation lives in the translator service (`POST /cues`), not in this
-      # image: http mode means no Argos model is loaded here.
+      # live subtitle translation goes through AniDeck (`POST /api/v1/translator/cues`), which
+      # wakes/forwards to the translator with priority over batch jobs; http mode means no Argos
+      # model is loaded in this image.
       TRANSLATOR_MODE: http
-      TRANSLATOR_URL: http://translator:8080
+      TRANSLATOR_URL: ${PLAYER_TRANSLATOR_URL:-http://api:8481/api/v1/translator}
       SUB_TRANSLATE: auto
       ALLOWED_ORIGINS: ${PLAYER_ALLOWED_ORIGINS:-}
+      # static binaries from the ffmpeg-tools one-shot (the image ships none); the playback
+      # subtitle-info route probes the file with ffprobe to report the embedded PT-BR track.
+      FFMPEG_BIN: /opt/ffmpeg/ffmpeg
+      FFPROBE_BIN: /opt/ffmpeg/ffprobe
     volumes:
       # downloads are written by transmission and READ by the player (the partial file lives here)
       - ${SANDBOX_DOWNLOADS:-/mnt/hdd/anime-tracker-sandbox/downloads}:/downloads
@@ -331,14 +359,16 @@ services:
       - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes:ro
       # disposable HLS scratch: its own volume, never the repo and never the host /tmp
       - player-hls:/tmp/hls
+      # shared static ffmpeg/ffprobe populated by ffmpeg-tools (read-only)
+      - ffmpeg-bin:/opt/ffmpeg:ro
     ports:
       # 0.0.0.0 because the TV/browser embeds the player from the LAN; the token is the gate.
       - ${PLAYER_BIND:-0.0.0.0}:${PLAYER_PORT:-8498}:8080
     depends_on:
       transmission:
         condition: service_healthy
-      translator:
-        condition: service_healthy
+      ffmpeg-tools:
+        condition: service_completed_successfully
     networks:
       - anideck_sandbox
     healthcheck:
@@ -430,10 +460,13 @@ services:
       # what the web receives to build the iframe src (the token is appended by the api)
       PLAYER_URL: ${PLAYER_PUBLIC_URL:-http://127.0.0.1:8498}
       PLAYER_TOKEN: ${PLAYER_TOKEN:-}
-      # T41: the same translator the subtitle pipeline uses, reached by service name; the metadata
-      # refresh asks it for the pt-BR synopsis. No depends_on: a translator that is down only keeps
-      # descriptionPt null and the DTO serves the original.
+      # Translation control plane (Tasks 3–5): the api owns `translation_jobs`/`translation_lease`,
+      # submits batch jobs to the translator executor, and forwards the player's live `/cues`
+      # through `/api/v1/translator`. The metadata refresh also reuses the same address for the
+      # pt-BR synopsis. No depends_on on translator: a down executor only defers/keeps null.
       TRANSLATOR_URL: http://translator:8080
+      TRANSLATION_JOB_TOKEN: ${TRANSLATION_JOB_TOKEN:-sandbox-translation-token}
+      TRANSLATION_EPHEMERAL_NAME: translator
     ports:
       - '${API_BIND:-127.0.0.1}:${API_PORT:-8481}:8481'
     volumes:
@@ -467,3 +500,6 @@ volumes:
   # anideck-sandbox_player-hls anyway; the explicit name keeps `docker volume ls` readable).
   player-hls:
     name: anideck-sandbox-player-hls
+  # Static ffmpeg/ffprobe shared with the player (populated by the ffmpeg-tools one-shot).
+  ffmpeg-bin:
+    name: anideck-sandbox-ffmpeg-bin

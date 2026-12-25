@@ -88,7 +88,19 @@ const API_PAYLOADS: Record<string, { file: string; types: string[] }> = {
 const IGNORED_FIELDS: Record<string, string> = {
   'sonarr.tvdb_id':
     'the api files a series under series_id; the tvdb id is for the Sonarr-side consumers',
-  'translator.event': "the translator's own event name; the subscriber keys on status + file",
+};
+
+/**
+ * Api event routes deliberately not delivered by a hub webhook.
+ *
+ * The translation control plane records the executor callback locally and publishes
+ * `subtitle.status` from AniDeck, so the sandbox no longer subscribes `api-subtitle-status` to
+ * the topic. The legacy route stays mounted for older or foreign publishers; this list keeps the
+ * route↔webhook check honest without pretending the hub still delivers it.
+ */
+const UNDELIVERED_API_ROUTES: Record<string, string> = {
+  'api/v1/events/subtitle.status':
+    'legacy inbound route; the control plane records the executor callback locally and publishes subtitle.status from AniDeck',
 };
 
 /**
@@ -216,15 +228,38 @@ describe('events.json — webhooks resolve to Nest routes', () => {
 
   it('has a webhook in the topology for every api event route', () => {
     // A controller nobody delivers to is a route that can rot silently; the hub retries it only if
-    // the topology names it.
+    // the topology names it. Reviewed exceptions live in UNDELIVERED_API_ROUTES with their reason.
     const delivered = new Set(
       apiWebhooks().map((webhook) => new URL(webhook.url).pathname.replace(/^\/+/, '')),
     );
     const undelivered = controllerRoutes()
       .filter((route) => route.path.startsWith(API_PATH_PREFIX))
       .map((route) => route.path)
-      .filter((path) => !delivered.has(path));
+      .filter((path) => !delivered.has(path) && UNDELIVERED_API_ROUTES[path] === undefined);
     expect(undelivered).toEqual([]);
+  });
+});
+
+describe('events.json — translation control plane topology', () => {
+  it('does not subscribe the translator to media.imported', () => {
+    const subscribers = TOPOLOGY.topics['media.imported']?.subscribers ?? [];
+    const names = subscribers.map((subscriber) => subscriber['name']);
+    expect(names).not.toContain('translator');
+    expect(names).toContain('jellyfin-refresh');
+  });
+
+  it('does not deliver subtitle.status to the legacy api webhook, while the topic stays valid', () => {
+    const topic = TOPOLOGY.topics['subtitle.status'];
+    expect(topic).toBeDefined();
+    expect(topic?.description?.trim()).not.toBe('');
+    const names = (topic?.subscribers ?? []).map((subscriber) => subscriber['name']);
+    expect(names).not.toContain('api-subtitle-status');
+  });
+
+  it('publishes subtitle.status from AniDeck, not from a translator hub producer', () => {
+    expect(TOPOLOGY.producers['translator']).toBeUndefined();
+    expect(TOPOLOGY.producers['sonarr']).toBeDefined();
+    expect(TOPOLOGY.producers['transmission']).toBeDefined();
   });
 });
 

@@ -8,11 +8,18 @@
 #   api series+release -> POST /api/v1/queue -> hub download.queued ->
 #   transmission-add -> Transmission -> torrent-done hook -> hub
 #   download.completed -> api importer -> library file -> media.imported ->
-#   jellyfin-refresh (Jellyfin indexes the file) + translator (PT-BR track injected) -> web
+#   jellyfin-refresh (Jellyfin indexes the file) -> web
+#
+# Translation is a control-plane job, not a media.imported side effect: the import enqueues a
+# `translation_jobs` row in the api, the scheduler submits POST /jobs to the translator executor,
+# the executor injects the PT-BR track in place and reports the outcome to the authenticated
+# callback; AniDeck marks the job done, records queue_item_translations and publishes
+# `subtitle.status` (source anideck). The E2E then proves the next playback answers ptbr/embedded
+# without live and that live /cues via AniDeck return translated cues.
 #
 # The fixture is a real 2 s MKV (testsrc video, silent audio, one embedded English subtitle
 # track). Without a video stream Jellyfin cannot index the file and without an English track the
-# translator skips it, so 64 KiB of zeros would keep this run green with both subscribers gone.
+# translator skips it, so 64 KiB of zeros would keep this run green with both consumers gone.
 #
 # Read-mostly by design: it boots the stack and only touches the sandbox
 # fixture (torrent, download file, queue rows). `--reset` wipes the sandbox
@@ -341,25 +348,34 @@ ok "executor ($EXECUTOR_IMAGE + $HUB_SCRIPTS_DIR list transmission-add)"
 # keep the bytes identical on every run, so the torrent infohash stays stable and this stays an
 # idempotency proof rather than a new torrent each time.
 fixture_subtitles() {
-	# The wording is deliberate: each line contains something a Portuguese translation has to keep
-	# (`onde`, `você`, `não`, `para`), which is what makes "the track exists but is still English"
-	# detectable without comparing against a second copy of the text.
+	# The wording is deliberate: the first lines contain something a Portuguese translation has to
+	# keep (`onde`, `você`, `não`, `para`), which is what makes "the track exists but is still
+	# English" detectable without comparing against a second copy of the text. Six prose lines are
+	# the minimum `subtitle_source.validate_content` accepts (five prose cues, >= 20% common EN).
 	cat >"$1" <<'EOF'
 1
-00:00:00,000 --> 00:00:00,500
+00:00:00,000 --> 00:00:00,330
 Where are you going now?
 
 2
-00:00:00,500 --> 00:00:01,000
+00:00:00,330 --> 00:00:00,660
 I am not ready yet.
 
 3
-00:00:01,000 --> 00:00:01,500
+00:00:00,660 --> 00:00:01,000
 This letter is for you.
 
 4
-00:00:01,500 --> 00:00:02,000
+00:00:01,000 --> 00:00:01,330
 Are you coming with me?
+
+5
+00:00:01,330 --> 00:00:01,660
+The train leaves at noon.
+
+6
+00:00:01,660 --> 00:00:02,000
+What do you want to do?
 EOF
 }
 
@@ -510,6 +526,10 @@ connection = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 print(connection.execute("SELECT coalesce(max(id), 0) FROM events").fetchone()[0])
 PY
 )
+# Snapshot the translation row before the import: a previous run leaves the same path behind, and
+# only a row whose updated_at moved can prove this run enqueued and completed the job.
+PREVIOUS_JOB_UPDATED_AT=$(sqlite3 "file:$API_DB?mode=ro" \
+	"SELECT coalesce(updated_at, '') FROM translation_jobs WHERE path = '$CONTAINER_PATH';" 2>/dev/null || true)
 
 queue_code=$(curl -sS -o "$TMP_DIR/grab.json" -w '%{http_code}' \
 	-X POST "$API_URL/api/v1/queue" -H 'content-type: application/json' \
@@ -821,6 +841,32 @@ PY
 	fail import "the hub has no media.imported event for download $QUEUE_ID"
 ok "import (queue $QUEUE_ID imported, $EXPECTED_PATH $IMPORT_PROOF, media.imported event $imported_event accepted)"
 
+# The importer enqueues the translation job right after the imported transition. Capture the fresh
+# row here (before the queue-stream and Jellyfin steps) so the E2E reports the lifecycle state it
+# first saw; the rest of the control-plane proof is step 10.
+deadline=$((SECONDS + 30))
+JOB_ID=
+JOB_INITIAL_STATUS=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	job_row=$(sqlite3 "file:$API_DB?mode=ro" \
+		"SELECT id || '|' || status || '|' || coalesce(updated_at, '') FROM translation_jobs WHERE path = '$CONTAINER_PATH';" 2>/dev/null || true)
+	if [ -n "$job_row" ]; then
+		IFS='|' read -r job_id_candidate job_status_candidate job_updated_at <<<"$job_row"
+		if [ -z "$PREVIOUS_JOB_UPDATED_AT" ] || [ "$job_updated_at" != "$PREVIOUS_JOB_UPDATED_AT" ]; then
+			JOB_ID=$job_id_candidate
+			JOB_INITIAL_STATUS=$job_status_candidate
+			break
+		fi
+	fi
+	sleep 1
+done
+[ -n "$JOB_ID" ] ||
+	fail translate "the import created no fresh translation_jobs row for $CONTAINER_PATH within 30s"
+case "$JOB_INITIAL_STATUS" in
+queued | running | done) ;;
+*) fail translate "translation job $JOB_ID started in unexpected status '$JOB_INITIAL_STATUS'" ;;
+esac
+
 # --- 8b. the queue stream carries state (T29.1) --------------------------------------
 # A connect reads the list, and the screen has no GET /api/v1/queue to fall back on: the row this
 # run imported has to arrive inside a `queue` frame, with its series title and the file it placed.
@@ -946,48 +992,111 @@ fi
 IFS='|' read -r JELLYFIN_ITEM_ID JELLYFIN_ITEM_PATH <<<"$jellyfin_item"
 ok "refresh (media.imported event $imported_event -> jellyfin-refresh delivered in ${REFRESH_ATTEMPTS:-1} attempt(s)${REFRESH_OUTPUT:+, command said '$REFRESH_OUTPUT'}; Jellyfin item $JELLYFIN_ITEM_ID at $JELLYFIN_ITEM_PATH)"
 
-# --- 10. subtitle translation (T13.4) ------------------------------------------------
-# The translator subscribes to the same event and injects the PT-BR track into the library file in
-# place, so the durable proof is the file: ffprobe on the host path reports the track. The log line
-# matters as much as the track — a subtitle could be a leftover — and the window starts before this
-# run touched the queue, so an OK line from an earlier run cannot prove this one.
-deadline=$((SECONDS + 60))
-translate_state=
-while [ "$SECONDS" -lt "$deadline" ]; do
-	curl -fsS "$HUB_URL/deliveries?topic=media.imported&limite=20" >"$TMP_DIR/imported-deliveries.json" 2>/dev/null || true
-	translate_state=$(python3 - "$TMP_DIR/imported-deliveries.json" "$imported_event" <<'PY' 2>/dev/null || true
+# --- 10. subtitle translation control plane (Task 12) --------------------------------
+# Translation is a control-plane job, not a `media.imported` side effect. Step 8 captured the
+# fresh `translation_jobs` row the importer created; here the whole path is proven: the scheduler
+# POSTs /jobs to the translator executor, the executor embeds the PT-BR track in place and
+# reports the outcome through the authenticated callback, AniDeck marks the job done, records
+# `queue_item_translations` and publishes `subtitle.status` (source anideck), the next playback
+# answers ptbr/embedded without live translation, and the player's live /cues go through AniDeck
+# and come back translated.
+
+# The retired translator subscriber is gone from the topology: this run's media.imported event
+# must not have a delivery row for it.
+curl -fsS "$HUB_URL/deliveries?topic=media.imported&limite=20" >"$TMP_DIR/imported-deliveries.json" 2>/dev/null || true
+if ! python3 - "$TMP_DIR/imported-deliveries.json" "$imported_event" <<'PY'
 import json, sys
 try:
     rows = json.load(open(sys.argv[1]))
 except Exception:
     rows = []
-for row in rows:
-    if row.get("event_id") != int(sys.argv[2]) or "translator" not in str(row.get("subscriber") or ""):
-        continue
-    print("%s|%s|%s" % (row.get("status"), row.get("attempts"), str(row.get("last_error") or "")[:160]))
-    break
+stale = [row for row in rows
+         if row.get("event_id") == int(sys.argv[2]) and "translator" in str(row.get("subscriber") or "")]
+if stale:
+    print("stale translator deliveries: %s" % [(r.get("subscriber"), r.get("status")) for r in stale],
+          file=sys.stderr)
+    sys.exit(1)
 PY
-)
-	[ "${translate_state%%|*}" = delivered ] && break
+then
+	fail translate "media.imported event $imported_event still has a translator delivery row (retired subscriber)"
+fi
+
+# Wait for the callback to finish the job: `translation_jobs.status = done` is the api's own
+# statement that the authenticated callback was accepted and the lease released.
+deadline=$((SECONDS + 180))
+JOB_ROW=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	JOB_ROW=$(sqlite3 "file:$API_DB?mode=ro" \
+		"SELECT status || '|' || coalesce(reason, '') || '|' || attempts || '|' || defer_count || '|' || coalesce(updated_at, '') FROM translation_jobs WHERE id = '$JOB_ID' AND path = '$CONTAINER_PATH';" 2>/dev/null || true)
+	case "${JOB_ROW%%|*}" in
+	done) break ;;
+	failed | skipped)
+		fail translate "translation job $JOB_ID ended as '${JOB_ROW%%|*}' ($(printf '%s' "$JOB_ROW" | cut -d'|' -f2-)) instead of done"
+		;;
+	esac
 	sleep 2
 done
-[ "${translate_state%%|*}" = delivered ] ||
-	fail translate "media.imported event $imported_event did not reach the translator subscriber within 60s (last state: ${translate_state:-no delivery row})"
-IFS='|' read -r _ TRANSLATE_ATTEMPTS _ <<<"$translate_state"
+[ "${JOB_ROW%%|*}" = done ] ||
+	fail translate "translation job $JOB_ID did not reach done within 180s (last row: ${JOB_ROW:-missing})"
+IFS='|' read -r _ JOB_REASON JOB_ATTEMPTS JOB_DEFERS JOB_UPDATED_AT <<<"$JOB_ROW"
+case "$JOB_REASON" in
+'' | fallback_lines=*) ;;
+*) fail translate "translation job $JOB_ID finished done with unexpected reason '$JOB_REASON'" ;;
+esac
+[ "$JOB_ATTEMPTS" = 0 ] && [ "$JOB_DEFERS" = 0 ] ||
+	fail translate "translation job $JOB_ID finished done with attempts=$JOB_ATTEMPTS defer_count=$JOB_DEFERS (expected a first-try success)"
+LEASE_ROWS=$(sqlite3 "file:$API_DB?mode=ro" "SELECT count(*) FROM translation_lease WHERE name = 'translator';" 2>/dev/null || true)
+[ "$LEASE_ROWS" = 0 ] ||
+	fail translate "translation_lease still holds the translator lease after job $JOB_ID finished done (rows: ${LEASE_ROWS:-query failed})"
+ok "translation job (import queued translation_jobs $JOB_ID, first seen '$JOB_INITIAL_STATUS', scheduler dispatched and callback marked it done at $JOB_UPDATED_AT; attempts 0, defer_count 0, lease released)"
 
-# Argos needs ~16 s for a real episode; this fixture has four lines, and the 120 s bound also covers
-# the first-run model load.
-deadline=$((SECONDS + 120))
+# The executor log proves POST /jobs arrived (JOB aceito with the job id), that it translated and
+# that the authenticated callback was accepted (HTTP 200). The log window starts before this run
+# touched the queue, so a line from an earlier run cannot prove this one.
+deadline=$((SECONDS + 30))
+JOB_LINE=
+OK_LINE=
+CALLBACK_LINE=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	translator_logs=$(docker logs --since "$RUN_STARTED_AT" anideck-sandbox-translator 2>&1) ||
+		fail translate "docker logs anideck-sandbox-translator failed (is the translator service running?)"
+	printf '%s\n' "$translator_logs" >"$TMP_DIR/translator.log"
+	if lines=$(python3 - "$TMP_DIR/translator.log" "$JOB_ID" "$FIXTURE_IMPORTED_NAME" <<'PY'
+import sys
+lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
+job_id, name = sys.argv[2], sys.argv[3]
+job = [line for line in lines if "JOB aceito" in line and job_id in line and name in line]
+ok = [line for line in lines if name in line and ("OK  (" in line or "OK (" in line)]
+callback = [line for line in lines
+            if "CALLBACK ok (HTTP 200)" in line and ("job=%s " % job_id) in (line + " ")]
+if not (job and ok and callback):
+    missing = [label for label, found in (("JOB aceito", job), ("OK", ok), ("CALLBACK ok", callback)) if not found]
+    print("missing translator log lines for job %s: %s" % (job_id, ", ".join(missing)), file=sys.stderr)
+    sys.exit(1)
+print("\n".join([job[-1].strip(), ok[-1].strip(), callback[-1].strip()]))
+PY
+	); then
+		{ IFS= read -r JOB_LINE; IFS= read -r OK_LINE; IFS= read -r CALLBACK_LINE; } <<<"$lines"
+		break
+	fi
+	sleep 2
+done
+[ -n "$JOB_LINE" ] && [ -n "$OK_LINE" ] && [ -n "$CALLBACK_LINE" ] ||
+	fail translate "the translator never logged JOB aceito / OK / CALLBACK ok for job $JOB_ID in this run's window (log tail: $(tail -5 "$TMP_DIR/translator.log" 2>/dev/null | tr '\n' '|'))"
+
+# Argos needs ~16 s for a real episode; this fixture has six lines, and the bound also covers the
+# first-run model load. The job row is already done, so the track is in place; poll briefly anyway.
+deadline=$((SECONDS + 30))
 pt_track_line=
 while [ "$SECONDS" -lt "$deadline" ]; do
 	pt_track_line=$(pt_track "$EXPECTED_PATH" || true)
 	[ -n "$pt_track_line" ] && break
-	sleep 3
+	sleep 2
 done
 if [ -z "$pt_track_line" ]; then
 	translator_tail=$(docker logs --since "$RUN_STARTED_AT" --tail 5 anideck-sandbox-translator 2>&1 |
 		tr '\n' '|' || true)
-	fail translate "$EXPECTED_PATH has no Portuguese subtitle track after 120s (subtitle tracks: $(ffprobe -v error -select_streams s -show_entries stream=index:stream_tags=language,title -of csv=p=0 "$EXPECTED_PATH" 2>/dev/null | tr '\n' ' ')); translator log tail: ${translator_tail:-unavailable}"
+	fail translate "$EXPECTED_PATH has no Portuguese subtitle track after 30s (subtitle tracks: $(ffprobe -v error -select_streams s -show_entries stream=index:stream_tags=language,title -of csv=p=0 "$EXPECTED_PATH" 2>/dev/null | tr '\n' ' ')); translator log tail: ${translator_tail:-unavailable}"
 fi
 IFS='|' read -r PT_INDEX PT_LANG PT_TITLE <<<"$pt_track_line"
 
@@ -1003,38 +1112,136 @@ case "$(printf '%s' "$PT_TEXT" | tr '[:upper:]' '[:lower:]')" in
 	;;
 esac
 PT_SAMPLE=$(awk 'NF && $0 !~ /^[0-9]+$/ && $0 !~ /-->/ && $0 !~ /^[0-9]{2}:/ {print; exit}' <<<"$PT_TEXT")
+ok "translate ($EXPECTED_PATH subtitle s:$PT_INDEX language '$PT_LANG' title '$PT_TITLE' reads in Portuguese ('$PT_SAMPLE'); executor: ${JOB_LINE}; ${CALLBACK_LINE})"
 
-# The track lands in the file before the translator finishes its own bookkeeping (it prints
-# `TRADUZINDO`, publishes `translating`, then says `OK`), so the first ffprobe hit can be a few
-# seconds ahead of the log line. Wait for the line instead of failing on that race: every other hop
-# in this script waits, and the OK is the proof the run happened rather than a leftover track.
+# The callback's local record is the queue row's translation chip: `queue_item_translations` keyed
+# by (download_id, file), and the same value exposed on GET /api/v1/queue/:id.
 deadline=$((SECONDS + 30))
-TRANSLATE_LINE=
-while [ -z "$TRANSLATE_LINE" ] && [ "$SECONDS" -lt "$deadline" ]; do
-	translator_logs=$(docker logs --since "$RUN_STARTED_AT" anideck-sandbox-translator 2>&1) ||
-		fail translate "docker logs anideck-sandbox-translator failed (is the translator service running?)"
-	printf '%s\n' "$translator_logs" >"$TMP_DIR/translator.log"
-	TRANSLATE_LINE=$(python3 - "$TMP_DIR/translator.log" "$FIXTURE_IMPORTED_NAME" <<'PY'
-import re, sys
-name = sys.argv[2]
-lines = [line for line in open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
-         if name in line]
-ok_lines = [line for line in lines if re.search(r"(^|\s)OK(\s|$)", line)]
-if not ok_lines:
-    print("no OK line for %s (lines mentioning it: %s)" % (name, " | ".join(lines[-2:]) or "none"),
-          file=sys.stderr)
-    sys.exit(1)
-print(ok_lines[-1].strip())
+QIT_ROW=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	QIT_ROW=$(sqlite3 "file:$API_DB?mode=ro" \
+		"SELECT status || '|' || coalesce(reason, '') || '|' || coalesce(translated_at, '') FROM queue_item_translations WHERE download_id = '$QUEUE_ID' AND file = '$CONTAINER_PATH';" 2>/dev/null || true)
+	[ -n "$QIT_ROW" ] && break
+	sleep 1
+done
+[ -n "$QIT_ROW" ] ||
+	fail translate "queue_item_translations has no row for download $QUEUE_ID / $CONTAINER_PATH after 30s"
+IFS='|' read -r QIT_STATUS QIT_REASON QIT_AT <<<"$QIT_ROW"
+[ "$QIT_STATUS" = ok ] ||
+	fail translate "queue_item_translations for download $QUEUE_ID is '$QIT_STATUS' ($QIT_REASON), expected ok"
+case "$QIT_REASON" in
+'' | fallback_lines=*) ;;
+*) fail translate "queue_item_translations ok row carries unexpected reason '$QIT_REASON'" ;;
+esac
+QUEUE_TRANSLATION=$(curl -fsS "$API_URL/api/v1/queue/$QUEUE_ID" 2>/dev/null | json_get translation.status 2>/dev/null || true)
+[ "$QUEUE_TRANSLATION" = ok ] ||
+	fail translate "GET /api/v1/queue/$QUEUE_ID reports translation.status '$QUEUE_TRANSLATION', expected ok"
+ok "queue_item_translations (download $QUEUE_ID / $CONTAINER_PATH -> ok at $QIT_AT; queue row translation.status=ok)"
+
+# AniDeck is now the producer of `subtitle.status`: the hub must hold the event with source
+# anideck (the legacy translator producer is gone from the topology).
+deadline=$((SECONDS + 30))
+SUBTITLE_EVENT_ID=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	SUBTITLE_EVENT_ID=$(python3 - "$HUB_DB" "$BASELINE_EVENT_ID" "$CONTAINER_PATH" <<'PY' 2>/dev/null || true
+import json, sqlite3, sys
+connection = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+rows = connection.execute(
+    "SELECT e.id, e.payload FROM events e JOIN topics t ON t.id = e.topic_id "
+    "WHERE t.name = 'subtitle.status' AND e.id > ? ORDER BY e.id",
+    (int(sys.argv[2]),),
+).fetchall()
+for event_id, payload in rows:
+    try:
+        data = json.loads(payload)
+    except Exception:
+        continue
+    if (data.get("source") == "anideck" and data.get("status") == "ok"
+            and data.get("file") == sys.argv[3] and data.get("path") == sys.argv[3]):
+        print(event_id)
+        break
 PY
-	) || TRANSLATE_LINE=
-	if [ -n "$TRANSLATE_LINE" ]; then
+)
+	[ -n "$SUBTITLE_EVENT_ID" ] && break
+	sleep 1
+done
+[ -n "$SUBTITLE_EVENT_ID" ] ||
+	fail translate "the hub has no subtitle.status ok event from AniDeck for $CONTAINER_PATH after 30s"
+ok "subtitle.status (hub stored event $SUBTITLE_EVENT_ID from AniDeck source=anideck status=ok for the fixture path)"
+
+# The next playback must serve the embedded PT-BR track directly, without asking for live
+# translation (`translated:false`, source embedded).
+deadline=$((SECONDS + 60))
+playback_ok=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	playback_code=$(curl -sS -o "$TMP_DIR/playback.json" -w '%{http_code}' \
+		"$API_URL/api/v1/queue/$QUEUE_ID/playback" 2>/dev/null || true)
+	if [ "$playback_code" = 200 ] && python3 - "$TMP_DIR/playback.json" <<'PY' >/dev/null 2>&1
+import json, sys
+data = json.load(open(sys.argv[1]))
+sub = data.get("subtitle") or {}
+track = sub.get("track") or {}
+if data.get("mode") != "file":
+    raise SystemExit("mode is %r, expected file" % data.get("mode"))
+if sub.get("state") != "ptbr" or sub.get("source") != "embedded" or sub.get("translated") is not False:
+    raise SystemExit("subtitle is %r, expected ptbr/embedded/translated=false" % sub)
+if not track:
+    raise SystemExit("subtitle.track is missing")
+PY
+	then
+		playback_ok=yes
 		break
 	fi
 	sleep 2
 done
-[ -n "$TRANSLATE_LINE" ] ||
-	fail translate "the translator never reported OK for $FIXTURE_IMPORTED_NAME in this run's log window"
-ok "translate (media.imported event $imported_event -> translator delivered in ${TRANSLATE_ATTEMPTS:-1} attempt(s); $EXPECTED_PATH subtitle s:$PT_INDEX language '$PT_LANG' title '$PT_TITLE' reads in Portuguese ('$PT_SAMPLE'); translator said: $TRANSLATE_LINE)"
+[ "$playback_ok" = yes ] ||
+	fail translate "GET /api/v1/queue/$QUEUE_ID/playback did not answer ptbr/embedded/translated=false within 60s (last HTTP ${playback_code:-?}: $(head -c 400 "$TMP_DIR/playback.json" 2>/dev/null || true))"
+PLAYBACK_TRACK=$(python3 - "$TMP_DIR/playback.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+sub = data["subtitle"]
+track = sub["track"]
+print("state=%s source=%s translated=%s track=s%s/%s/%s" % (
+    sub["state"], sub["source"], str(sub["translated"]).lower(),
+    track.get("index"), track.get("lang"), track.get("title")))
+PY
+)
+ok "playback ($PLAYBACK_TRACK — embedded PT-BR track served without live translation)"
+
+# Live /cues go through AniDeck (`POST /api/v1/translator/cues`) and reach the translator with
+# priority over batch work; the response echoes timing and carries the translated text.
+CUES_REQUEST="$TMP_DIR/cues-request.json"
+cat >"$CUES_REQUEST" <<'JSON'
+{"cues":[{"id":1,"start":0,"end":0.5,"text":"Where are you going now?"},{"id":2,"start":0.5,"end":1,"text":"I am not ready yet."}]}
+JSON
+cues_code=$(curl -sS --max-time 60 -o "$TMP_DIR/cues-response.json" -w '%{http_code}' \
+	-X POST "$API_URL/api/v1/translator/cues" -H 'content-type: application/json' \
+	--data-binary @"$CUES_REQUEST" 2>/dev/null || true)
+[ "$cues_code" = 200 ] ||
+	fail translate "POST /api/v1/translator/cues answered ${cues_code:-no response} (expected 200): $(head -c 300 "$TMP_DIR/cues-response.json" 2>/dev/null || true)"
+CUES_SAMPLE=$(python3 - "$TMP_DIR/cues-response.json" "$CUES_REQUEST" <<'PY'
+import json, re, sys
+response = json.load(open(sys.argv[1]))
+request = json.load(open(sys.argv[2]))
+cues = response.get("cues")
+if response.get("model") != "argos-en-pt":
+    raise SystemExit("model is %r, expected argos-en-pt" % response.get("model"))
+if not isinstance(cues, list) or len(cues) != len(request["cues"]):
+    raise SystemExit("expected %d cues, got %r" % (len(request["cues"]), cues))
+for source, translated in zip(request["cues"], cues):
+    for key in ("id", "start", "end"):
+        if translated.get(key) != source.get(key):
+            raise SystemExit("cue %r changed %s: %r != %r" % (source.get("id"), key, translated.get(key), source.get(key)))
+    text = translated.get("text") or ""
+    if not text.strip() or text == source["text"]:
+        raise SystemExit("cue %r was not translated: %r" % (source.get("id"), text))
+joined = " ".join((cue.get("text") or "") for cue in cues).lower()
+if not re.search(r"não|nao|você|voce|onde|para|está|esta|indo|agora", joined):
+    raise SystemExit("translated cues carry no Portuguese wording: %r" % joined)
+print(cues[0]["text"])
+PY
+) || fail translate "POST /api/v1/translator/cues returned invalid translated cues: $(head -c 300 "$TMP_DIR/cues-response.json" 2>/dev/null || true)"
+ok "live cues (POST /api/v1/translator/cues 200 via AniDeck -> translator, model argos-en-pt, 2 cues echoed with timing, first: '$CUES_SAMPLE')"
 
 # --- 11. web ------------------------------------------------------------------------
 WEB_HTML="$TMP_DIR/index.html"
@@ -1133,10 +1340,11 @@ ok "airing (activity airing-scan every 30 min, run event $AIRING_EVENT_ID 202, d
 # refreshed FINISHED state cannot make E03+ due and no indexer is ever asked.
 #
 # The title carries `[BD][1080p][x265][PT-BR]` on purpose (T18.6): the read path reprices every
-# stored row with the running rule, so a seeded `score 90` no longer survives — the scan would rank
-# this fixture by the 70 its own title earns and lose to the series' unnumbered BD packs (61, one
-# pool since T16.0). The marks are what make this release the genuine best for episode 2 (78 with
-# the episode context, 70 without it), and the row still proves the queue mechanics it exists for.
+# stored row with the running rule, so a seeded `score 90` no longer survives. Under the current
+# table the marks earn 86 for episode 2, while the fixture's 37-seeder BD season pack earns 91
+# (46 ptbr + 9 title + 12 seeders + 10 1080p + 6 av1 + 8 BD). Seeding the single-episode fixture
+# with 50 seeders (+22 instead of +4) makes it the genuine best (104), so the scan queues this
+# release; the row still proves the queue mechanics it exists for.
 FIXTURE_E02_NAME='[E2E] Yagate Kimi ni Naru - S01E02 [BD][1080p][x265][PT-BR][E2E0002].mkv'
 E02_GUID='e2e:t10.5:fixture-e02'
 E02_HOST_FILE="$SANDBOX_DOWNLOADS/anime/$FIXTURE_E02_NAME"
@@ -1163,13 +1371,13 @@ sqlite3 "$API_DB" <<SQL || fail auto-download "could not seed the E02 release ro
 .bail on
 .timeout 5000
 INSERT INTO releases (series_id, indexer, title, guid, info_hash, size, seeders, category, parsed, score, verdict, rejected_reason, reasons, fetched_at)
-SELECT $SERIES_ID, 'nyaa', '$FIXTURE_E02_NAME', '$E02_GUID', lower('$INFO_HASH_E02'), $RELEASE_SIZE, 5, '1_2',
+SELECT $SERIES_ID, 'nyaa', '$FIXTURE_E02_NAME', '$E02_GUID', lower('$INFO_HASH_E02'), $RELEASE_SIZE, 50, '1_2',
        '{"season":1,"episodes":[2],"resolution":"1080p","group":"E2E"}', 90, 'accepted', NULL, '[]',
        strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE NOT EXISTS (SELECT 1 FROM releases WHERE guid = '$E02_GUID');
 UPDATE releases
    SET series_id = $SERIES_ID, title = '$FIXTURE_E02_NAME', info_hash = lower('$INFO_HASH_E02'),
-       size = $RELEASE_SIZE, seeders = 5, verdict = 'accepted', rejected_reason = NULL
+       size = $RELEASE_SIZE, seeders = 50, verdict = 'accepted', rejected_reason = NULL
  WHERE guid = '$E02_GUID';
 DELETE FROM blocklist WHERE info_hash = lower('$INFO_HASH_E02');
 SQL

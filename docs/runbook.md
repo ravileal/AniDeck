@@ -10,9 +10,10 @@ go through the hub pipeline, under the central rule in `/home/ravi/AGENTS.md`
 (`## Deploy e publicação (ban global)`); the only documented exceptions are explicit operator
 authorization and the hub self-deploy (`hub-deploy.sh` with gate, snapshot and rollback).
 
-The stack is three real services — event-hub `ghcr.io/ravileal/event-hub:1.4.0`, `lscr.io/linuxserver/transmission`, and the Nest api — on their own ports, network
-and state. There is **no `web` service**: the api is the single HTTP ingress and serves the
-built web bundle itself.
+The stack runs real services — event-hub `ghcr.io/ravileal/event-hub:1.13.1`,
+`lscr.io/linuxserver/transmission`, the Nest api, the liveplay player, the stateless translator
+executor, and Jellyfin/Plex — on their own ports, network and state. There is **no `web`
+service**: the api is the single HTTP ingress and serves the built web bundle itself.
 
 **Rules this stack respects**
 
@@ -30,7 +31,9 @@ built web bundle itself.
 | web dev server | `127.0.0.1:8480` | – | Vite dev only; **no service in the stack** |
 | api | `127.0.0.1:8481` | 8481 | `/health`, `/config`, `/api/v1/*`, SPA at `/` |
 | jellyfin | `127.0.0.1:8496` | 8096 | library consumer; 8096 belongs to **prod**, never reuse it |
-| translator | not published | 8080 | webhook subscriber of `media.imported`; en→pt-BR on the imported file |
+| plex | `0.0.0.0:8497` | 32400 | library consumer; 32400 belongs to **prod**, never reuse it |
+| player | `0.0.0.0:8498` | 8080 | liveplay; token-gated (`X-Player-Token` / `?token=`); live cues go through AniDeck |
+| translator | not published | 8080 | stateless translation executor (`POST /jobs`, `POST /cues`, `GET /health`); en→pt-BR inside the library file, driven by the AniDeck control plane |
 | transmission RPC | `127.0.0.1:8491` | 9091 | no credentials → localhost only |
 | hub | `127.0.0.1:8495` | 8095 | `/health`, `/topics`, `/deliveries`, `/ingest`, `/metrics` |
 | transmission peer | not published | 51413/tcp+udp | torrent traffic stays inside compose |
@@ -43,7 +46,8 @@ built web bundle itself.
 | jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
 | downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` → `/downloads` |
 | library | `/mnt/hdd/anime-tracker-sandbox/animes` → `/animes` |
-| topology | `infra/sandbox/events.json` (14 topics, 2 producers, 7 subscribers, 2 activities) |
+| topology | `infra/sandbox/events.json` (15 topics, 2 producers, 9 subscribers, 3 activities) |
+| static ffmpeg/ffprobe | named volume `anideck-sandbox-ffmpeg-bin` → `/opt/ffmpeg` (populated by the `ffmpeg-tools` one-shot from the translator image; read-only in the player) |
 | done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (ro) |
 
 ## 2. Boot (sandbox dev/test)
@@ -63,9 +67,11 @@ curl -fsS http://127.0.0.1:8496/health
 those images the stack still boots, but `download.queued` deliveries fail with "image not found"
 and the translator container never becomes healthy. `sandbox-up.sh` creates `infra/sandbox/.env`
 from `.env.example` on first boot, seeds the Transmission settings template, creates the host
-directories, builds the translator image when the tag is missing, runs `docker compose up -d`,
-waits up to 90 s for the hub, provisions Jellyfin (`scripts/sandbox-jellyfin.sh`), waits for the
-jellyfin/translator health and prints the port map.
+directories, builds the translator image when the tag is missing, runs `docker compose up -d`
+(the `ffmpeg-tools` one-shot copies static `ffmpeg`/`ffprobe` into the player's read-only
+`/opt/ffmpeg` volume), waits up to 90 s for the hub, provisions Jellyfin
+(`scripts/sandbox-jellyfin.sh`), waits for the jellyfin/translator/player health and prints the
+port map.
 
 ### 2.0 After the rename (anime-tracker → AniDeck)
 
@@ -104,7 +110,7 @@ Expected tail of the first run:
 [sandbox-up] docker compose up -d
  Container anideck-sandbox-hub Started
  …
-[sandbox-up] hub healthy with 14 topics
+[sandbox-up] hub healthy with 15 topics
 [sandbox-jellyfin] waiting for Jellyfin on http://127.0.0.1:8496
 [sandbox-jellyfin]   wizard ja completado (admin existe)
 [sandbox-jellyfin]   biblioteca 'Animes' ja existe
@@ -114,7 +120,7 @@ Expected tail of the first run:
   transmission  http://127.0.0.1:8491  (RPC, no auth, localhost only)
   api           http://127.0.0.1:8481           (/health, /config, /api/v1/*, and the web bundle at /)
   jellyfin      http://127.0.0.1:8496          (library "Animes" -> /animes; admin from .env)
-  translator    -                                (container anideck-sandbox-translator: en->pt-BR on media.imported)
+  translator    -                                (container anideck-sandbox-translator: stateless en->pt-BR executor, POST /jobs + /cues)
   web           -                                (single ingress: served by the api; WEB_PORT 8480 is reserved for the Vite dev server)
   downloads     /mnt/hdd/anime-tracker-sandbox/downloads
   library       /mnt/hdd/anime-tracker-sandbox/animes
@@ -129,20 +135,23 @@ carry. `docker build -f apps/api/Dockerfile .` produces the same image, and the 
 service builds from that same file. First boot may take a few minutes while that image builds.
 Production deploy uses the image produced by the hub pipeline, never this local build.
 
-## 2.1 The import fan-out (Jellyfin)
+## 2.1 The import fan-out (library consumers)
 
 The api publishes **`media.imported`** when a file lands in the library for library consumers. In
-the sandbox that topic has the Jellyfin subscriber prod has:
+the sandbox that topic has the library refresh subscribers prod has:
 
 | Subscriber | Kind | What it proves |
 |---|---|---|
 | `jellyfin-refresh` | command → `jellyfin-refresh` in the disposable executor | `POST /Library/Refresh` on the sandbox Jellyfin, so the new episode appears without waiting for the periodic scan |
+| `plex-refresh` | command → `plex-refresh` in the disposable executor | `POST /Library/Sections/<id>/Refresh` on the sandbox Plex, so the new episode appears without waiting for the periodic scan |
 
 Translation is **not** a subscriber of `media.imported`: the importer enqueues one `translation_jobs`
 row per placed file directly in the translation control plane (§2.2), and the old `translator`
-webhook on that topic is retired. If a sandbox topology still lists `translator` under
-`media.imported` or logs `400 producer unknown` for `subtitle.status`, that topology predates the
-control plane; the sandbox topology update ships separately and is not the path to rely on.
+webhook on that topic is retired. The sandbox topology (`infra/sandbox/events.json`) already
+reflects that: `media.imported` keeps only the library consumers, and `subtitle.status` is
+published by AniDeck (`source:"anideck"`) with no hub subscriber. A `400 producer unknown` for
+`subtitle.status` means the hub booted with a topology older than the control plane; recreate the
+hub so it reconciles `events.json`.
 
 Prerequisites, all automated by `scripts/sandbox-up.sh` (re-runnable at any time):
 
@@ -242,54 +251,61 @@ hub does not answer. Measured output:
 
 ```
 == services ==
-NAMES                        STATUS                        PORTS
+NAMES                          STATUS                        PORTS
+anideck-sandbox-hub            Up About a minute (healthy)   127.0.0.1:8495->8095/tcp
+anideck-sandbox-player         Up About a minute (healthy)   0.0.0.0:8498->8080/tcp
 anideck-sandbox-transmission   Up About a minute (healthy)   51413/tcp, 51413/udp, 127.0.0.1:8491->9091/tcp
 anideck-sandbox-api            Up About a minute (healthy)   127.0.0.1:8481->8481/tcp
-anideck-sandbox-hub            Up About a minute (healthy)   127.0.0.1:8495->8095/tcp
+anideck-sandbox-translator     Up About a minute (healthy)   8080/tcp
+anideck-sandbox-plex           Up About a minute (healthy)   … 0.0.0.0:8497->32400/tcp
+anideck-sandbox-jellyfin       Up About a minute (healthy)   … 127.0.0.1:8496->8096/tcp
 
 == hub http://127.0.0.1:8495 ==
-health: {"ok":true,"version":"1.1.0"}
-topics: 14
+health: {"ok":true,"version":"1.13.1"}
+topics: 15
   - airing.scan: anideck-airing (webhook)
   - download.completed: anideck-api (webhook)
   - download.files-selected: transmission-select-files (command)
+  - download.progress: -
+  - download.progress.tick: anime-download-progress (command)
   - download.queued: transmission-add (command)
   - episode.grabbed: -
   - file.removed: transmission-remove (command)
   - file.renamed: -
   - media.added: -
-  - media.imported: translator (webhook), jellyfin-refresh (command)
+  - media.imported: jellyfin-refresh (command), plex-refresh (command)
   - series.removed: -
   - subtitle.status: -
+  - torrent.watchdog.tick: anideck-watchdog (webhook)
   - unclassified: -
-  - download.progress: -
-  - download.progress.tick: anime-download-progress (command)
 
 == hub activities ==
-activities: 2
-  - airing-scan: Airing scan, every 30 min, next run 2026-10-31T07:29:53.486886Z, active
-  - download-progress-tick: Download progress tick, every 15 s, next run 2026-10-31T07:30:00.000000Z, active
+activities: 3
+  - airing-scan: Airing scan, every 30 min, next run 2026-12-25T17:05:32.996786Z, active
+  - torrent-watchdog-tick: Torrent watchdog tick, every 60 s, next run 2026-12-25T16:36:46.245097Z, active
+  - download-progress-tick: Download progress tick, every 3 s, next run 2026-12-25T16:36:03.273324Z, active
 ```
 
-`version` is the `Cargo.toml` of the build, not the git tag: the local `event-hub:local` pin
-(needed by the 15 s `interval_seconds` until a release carries it) reports `1.1.0` while the
-released `ghcr.io/ravileal/event-hub:1.4.0` reports `1.4.0`. Trust `/activities` and `/topics`
-for what the hub can do, not that string.
+`version` is the `Cargo.toml` of the build, not the git tag. The sandbox pins
+`ghcr.io/ravileal/event-hub:1.13.1`, which carries `interval_seconds` (the 3 s progress tick and
+the 60 s watchdog) and reports `1.13.1`; the older `1.4.0` tag reports `1.4.0` and rejects
+`interval_seconds` at boot. Trust `/activities` and `/topics` for what the hub can do, not that
+string.
 
 ### 3.2 Health, topics and metrics by hand
 
 ```bash
 curl -fsS http://127.0.0.1:8495/health
-# {"ok":true,"version":"1.1.0"}
+# {"ok":true,"version":"1.13.1"}
 
 curl -s http://127.0.0.1:8495/topics | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
-# 14
+# 15
 
 curl -s http://127.0.0.1:8495/metrics
-# {"attempts_total":…,"deliveries":{…},"events_total":…,"proxied":{},"proxied_total":0,"subscribers":7,"topics":14}
+# {"attempts_total":…,"deliveries":{…},"events_total":…,"proxied":{},"proxied_total":0,"subscribers":9,"topics":15}
 ```
 
-`events_total` grows with every event; on a fresh DB it is 0. `/topics` must be back to 14
+`events_total` grows with every event; on a fresh DB it is 0. `/topics` must be back to 15
 after any reset — the hub provisions the topology from `events.json` on boot.
 
 ### 3.3 Only the sandbox listens; prod is untouched
@@ -378,17 +394,19 @@ sqlite3 -header -column infra/sandbox/data/hub/event-hub.db \
   "select e.id, t.name, e.received_em from events e join topics t on t.id=e.topic_id order by e.id desc limit 5;"
 ```
 
-After a completed E2E the newest rows are `media.added`, `download.queued`, `episode.grabbed`,
-`download.completed`, `media.imported`.
+After a completed E2E the newest rows include `download.queued`, `download.completed`,
+`media.imported`, `airing.scan`, `subtitle.status` (source `anideck`) and the periodic
+`download.progress.tick`/`torrent.watchdog.tick` activity events.
 
 ### 3.6 The scheduled activities
 
 Nothing on the host schedules anything: the topology declares the activities and the hub fires
 them. `airing-scan` asks the api for airing state every 30 min; `download-progress-tick` publishes
-a tick on `download.progress.tick` every 15 s, and its `command` (`anime-download-progress`, from
+a tick on `download.progress.tick` every 3 s, and its `command` (`anime-download-progress`, from
 the media-stack executor image) samples the client and republishes a snapshot on
 `download.progress` — **only while that topic has a consumer**, so an idle sandbox costs one
-disposable container per 15 s and no RPC. `sandbox-status.sh` prints both under
+disposable container per 3 s and no RPC; `torrent-watchdog-tick` publishes
+`torrent.watchdog.tick` every 60 s (§3.7). `sandbox-status.sh` prints all three under
 `== hub activities ==`; by hand:
 
 ```bash
@@ -404,7 +422,7 @@ curl -s '127.0.0.1:8495/deliveries?topic=airing.scan&limite=20'
 curl -N 'http://127.0.0.1:8495/stream?topic=download.progress'
 ```
 
-The list answers `{"activities":[…],"total":2}` and the row that matters is, trimmed to the
+The list answers `{"activities":[…],"total":3}` and the row that matters is, trimmed to the
 stable fields:
 
 ```json
@@ -415,7 +433,7 @@ stable fields:
 ```
 
 - **Run now** publishes the event immediately and answers `202` with the run — that is what E2E
-  step 10 uses instead of waiting for a slot.
+  step 12 uses instead of waiting for a slot.
 - **What a run does:** it refreshes the airing columns and, for every monitored series with
   `auto_download` on, queues the due episodes through the same `GrabService` as the download
   button (at most 5 per run, 6 h of rest after a run that queued nothing).
@@ -572,12 +590,15 @@ docker exec anideck-sandbox-transmission sh -c 'transmission-remote 127.0.0.1:90
 ## 6. End-to-end proof
 
 `scripts/e2e-sandbox.sh` is the acceptance gate for the whole pipeline. It boots or validates
-the stack and walks one deterministic 64 KiB torrent through every hop, asserting each one:
+the stack and walks one deterministic 2 s MKV fixture through every hop, asserting each one:
 ports + compose health, hub health/topics, executor image, fixture torrent, series + seeded
 release, `POST /api/v1/queue`, the hub `transmission-add` delivery, Transmission, the done
-hook, the api importer, the library file and sha256, `media.imported`, the web bundle, and — as
-the closing step — the `airing-scan` activity run on demand, whose `airing.scan` delivery has to
-end `delivered` against the api.
+hook, the api importer, the library file, `media.imported`, Jellyfin refresh, the translation
+control plane (job enqueued, scheduler `POST /jobs`, embedded PT-BR track, callback `done`,
+`queue_item_translations`, `subtitle.status` from AniDeck, next playback `ptbr/embedded`,
+live `/cues` through AniDeck), the web bundle, and the `airing-scan` activity run on demand,
+whose `airing.scan` delivery has to end `delivered` against the api and whose auto-download
+queues and imports episode 2.
 
 ```bash
 bash scripts/e2e-sandbox.sh          # clean run; removes the fixture, keeps the library
@@ -589,32 +610,41 @@ Flags: `--keep` leaves the fixture torrent and download file for inspection; `--
 (default) removes them and never touches the library; `--reset` wipes `sandbox/data`, the
 downloads and the library before booting.
 
-Measured (second, warm run):
+Measured (`--reset` run, 2026-12-25, hub 1.13.1 / player v0.6.20):
 
 ```
 ok: ports (hub 8495, transmission 8491, api 8481 listening; compose healthy)
 ok: hub (/health 200, /topics has download.queued + download.completed)
-ok: executor (hub-executor:local lists transmission-add)
-ok: fixture (64 KiB torrent 433f420bb21601ae357c3add65d937f8fbdfcac1, tracker http://127.0.0.1:8491/announce)
+ok: executor (hub-executor:local + /home/ravi/projects/media-stack/executor/scripts list transmission-add)
+ok: fixture (real MKV 9325 bytes: video+audio+eng subtitle, torrent dd6a58745f15da72da27bdad3342f9b77fff621b, tracker http://127.0.0.1:8491/announce)
 ok: seed (series 1 "Yagate Kimi ni Naru", release 1 guid e2e:t8.1:fixture)
-ok: queue (202 queue item 466bcc62-b8ee-43c7-b8b7-5255ea306e23, transmission-add delivered event 6, torrent 433f420bb21601ae357c3add65d937f8fbdfcac1 present)
-ok: completion (torrent 100%, done hook stored download.completed event 8)
-ok: import (queue 466bcc62-b8ee-43c7-b8b7-5255ea306e23 imported, /mnt/hdd/anime-tracker-sandbox/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv sha256 de2f256064a0…, media.imported event 9 accepted)
+ok: queue (202 queue item 783d1e7f-87f8-46c5-ac0a-6cbb0f0b7269, transmission-add delivered event 8, torrent dd6a58745f15da72da27bdad3342f9b77fff621b present)
+ok: queue stream (200 text/event-stream + x-accel-buffering: no, ready, hub live, publish 202 -> connected client got progress 42.7, late client got snapshot 42.7 before any progress; rows: 2 queue frames, first with 1 rows (== GET /api/v1/queue) carrying download 783d1e7f-87f8-46c5-ac0a-6cbb0f0b7269, a write pushed revision 3)
+ok: completion (torrent 100%, done hook stored download.completed event 13)
+ok: import (queue 783d1e7f-87f8-46c5-ac0a-6cbb0f0b7269 imported, /mnt/hdd/anime-tracker-sandbox/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv identical video+audio packets (the translator had already added the 3|por|PT-BR track), media.imported event 14 accepted)
+ok: queue state (a fresh connect streamed download 783d1e7f-87f8-46c5-ac0a-6cbb0f0b7269 as 'imported' for Yagate Kimi ni Naru, with its library file — no GET /api/v1/queue involved)
+ok: refresh (media.imported event 14 -> jellyfin-refresh delivered in 1 attempt(s), command said '2026-12-25 16:35:17 event=Download series=Yagate Kimi ni Naru refresh_http=204'; Jellyfin item e969000e608a93b506239eca75dadfea at /animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv)
+ok: translation job (import queued translation_jobs 781fcc8e-8aef-4d31-873d-793ddaa9cbb8, first seen 'running', scheduler dispatched and callback marked it done at 2026-12-25T16:35:19.227Z; attempts 0, defer_count 0, lease released)
+ok: translate (... subtitle s:3 language 'por' title 'PT-BR' reads in Portuguese ('Aonde você vai agora?'); executor: ... JOB aceito ... 781fcc8e-... ...; ... CALLBACK ok (HTTP 200) job=781fcc8e-... status=ok)
+ok: queue_item_translations (download 783d1e7f-... / /animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv -> ok at 2026-12-25T16:35:19.230Z; queue row translation.status=ok)
+ok: subtitle.status (hub stored event 18 from AniDeck source=anideck status=ok for the fixture path)
+ok: playback (state=ptbr source=embedded translated=false track=s3/por/PT-BR — embedded PT-BR track served without live translation)
+ok: live cues (POST /api/v1/translator/cues 200 via AniDeck -> translator, model argos-en-pt, 2 cues echoed with timing, first: 'Aonde você vai agora?')
 ok: web (GET / 200 with the app shell, /library 200, library payload contains "Yagate Kimi ni Naru")
-[e2e] cleaned the fixture torrent and its download file (library kept)
+ok: airing (activity airing-scan every 30 min, run event 23 202, delivery 19 anideck-airing delivered in 1 attempt(s), api http 200)
+ok: auto-download (activity run event 24 202, queue 581e97cd-ff2d-4468-b292-f3937f1fdc72 from the scan, torrent 921353f9a59826363a86bb3bbe86eccffcecbac5 added, imported /mnt/hdd/anime-tracker-sandbox/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E02 - Episode 2.mkv, second run queued 0)
+[e2e] cleaned the fixture torrents and their download files (library kept)
 E2E: PASS
 ```
 
+(The long lines above are abbreviated with `...`; the script prints the full job ids, paths
+and executor log lines.)
+
 The second run creates a new queue row (an `imported` row is not "active", so the grab is not
 a replay) but reuses the same series, release guid and target file: no duplicate torrent, no
-duplicate library file, the sha256 still matches, and the pipeline is green.
-
-The `airing` step above is not in that transcript yet: it needs the api's `airing.scan`
-subscriber route in the `anideck-api:local` image the stack runs, so against an api image
-without it the run reaches `E2E: FAIL airing` carrying the delivery's own state and `last_error`
-(a `404` and then `permanent_failure` after three attempts). The topology half of the step —
-`airing-scan` present, `interval_minutes: 30`, `POST /activities/airing-scan/run` → `202` — is
-already assertable and passes.
+duplicate library file, and the pipeline is green. The translator leaves the embedded PT-BR
+track in the library file from the first run, so the import byte comparison falls back to the
+video/audio packet hash plus the PT-BR track proof.
 
 Why the completion is real without a peer: the hub's `transmission-add` first adds the magnet
 (title = infohash, no metainfo). The script then re-adds the same infohash as a `.torrent`
@@ -679,7 +709,7 @@ docker run --rm -v "$PWD/infra/sandbox/data:/d" node:26-slim sh -c 'find /d -min
 wipe, boot) and then runs the E2E, ending in `E2E: PASS`; that is the simplest reproducible
 reset.
 
-After any reset, `/topics` must list 14 again. The hub provisions the topology from
+After any reset, `/topics` must list 15 again. The hub provisions the topology from
 `events.json` on boot, so an empty DB is not an empty hub.
 
 ## 9. Rebuild images (sandbox dev/test only)
@@ -781,8 +811,8 @@ applying anything to prod.
 | Item | Value |
 |---|---|
 | compose file | `infra/sandbox/docker-compose.yml` (project `anideck-sandbox`, network `anideck-sandbox-net`) |
-| topology | `infra/sandbox/events.json` (14 topics, 2 producers, 7 subscribers, 2 activities) |
-| hub image | `event-hub:local` in `.env` (the 15 s `interval_seconds` is not in a released tag; default is `ghcr.io/ravileal/event-hub:1.4.0`) |
+| topology | `infra/sandbox/events.json` (15 topics, 2 producers, 9 subscribers, 3 activities) |
+| hub image | `ghcr.io/ravileal/event-hub:1.13.1` in `.env` (carries `interval_seconds`: 3 s progress tick, 60 s watchdog) |
 | api image | `anideck-api:local` (sandbox dev/test only, `docker compose build api`; prod deploy by hub pipeline) |
 | executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |
 | hub DB | `infra/sandbox/data/hub/event-hub.db` |

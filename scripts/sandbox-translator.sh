@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# sandbox-translator.sh — build (or inspect) the subtitle translator image the sandbox hub
-# delivers `media.imported` to (task T13.3).
+# sandbox-translator.sh — build (or inspect) the subtitle translator executor image the sandbox
+# stack runs (stateless: the AniDeck control plane submits `POST /jobs` and the player's live
+# cues arrive through AniDeck's `/api/v1/translator/cues`; task T13.3 / translation control plane).
 #
 # The sandbox compose declares the service by tag (`TRANSLATOR_IMAGE`, default
 # `translator:latest`) and never by a cross-repo build context, because that Dockerfile
@@ -51,7 +52,7 @@ build() {
 	docker build -t "$IMAGE" -f "$MEDIA_STACK_DIR/translator/Dockerfile" "$MEDIA_STACK_DIR"
 	# The build ends on a smoke test that translates a real sentence; a broken engine fails the
 	# build instead of shipping.
-	log "done: $IMAGE (the hub picks it up on the next media.imported delivery)"
+	log "done: $IMAGE (the sandbox stack picks it up on the next container recreate)"
 }
 
 case "$ACTION" in

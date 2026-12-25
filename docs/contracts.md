@@ -1389,8 +1389,9 @@ has no synopsis; the refresh never clears a stored one.
 (`TEXT NULL`) together with `series.description_translated_at` (ISO-8601 UTC, internal — not part of
 the DTO). The original `description` is preserved verbatim as the fallback: when `descriptionPt` is
 `null` the screens print `description`, so a translator outage never blanks the synopsis. Translation
-reuses the translator through the executor client (`POST {TRANSLATOR_URL}/cues`, one text cue, the
-same contract the player's live subtitles use through AniDeck) and runs inside the metadata refresh,
+reuses the translator through `TranslatorClient` (`apps/api/src/series/series.translation.ts`;
+`POST {TRANSLATOR_URL}/cues`, one text cue, the same contract the player's live subtitles use
+through AniDeck) and runs inside the metadata refresh,
 after the original write: it translates when the original changed or no translation exists yet, skips
 an unchanged original that already has one, and clears a stale translation when the original changed
 but the translator did not answer. A translator failure never fails the refresh.

@@ -1,9 +1,10 @@
 # Sandbox stack (task T0.2)
 
 An isolated, bootable copy of the AniDeck runtime for development and tests: the **real**
-event hub (`ghcr.io/ravileal/event-hub:1.4.0`) plus a **real**
-Transmission, on ports and paths that touch nothing else on this box. `api` and `web`
-exist only as commented placeholders — they are built in later phases (P1/P7).
+event hub (`ghcr.io/ravileal/event-hub:1.13.1`), Transmission, Jellyfin/Plex library consumers,
+the liveplay player, the stateless translation executor and the Nest api, on ports and paths
+that touch nothing else on this box. There is no separate `web` service: the api serves the
+built bundle as the single HTTP ingress.
 
 This sandbox is dev/test only, never the deploy path. Production deploy and publish go
 through the hub pipeline; the central rule is in `/home/ravi/AGENTS.md`
@@ -20,11 +21,12 @@ Full operational instructions (boot, verify, reset, troubleshooting) live in
 |---|---|---|---|
 | hub | `127.0.0.1:8495` | 8095 | `/health`, `/topics`, `/deliveries`, `/ingest?origem=` |
 | transmission | `127.0.0.1:8491` | 9091 | RPC, no credentials → localhost only |
-| api | `127.0.0.1:8481` | 8481 | placeholder, phase P1 |
+| api | `127.0.0.1:8481` | 8481 | Nest api + single HTTP ingress (`/health`, `/config`, `/api/v1/*`, SPA at `/`) |
 | jellyfin | `127.0.0.1:8496` | 8096 | library consumer; `JELLYFIN_PORT`, never 8096 on the host (prod owns it) |
+| plex | `0.0.0.0:8497` | 32400 | library consumer; `PLEX_PORT` |
 | player | `0.0.0.0:8498` | 8080 | liveplay: plays a torrent while it downloads; token-gated (`X-Player-Token` / `?token=`) |
-| translator | not published | 8080 | webhook subscriber of `media.imported`; en→pt-BR inside the imported file |
-| web | `127.0.0.1:8480` | 8480 | placeholder, phase P7 |
+| translator | not published | 8080 | stateless translation executor (`POST /jobs`, `POST /cues`, `GET /health`); en→pt-BR inside the library file, driven by the AniDeck control plane |
+| web | `127.0.0.1:8480` | 8480 | Vite dev only; no web service in the stack |
 
 Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex),
 8989 (sonarr), 9091 (prod transmission), 8095 (prod hub).
@@ -37,6 +39,7 @@ Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex)
 | transmission config | `infra/sandbox/data/transmission/` (git-ignored) |
 | jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
 | player HLS scratch | named volume `anideck-sandbox-player-hls` → `/tmp/hls` (disposable: `docker volume rm`) |
+| static ffmpeg/ffprobe | named volume `anideck-sandbox-ffmpeg-bin` → `/opt/ffmpeg` (populated by the `ffmpeg-tools` one-shot from the translator image; read-only in the player) |
 | downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` → `/downloads` in the container, `download-dir = /downloads/anime` |
 | library | `/mnt/hdd/anime-tracker-sandbox/animes` → `/animes` |
 
@@ -62,13 +65,16 @@ own `download-dir`, not in a `/downloads/incomplete` the player does not mount) 
 pair the media-stack `setup.sh` applies when `PLAYER=1`.
 
 The image is a **published release**, not a build of the checkout: the service resolves as
-`${PLAYER_IMAGE:-ghcr.io/ravileal/liveplay}:${PLAYER_VERSION:-0.1.0}` and the same tag is handed to
-the container as `PLAYER_VERSION`, so `GET /api/health` names the release that is running
-(`{"ok":true,"version":"0.1.0","contract":1}`). Upgrading, pinning and checking:
+`${PLAYER_IMAGE:-ghcr.io/ravileal/liveplay}:${PLAYER_VERSION:-v0.6.20}` and the same tag is handed
+to the container as `PLAYER_VERSION`, so `GET /api/health` names the release that is running
+(`{"ok":true,"version":"v0.6.20","contract":1}`). The published image carries no ffmpeg; the
+`ffmpeg-tools` one-shot copies the translator image's static `ffmpeg`/`ffprobe` into the shared
+`ffmpeg-bin` volume, and the player mounts it read-only at `/opt/ffmpeg` (`FFMPEG_BIN`,
+`FFPROBE_BIN`). Upgrading, pinning and checking:
 
 ```bash
-PLAYER_VERSION=0.2.0 docker compose --env-file .env up -d player   # sandbox dev/test only; sobe a versão X.Y.Z
-bash scripts/check-player-contract.sh                              # player contract ok: v0.2.0 (contract 1)
+PLAYER_VERSION=v0.6.20 docker compose --env-file .env up -d player   # sandbox dev/test only; sobe a versão X.Y.Z
+bash scripts/check-player-contract.sh                                # player contract ok: v0.6.20 (contract 1)
 ```
 
 Those two commands are sandbox dev/test only; production player upgrades deploy through
@@ -86,19 +92,20 @@ The player is token-gated: `scripts/sandbox-up.sh` generates `PLAYER_TOKEN` (48 
 `.env` on the first run and never prints it; compose hands the same value to the api, which sends
 it as `X-Player-Token` and appends it as `?token=` in the URL the web receives — so the browser
 never holds the secret. Live subtitle translation is `TRANSLATOR_MODE=http`: the player posts the
-cues to the `translator` service (`POST /cues`), it does not load the Argos model itself. The api
-answers `503 player_disabled` only when `PLAYER_ENABLED=0`; with the player enabled but not yet up
-the playback route answers `502`, never a boot-blocking `depends_on`.
+cues to AniDeck (`POST /api/v1/translator/cues`, `PLAYER_TRANSLATOR_URL`), which forwards them to
+the `translator` executor with priority over batch work; the player does not load the Argos model
+itself. The api answers `503 player_disabled` only when `PLAYER_ENABLED=0`; with the player enabled
+but not yet up the playback route answers `502`, never a boot-blocking `depends_on`.
 
 ## Event topology (`events.json`)
 
-Fourteen topics, reconciled into the hub DB on every boot (`--config-prune`, so a subscriber
+Fifteen topics, reconciled into the hub DB on every boot (`--config-prune`, so a subscriber
 removed from the file is retired instead of retried forever):
 
 `episode.grabbed`, `file.removed`, `file.renamed`, `media.added`, `media.imported`,
 `series.removed`, `subtitle.status`, `unclassified` (the prod set) plus
-**`download.queued`**, **`download.completed`**, **`download.progress`** and
-**`download.progress.tick`**.
+**`download.queued`**, **`download.completed`**, **`download.progress`**,
+**`download.progress.tick`**, **`torrent.watchdog.tick`** and **`airing.scan`**.
 
 Producers:
 
@@ -107,7 +114,7 @@ Producers:
 - `transmission` — plan §5 verbatim: selector `/event`, route `torrent-done →
   download.completed`, fields `event`, `info_hash`, `name`, `dir`, `download_id`.
 
-Subscribers: eight. `transmission-add` on `download.queued` — `kind: command`,
+Subscribers: nine. `transmission-add` on `download.queued` — `kind: command`,
 `command: /scripts/transmission-add.sh`, `timeout_ms: 120000`. It is delivered by the
 hub's disposable executor container, exactly like prod's `prioritize-episodes`; the
 script itself is built by media-stack T5.1, not here. `transmission-remove` on
@@ -120,20 +127,24 @@ exits 0.
 `download.completed` — `kind: webhook` to
 `http://api:8481/api/v1/events/download.completed`, with the sandbox-only secret
 `sandbox-secret` (the hub does not interpolate env; prod uses its own secret via `.env`).
-`translator` on `media.imported` — `kind: webhook` to `http://translator:8080/events` (the
-service injects a pt-BR subtitle track into the imported file when it has English and no
-Portuguese). `jellyfin-refresh` on `media.imported` — `kind: command`, the same command prod
-runs, which calls `POST /Library/Refresh` on the sandbox Jellyfin; it needs `JELLYFIN_URL` and
+`jellyfin-refresh` and `plex-refresh` on `media.imported` — `kind: command`, the same commands prod
+runs, which call the media servers' library refresh; `jellyfin-refresh` needs `JELLYFIN_URL` and
 `JELLYFIN_API_KEY` both in the hub and in the `--executor-env` list, which is exactly how the
-compose passes them. `anime-download-progress` on `download.progress.tick` — `kind: command`,
-the media-stack sampler: the activity `download-progress-tick` publishes the tick every 15 s and
+compose passes them. Translation is **not** a subscriber here: the api importer enqueues a
+`translation_jobs` row and the translation control plane drives the stateless `translator`
+executor (`POST /jobs`), which reports back to the api callback; AniDeck publishes
+`subtitle.status` (`source:"anideck"`), so that topic has no hub subscriber.
+`anideck-watchdog` on `torrent.watchdog.tick` — `kind: webhook` to the api.
+`anideck-airing` on `airing.scan` — `kind: webhook` to the api.
+`anime-download-progress` on `download.progress.tick` — `kind: command`,
+the media-stack sampler: the activity `download-progress-tick` publishes the tick every 3 s and
 the command reads the client and republishes a snapshot on `download.progress`, but **only while
 that topic has a consumer** (a declared subscriber there or a live SSE connection), so an idle
-sandbox pays one container per 15 s and nothing else.
+sandbox pays one container per 3 s and nothing else.
 
-`interval_seconds` (the 15 s tick) is in the event-hub build from media-stack HEAD, not in a
-released tag: the sandbox `.env` therefore pins `HUB_IMAGE=event-hub:local`, built from the
-event-hub checkout. `.env.bak-hub-local` keeps the previous pin for a rollback.
+`interval_seconds` (the 3 s tick and the 60 s watchdog) ships in the released
+`ghcr.io/ravileal/event-hub:1.13.1` that `.env.example` pins; older tags such as `1.4.0` reject
+`interval_seconds` at boot.
 
 Deliberate difference from prod: prod's Sonarr-coupled command subscribers
 (`prioritize-episodes`, `progressive-import`, `license-br`) are **not** copied into the
@@ -157,7 +168,7 @@ api publishes download.queued ──▶ hub ──▶ transmission-add (executor
 
 ## Notes on the image contract
 
-- event-hub 1.4.0 parses **CLI flags only** — it does not read `EVENTS_FILE`/`DATA_DIR`
+- the released event-hub parses **CLI flags only** — it does not read `EVENTS_FILE`/`DATA_DIR`
   from the environment. The compose service therefore sets those environment variables
   (the documented contract, visible in `docker inspect`) *and* passes the same values as
   `--config` / `--db` / `--executor-image`. Both sides interpolate the same compose
