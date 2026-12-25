@@ -121,7 +121,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     pending: pending ?? null,
     subfocusRef,
     leaveToLibrary,
-    applySituation: situation.applySituation,
+    toggleMonitoring: situation.toggleMonitoring,
     removeSeriesNow: removal.removeSeriesNow,
     downloadOnly: actions.downloadOnly,
     activateRow: actions.activateRow,

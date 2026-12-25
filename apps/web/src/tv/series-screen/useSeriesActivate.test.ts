@@ -38,7 +38,7 @@ const setup = (
 ) => {
   const handlers = {
     leaveToLibrary: vi.fn(),
-    applySituation: vi.fn(),
+    toggleMonitoring: vi.fn(),
     removeSeriesNow: vi.fn(),
     downloadOnly: vi.fn().mockResolvedValue(undefined),
     activateRow: vi.fn(),
@@ -73,12 +73,12 @@ describe('useSeriesActivate', () => {
     expect(screen.removeSeriesNow).toHaveBeenCalledTimes(1);
   });
 
-  it('applies the situation the chip stop names, and nothing for a stop with no chip', () => {
+  it('toggles monitoring on the chip stop, and nothing for a stop with no chip', () => {
     const screen = setup();
     screen.activate({ row: CHIP_ROW, index: 0 });
-    expect(screen.applySituation).toHaveBeenCalledWith('downloading');
+    expect(screen.toggleMonitoring).toHaveBeenCalledTimes(1);
     screen.activate({ row: CHIP_ROW, index: 9 });
-    expect(screen.applySituation).toHaveBeenCalledTimes(1);
+    expect(screen.toggleMonitoring).toHaveBeenCalledTimes(1);
   });
 
   it('swallows the OK of a removal-owned row — the notice offers no press (T85)', () => {

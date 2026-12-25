@@ -28,8 +28,8 @@ const renderEdge = (): void => {
       <TvStageProvider>
         <section data-tv-series>
           <div className="tv-series-chips">
-            <button type="button" data-tv-card data-card-id="situation:paused" data-focused="true">
-              Pausado
+            <button type="button" data-tv-card data-card-id="situation:monitor" data-focused="true">
+              Monitorando
             </button>
           </div>
           <ul data-tv-shelf>
@@ -52,7 +52,7 @@ afterEach(cleanup);
 describe('TvRailEdge', () => {
   it('hands a ← from the facts column to the rail, and leaves the season its own arrows', () => {
     renderEdge();
-    const chip = screen.getByText('Pausado');
+    const chip = screen.getByText('Monitorando');
     const episode = screen.getByText('Episódio');
 
     expect(fireEvent.keyDown(chip, { key: 'ArrowLeft' })).toBe(false);
@@ -61,7 +61,7 @@ describe('TvRailEdge', () => {
 
   it('gives the focus back to the card the ring paints when the rail returns', () => {
     renderEdge();
-    const chip = screen.getByText('Pausado');
+    const chip = screen.getByText('Monitorando');
     expect(document.activeElement).not.toBe(chip);
 
     fireEvent.click(screen.getByTestId('rail-arrow'));

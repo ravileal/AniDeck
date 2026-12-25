@@ -41,8 +41,8 @@ test('the active series chip has no border; the inactive one keeps its reserved 
   await mount(
     page,
     SERIES_CSS,
-    '<button class="tv-series-chip" data-active="true">Automático</button>' +
-      '<button class="tv-series-chip" data-active="false">Monitorando</button>',
+    '<button class="tv-series-chip" data-active="true">Monitorando</button>' +
+      '<button class="tv-series-chip" data-active="false">Monitorar</button>',
   );
 
   expect(await borderTopOf(page, '.tv-series-chip[data-active="true"]')).toBe('0px none');

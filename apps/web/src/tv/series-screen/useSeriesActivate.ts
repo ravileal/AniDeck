@@ -6,18 +6,16 @@ import type { TvEpisodeRow } from '../episode/row';
 import type { PendingState } from './pending';
 import type { TvChip } from '../tvSeriesScreen';
 import { BACK_ROW, CHIP_ROW, REMOVE_ROW } from '../tvSeriesScreen';
-import type { SeriesSituation } from '../seriesNavigation';
 import type { TvFocus } from '../useTvFocus';
-import { situationAt } from './screenData';
 
 /**
  * The OK of the screen, and the click (T40 §1, T70, T83 §1, T87): one stop, one verb. The ring names
- * the stop and this table says what it means — leave, remove, change the situation, undo, download
+ * the stop and this table says what it means — leave, remove, toggle monitoring, undo, download
  * from an entered corner, play, ask the API for an episode it has no answer for, or (a failure)
  * open the dialog that explains the reason.
  */
 export interface SeriesActivateOptions {
-  /** The situation chips, in ring order. */
+  /** The monitor toggle, in ring order. */
   chips: readonly TvChip[];
   /** Every row of the season, in display order — the season is the last row of the ring. */
   rows: readonly TvEpisodeRow[];
@@ -28,7 +26,7 @@ export interface SeriesActivateOptions {
   /** The entered corner, read through the ref so a key that lands late sees the live entry. */
   subfocusRef: RefObject<RowSubfocus | null>;
   leaveToLibrary: () => void;
-  applySituation: (situation: SeriesSituation) => void;
+  toggleMonitoring: () => void;
   removeSeriesNow: () => void;
   downloadOnly: (row: TvEpisodeRow) => Promise<void>;
   activateRow: (row: TvEpisodeRow) => void;
@@ -90,7 +88,7 @@ function runRow(
 export function useSeriesActivate(
   options: SeriesActivateOptions,
 ): (focus: TvFocus, source?: ActivateSource) => void {
-  const { chips, rows, removalKey, subfocusRef, leaveToLibrary, applySituation } = options;
+  const { chips, rows, removalKey, subfocusRef, leaveToLibrary, toggleMonitoring } = options;
 
   const verbs: StopVerbs = {
     /**
@@ -117,13 +115,12 @@ export function useSeriesActivate(
         return;
       }
       if (focus.row === CHIP_ROW) {
-        const situation = situationAt(chips, focus.index);
-        if (situation !== null) applySituation(situation);
+        if (chips[focus.index] !== undefined) toggleMonitoring();
         return;
       }
       const row = rows[focus.index];
       if (row !== undefined) runRow(row, source, verbs, options);
     },
-    [applySituation, chips, leaveToLibrary, options, removalKey, rows, subfocusRef, verbs],
+    [chips, leaveToLibrary, options, removalKey, rows, subfocusRef, toggleMonitoring, verbs],
   );
 }

@@ -1,66 +1,55 @@
 /**
- * The situation chips: what the tracker is doing for this series, written as the desktop's two
- * flags (S2, pedido 3).
+ * The series monitor toggle: whether the tracker follows this series, written as the desktop's two
+ * flags (S2, pedido 3; spec 69).
  *
  * There is no `status` field on the api: `PATCH /api/v1/series/:id` takes two booleans
  * (`monitored`/`autoDownload`, `UpdateSeriesDto`), which is exactly what the desktop's own toggles
- * send. A chip therefore writes the *pair*, and the active chip is derived from the flags the api
- * answered — so the screen cannot claim a situation the api does not have.
+ * send. The toggle therefore writes the canonical pair and derives its active state only from
+ * `monitored` — so the screen cannot claim a situation the api does not have.
  */
 
-/** How much the tracker is doing for this series, as the desktop's two flags describe it. */
-export type SeriesSituation = 'downloading' | 'monitoring' | 'paused';
-
-export interface SituationChip {
-  id: SeriesSituation;
+export interface MonitorToggle {
+  key: typeof MONITOR_CHIP_KEY;
   label: string;
-  /** What pressing it will do, in one line under the chips. */
+  active: boolean;
+  /** What pressing it will do, in one line under the toggle. */
   description: string;
   flags: { monitored: boolean; autoDownload: boolean };
 }
 
-/**
- * The three situations, spelled as the desktop's `monitored`/`autoDownload` pairs.
- *
- * The first chip says **Automático**, not "Baixando": on a series page the viewer is choosing what
- * the tracker does from now on, not narrating the one download that happens to be in flight. The id
- * stays `downloading` because it is what `situationOf` derives from the flags and what the markup
- * keys on — the words changed, the pair did not.
- */
-export const SERIES_SITUATIONS: readonly SituationChip[] = Object.freeze([
-  {
-    id: 'downloading',
-    label: 'Automático',
-    description: 'baixa os episódios que faltam e acompanha os novos',
-    flags: { monitored: true, autoDownload: true },
-  },
-  {
-    id: 'monitoring',
-    label: 'Monitorando',
-    description: 'acompanha os novos episódios sem baixar sozinho',
-    flags: { monitored: true, autoDownload: false },
-  },
-  {
-    id: 'paused',
-    label: 'Pausada',
-    description: 'não baixa nem acompanha nada',
-    flags: { monitored: false, autoDownload: false },
-  },
-] as const);
+export const MONITOR_CHIP_KEY = 'situation:monitor';
 
-export const situationOf = (flags: {
-  monitored: boolean;
-  autoDownload: boolean;
-}): SeriesSituation => {
-  if (!flags.monitored && !flags.autoDownload) return 'paused';
-  if (flags.monitored && flags.autoDownload) return 'downloading';
-  return 'monitoring';
+const ON: MonitorToggle = {
+  key: MONITOR_CHIP_KEY,
+  label: 'Monitorando',
+  active: true,
+  description: 'para de monitorar os novos episódios',
+  flags: { monitored: true, autoDownload: true },
 };
 
-export const situationFlags = (
-  id: SeriesSituation,
-): { monitored: boolean; autoDownload: boolean } =>
-  SERIES_SITUATIONS.find((chip) => chip.id === id)?.flags ?? {
-    monitored: false,
-    autoDownload: false,
-  };
+const OFF: MonitorToggle = {
+  key: MONITOR_CHIP_KEY,
+  label: 'Monitorar',
+  active: false,
+  description: 'monitora os novos episódios e baixa sozinho',
+  flags: { monitored: false, autoDownload: false },
+};
+
+/**
+ * The single toggle, in the canonical pairs: on (`Monitorando`) writes `{true,true}`, off
+ * (`Monitorar`) writes `{false,false}`. Legacy mixed pairs follow `monitored` alone.
+ */
+export const monitorToggle = (tracking: {
+  monitored: boolean;
+  autoDownload: boolean;
+}): MonitorToggle => {
+  const toggle = tracking.monitored ? ON : OFF;
+  return { ...toggle, flags: { ...toggle.flags } };
+};
+
+/** The pair the next toggle writes: on → off, off → on. */
+export const toggledTracking = (tracking: {
+  monitored: boolean;
+  autoDownload: boolean;
+}): { monitored: boolean; autoDownload: boolean } =>
+  tracking.monitored ? { ...OFF.flags } : { ...ON.flags };

@@ -4,8 +4,8 @@ import { CHIP_ROW, REMOVE_ROW } from '../tvSeriesScreen';
 import type { TvFocusApi } from '../useTvFocus';
 
 /**
- * The situation chips, their hint, the series' own removal and the screen's two messages (S2,
- * T44/T54).
+ * The single monitor toggle, its hint, the series' own removal and the screen's two messages (S2,
+ * T44/T54; spec 69).
  *
  * The buttons are stops of the ring (`CHIP_ROW` and `REMOVE_ROW`), so they take the ring's own ref
  * and `data-focused`; the pointer's two halves — focus on press down, activate on click — are the
@@ -13,7 +13,7 @@ import type { TvFocusApi } from '../useTvFocus';
  * purpose: it is not a situation.
  */
 export interface SituationColumnProps {
-  /** The three situations, in ring order. */
+  /** The monitor toggle, in ring order. */
   chips: readonly TvChip[];
   /** The screen's ring: these buttons are its stops. */
   ring: TvFocusApi;

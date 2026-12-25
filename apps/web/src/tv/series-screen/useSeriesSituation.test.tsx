@@ -1,12 +1,13 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { patchTracking } from '../tvSeriesApi';
-import type { TvSeriesDetail } from '../tvSeriesApi';
+import type { TrackingFlags, TvSeriesDetail } from '../tvSeriesApi';
 import { useSeriesSituation } from './useSeriesSituation';
 
 /**
- * The situation chips' write (S2): the chip changes under the finger, the api confirms or refuses,
- * and a refusal puts the previous flags back with the reason on the alert line.
+ * The monitor toggle's write (spec 69): the toggle changes under the finger, the api confirms or
+ * refuses, and a refusal puts the previous flags back with the reason on the alert line. Each
+ * transition is measured before, during (pending promise) and after.
  */
 
 vi.mock('../tvSeriesApi', async (importOriginal) => {
@@ -15,13 +16,38 @@ vi.mock('../tvSeriesApi', async (importOriginal) => {
 });
 
 const patch = vi.mocked(patchTracking);
+const ON: TrackingFlags = { monitored: true, autoDownload: true };
+const OFF: TrackingFlags = { monitored: false, autoDownload: false };
 
 const series = (overrides: Partial<TvSeriesDetail> = {}): TvSeriesDetail =>
-  ({
-    monitored: true,
-    autoDownload: true,
-    ...overrides,
-  }) as unknown as TvSeriesDetail;
+  ({ ...ON, ...overrides }) as unknown as TvSeriesDetail;
+
+const deferred = <T,>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+} => {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((...callbacks) => {
+    [resolve, reject] = callbacks;
+  });
+  return { promise, resolve, reject };
+};
+
+const start = (initial: TvSeriesDetail | null = series()) => {
+  const request = deferred<TrackingFlags>();
+  patch.mockReturnValueOnce(request.promise);
+  const { result } = renderHook(() => useSeriesSituation(2, initial));
+  return { request, result };
+};
+
+const state = (result: { current: ReturnType<typeof useSeriesSituation> }) => ({
+  live: result.current.liveTracking,
+  ref: result.current.trackingRef.current,
+  notice: result.current.notice,
+  calls: patch.mock.calls,
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -29,42 +55,85 @@ afterEach(() => {
 });
 
 describe('useSeriesSituation', () => {
-  it('paints the season’s own flags until the viewer changes one', () => {
+  it('paints the season’s own flags until the viewer toggles', () => {
     const { result } = renderHook(() => useSeriesSituation(2, series()));
-    expect(result.current.liveTracking).toEqual({ monitored: true, autoDownload: true });
+    expect(state(result)).toEqual({ live: ON, ref: ON, notice: null, calls: [] });
   });
 
-  it('paints the neutral flags before the season lands', () => {
+  it('paints the off flags before the season lands', () => {
     const { result } = renderHook(() => useSeriesSituation(2, null));
-    expect(result.current.liveTracking).toEqual({ monitored: false, autoDownload: false });
+    expect(state(result)).toEqual({ live: OFF, ref: OFF, notice: null, calls: [] });
   });
 
-  it('changes the chip optimistically and keeps the api’s answer', async () => {
-    patch.mockResolvedValueOnce({ monitored: true, autoDownload: false });
-    const { result } = renderHook(() => useSeriesSituation(2, series()));
+  it('on → off: optimistic off while pending, keeps the api answer, no second call', async () => {
+    const { request, result } = start();
+    expect(state(result)).toEqual({ live: ON, ref: ON, notice: null, calls: [] });
+    act(() => result.current.toggleMonitoring());
+    expect(state(result)).toEqual({ live: OFF, ref: OFF, notice: null, calls: [[2, OFF]] });
+    await act(async () => request.resolve(OFF));
+    expect(state(result)).toEqual({ live: OFF, ref: OFF, notice: null, calls: [[2, OFF]] });
+  });
 
-    act(() => result.current.applySituation('monitoring'));
-    expect(result.current.liveTracking).toEqual({ monitored: true, autoDownload: false });
-    expect(patch).toHaveBeenCalledWith(2, { monitored: true, autoDownload: false });
-
-    await waitFor(() =>
-      expect(result.current.liveTracking).toEqual({ monitored: true, autoDownload: false }),
-    );
+  it('off → on: optimistic on while pending, keeps the api answer, no second call', async () => {
+    const { request, result } = start(series(OFF));
+    expect(state(result)).toEqual({ live: OFF, ref: OFF, notice: null, calls: [] });
+    act(() => result.current.toggleMonitoring());
+    expect(state(result)).toEqual({ live: ON, ref: ON, notice: null, calls: [[2, ON]] });
+    await act(async () => request.resolve(ON));
+    expect(state(result)).toEqual({ live: ON, ref: ON, notice: null, calls: [[2, ON]] });
   });
 
   it('puts the previous flags back and says why when the api refuses', async () => {
-    patch.mockRejectedValueOnce(new Error('api fora do ar'));
-    const { result } = renderHook(() => useSeriesSituation(2, series()));
-
-    act(() => result.current.applySituation('paused'));
-    await waitFor(() => expect(result.current.notice).toContain('api fora do ar'));
-    expect(result.current.liveTracking).toEqual({ monitored: true, autoDownload: true });
+    const { request, result } = start();
+    act(() => result.current.toggleMonitoring());
+    expect(state(result)).toEqual({ live: OFF, ref: OFF, notice: null, calls: [[2, OFF]] });
+    await act(async () => request.reject(new Error('api fora do ar')));
+    expect(state(result)).toEqual({
+      live: ON,
+      ref: ON,
+      notice: 'Não foi possível mudar a situação: api fora do ar',
+      calls: [[2, OFF]],
+    });
   });
 
-  it('does not write when the situation is already the one on screen', () => {
-    const { result } = renderHook(() => useSeriesSituation(2, series()));
-    act(() => result.current.applySituation('downloading'));
-    expect(patch).not.toHaveBeenCalled();
+  it('lets an api answer that differs from the optimistic pair win in the end', async () => {
+    const { request, result } = start();
+    act(() => result.current.toggleMonitoring());
+    expect(state(result)).toEqual({ live: OFF, ref: OFF, notice: null, calls: [[2, OFF]] });
+    await act(async () => request.resolve({ monitored: true, autoDownload: false }));
+    expect(state(result)).toEqual({
+      live: { monitored: true, autoDownload: false },
+      ref: { monitored: true, autoDownload: false },
+      notice: null,
+      calls: [[2, OFF]],
+    });
+  });
+});
+
+describe('useSeriesSituation — pre-season, legacy pairs and messages', () => {
+  it('before the season lands, starts off and toggles the canonical on pair', async () => {
+    const { request, result } = start(null);
+    expect(state(result)).toEqual({ live: OFF, ref: OFF, notice: null, calls: [] });
+    act(() => result.current.toggleMonitoring());
+    expect(state(result)).toEqual({ live: ON, ref: ON, notice: null, calls: [[2, ON]] });
+    await act(async () => request.resolve(ON));
+    expect(state(result)).toEqual({ live: ON, ref: ON, notice: null, calls: [[2, ON]] });
+  });
+
+  it('treats a legacy on/off pair as on when toggling', () => {
+    patch.mockResolvedValue(OFF);
+    const { result } = renderHook(() => useSeriesSituation(2, series({ autoDownload: false })));
+    act(() => result.current.toggleMonitoring());
+    expect(patch).toHaveBeenLastCalledWith(2, OFF);
+  });
+
+  it('treats a legacy off/on pair as off when toggling', () => {
+    patch.mockResolvedValue(ON);
+    const { result } = renderHook(() =>
+      useSeriesSituation(2, series({ monitored: false, autoDownload: true })),
+    );
+    act(() => result.current.toggleMonitoring());
+    expect(patch).toHaveBeenLastCalledWith(2, ON);
   });
 
   it('drops both messages in one commit', () => {

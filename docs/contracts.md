@@ -484,6 +484,12 @@ biblioteca" opens those choices instead of adding with the api's `monitored`/`au
 defaults. The TV shelf obeys the same rule: OK on a search result opens the preview
 (`/anilist/:id`) instead of minting a local id with `POST /series`.
 
+**The TV series screen.** `/tv/series/:id` offers exactly one monitoring toggle and «Remover da
+biblioteca». The toggle reads «Monitorando» when `monitored` is true and «Monitorar» when it is
+false; pressing it writes `PATCH /api/v1/series/:id` with the canonical pairs
+`{monitored:true,autoDownload:true}` (on) and `{monitored:false,autoDownload:false}` (off). The old
+«Automático» and «Pausada» options no longer exist in the UI.
+
 **The TV season screen (T63).** `/tv/season` («Lançamentos») is the same discovery route, walked page
 by page instead of paged on screen: it asks for 50 entries at a time and loads the next page when the
 wall reaches its end (a sentinel leaf plus the focus ring landing on the last tile), so there is no
