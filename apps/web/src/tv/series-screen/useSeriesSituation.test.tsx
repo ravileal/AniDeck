@@ -153,6 +153,23 @@ describe('useSeriesSituation — overlapping toggles', () => {
       ],
     });
   });
+
+  it('rolls both failed overlapping toggles back to the last confirmed state', async () => {
+    const { first, second, result } = startQueued();
+    act(() => result.current.toggleMonitoring());
+    act(() => result.current.toggleMonitoring());
+    await act(async () => first.reject(new Error('falha antiga')));
+    await act(async () => second.reject(new Error('falha nova')));
+    expect(state(result)).toEqual({
+      live: ON,
+      ref: ON,
+      notice: 'Não foi possível mudar a situação: falha nova',
+      calls: [
+        [2, OFF],
+        [2, ON],
+      ],
+    });
+  });
 });
 
 describe('useSeriesSituation — pre-season, legacy pairs and messages', () => {

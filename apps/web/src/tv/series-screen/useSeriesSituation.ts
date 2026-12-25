@@ -6,18 +6,12 @@ import { patchTracking } from '../tvSeriesApi';
 import type { TrackingFlags, TvSeriesDetail } from '../tvSeriesApi';
 
 /**
- * The monitor toggle's one truth: what the tracker is doing with this series (T37/S2, spec 69).
- *
- * `tracking` is the screen's optimistic copy — the toggle changes under the viewer's finger and
- * goes back if the api refuses — and `liveTracking` is what the toggle is painted from: that copy
- * while it exists, the season's own flags until then. The ref exists because two presses in the
- * same frame must compare against the copy the first one just installed, not against the render's;
- * it is updated synchronously when the toggle starts and when the api answers; a sequence guard
- * makes an older answer or refusal a no-op.
- *
- * The screen's two messages live here too, because every write on the screen speaks through them:
- * `notice` is the refusal (the `alert` line), `flash` is what the screen just did in the accent
- * tone (a cancelled download), and `clearMessages` is the pair cleared together before a write.
+ * The monitor toggle's one truth (T37/S2, spec 69): `tracking` is the optimistic copy,
+ * `liveTracking` is what the toggle paints, `confirmedRef` is the last server-confirmed state
+ * (synced from the series until the first toggle and updated on success), and the sequence guard
+ * makes an older answer or refusal a no-op. `trackingRef` lets two presses in the same frame
+ * compare against the copy the first one installed. `notice` is the refusal (`alert`), `flash` is
+ * the accent confirmation, and `clearMessages` clears both before a write.
  */
 export interface SeriesSituationState {
   /** What the toggle paints: the optimistic flags, or the season's own while there are none. */
@@ -32,23 +26,25 @@ export interface SeriesSituationState {
   setFlash: (value: string | null) => void;
   /** Drops both messages in one commit: the write is about to speak for itself. */
   clearMessages: () => void;
-  /** Flips monitoring optimistically, and puts the previous flags back if the api refuses. */
+  /** Flips monitoring optimistically, restoring the last confirmed flags on refusal. */
   toggleMonitoring: () => void;
 }
+
+const baseTracking = (series: TvSeriesDetail | null): TrackingFlags =>
+  series === null
+    ? { monitored: false, autoDownload: false }
+    : { monitored: series.monitored, autoDownload: series.autoDownload };
 
 export function useSeriesSituation(
   seriesId: number,
   series: TvSeriesDetail | null,
 ): SeriesSituationState {
   const [tracking, setTracking] = useState<TrackingFlags | null>(null);
-  const liveTracking: TrackingFlags =
-    tracking ??
-    (series === null
-      ? { monitored: false, autoDownload: false }
-      : { monitored: series.monitored, autoDownload: series.autoDownload });
+  const liveTracking = tracking ?? baseTracking(series);
   const trackingRef = useRef<TrackingFlags>(liveTracking),
-    requestSeq = useRef(0);
-  trackingRef.current = liveTracking;
+    requestSeq = useRef(0),
+    confirmedRef = useRef<TrackingFlags>(liveTracking);
+  if (tracking === null) trackingRef.current = confirmedRef.current = liveTracking;
 
   const [notice, setNotice] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -59,8 +55,7 @@ export function useSeriesSituation(
   }, []);
 
   const toggleMonitoring = useCallback((): void => {
-    const previous = trackingRef.current;
-    const next = toggledTracking(previous);
+    const next = toggledTracking(trackingRef.current);
     const seq = ++requestSeq.current;
     // Optimistic: the toggle changes under the viewer's finger, and goes back if the api refuses.
     trackingRef.current = next;
@@ -69,13 +64,13 @@ export function useSeriesSituation(
     void patchTracking(seriesId, next).then(
       (answer) => {
         if (requestSeq.current !== seq) return;
-        trackingRef.current = answer;
+        confirmedRef.current = trackingRef.current = answer;
         setTracking(answer);
       },
       (reason: unknown) => {
         if (requestSeq.current !== seq) return;
-        trackingRef.current = previous;
-        setTracking(previous);
+        trackingRef.current = confirmedRef.current;
+        setTracking(confirmedRef.current);
         setNotice(`Não foi possível mudar a situação: ${toApiError(reason).message}`);
       },
     );
