@@ -119,8 +119,8 @@ export interface QueueFileInfoDTO {
   path: string;
 }
 
-/** How the subtitle pass ended for one download (task T26.2): the api's three verdicts. */
-export type QueueTranslationStatus = 'ok' | 'skipped' | 'failure';
+/** How the subtitle pass ended for one download (task T26.2): the api's verdicts. */
+export type QueueTranslationStatus = 'ok' | 'skipped' | 'failure' | 'deferred';
 
 /**
  * What the subtitle pipeline did with the downloaded file. `null` until it has run, or when the

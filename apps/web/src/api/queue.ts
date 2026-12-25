@@ -282,6 +282,8 @@ export const queueTranslationLabel = (translation: QueueTranslationDTO): string 
       return 'Tradução pulada';
     case 'failure':
       return 'Tradução falhou';
+    case 'deferred':
+      return 'Tradução adiada';
     default:
       return '';
   }

@@ -254,5 +254,6 @@ revisão do status e expor `deferred` no contrato, DTO e helpers da fila. Design
   - Prova: RED `pnpm --dir apps/api exec vitest run src/player/player.service.spec.ts src/player/player.translation.spec.ts` → exit 1, `5 failed | 89 passed (94)` (terminais ainda chamando live/permanente, `revision` ausente, chave sem revisão); GREEN 4 arquivos (`service`, `translation`, `subtitles`, `target`) → exit 0, `116 passed (116)`; commit `stop translation requests for terminal statuses and version idempotency key`
 - [done] Task 3: Status `deferred` no DTO, schema e `docs/contracts.md`/README/runbook + testes
   - Prova: RED `pnpm --dir apps/api exec vitest run src/queue/dto/queue-item.dto.spec.ts test/contract/publish.spec.ts` → exit 1, `1 failed | 25 passed (26)` (schema sem `deferred`); GREEN mesmo comando → exit 0, `26 passed (26)`; commit `document deferred subtitle status in api contract`
-- [ ] Task 4: Web — tipo e rótulo `deferred` nos helpers + testes
+- [done] Task 4: Web — tipo e rótulo `deferred` nos helpers + testes
+  - Prova: RED `pnpm --dir apps/web exec vitest run src/api/queue.test.ts src/api/contract/fixtures.test.ts` → exit 1, `1 failed | 34 passed (35)` (rótulo `deferred` vazio); GREEN mesmo comando → exit 0, `35 passed (35)`; `grep -rn queueTranslationLabel apps/web/src --include='*.tsx'` vazio (sem mudança visual); commit `show deferred translation status in queue helpers`
 - [ ] Task 5: Docs finais, gate `GATE: PASS`, reviewer read-only e entrega

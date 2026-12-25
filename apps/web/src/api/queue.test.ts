@@ -87,9 +87,19 @@ describe('queueTranslationLabel (T26.2)', () => {
     ).toBe('Tradução falhou');
   });
 
+  it('labels a deferred translation as postponed', () => {
+    expect(
+      queueTranslationLabel({
+        status: 'deferred',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: 'no_space',
+      }),
+    ).toBe('Tradução adiada');
+  });
+
   it('says nothing for a status the api cannot emit, instead of claiming a pass in flight', () => {
-    // The api's vocabulary is `ok|skipped|failure` (queue-item.dto.ts); a token from anywhere else
-    // must leave the chip silent rather than invent a state the tracker never wrote.
+    // The api's vocabulary is `ok|skipped|failure|deferred` (queue-item.dto.ts); a token from
+    // anywhere else must leave the chip silent rather than invent a state the tracker never wrote.
     const impossible = {
       status: 'translating',
       at: '2026-10-30T03:25:00.000Z',
@@ -111,6 +121,13 @@ describe('queueTranslationTitle (T27)', () => {
         reason: 'ffmpeg_exit_1',
       }),
     ).toBe('2026-10-30T03:25:00.000Z · ffmpeg_exit_1');
+    expect(
+      queueTranslationTitle({
+        status: 'deferred',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: 'no_space',
+      }),
+    ).toBe('2026-10-30T03:25:00.000Z · no_space');
   });
 
   it('prints no measured share, because the api sends none', () => {

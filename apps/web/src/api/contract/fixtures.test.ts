@@ -200,7 +200,7 @@ describe('the committed queue item fixture, as the web reads it', () => {
     // `progress` and `status: 'translating'` live in the web type but never on the wire: the chip
     // reads the status verbatim and must not require a share it will not receive.
     expect(Object.keys(item.translation ?? {}).sort()).toEqual(['at', 'reason', 'status']);
-    expect(['ok', 'skipped', 'failure']).toContain(item.translation?.status);
+    expect(['ok', 'skipped', 'failure', 'deferred']).toContain(item.translation?.status);
   });
 
   it('feeds the screen helpers from the fixture values', () => {
