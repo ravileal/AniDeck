@@ -64,10 +64,10 @@ export interface QueueFileInfoDto {
 /**
  * The latest translation the hub reported for the row (T26.1). `status` is the translator's own
  * vocabulary; `at` is when the delivery arrived, and `reason` is its message when it did not
- * translate (`skipped`, `failure`).
+ * translate (`skipped`, `failure`) or was postponed (`deferred`).
  */
 export interface QueueTranslationDto {
-  status: 'ok' | 'skipped' | 'failure';
+  status: 'ok' | 'skipped' | 'failure' | 'deferred';
   at: string;
   reason: string | null;
 }
@@ -190,8 +190,8 @@ export const toQueueFiles = (files: readonly QueueFileInfo[]): QueueFileInfoDto[
 
 /**
  * The delivery as the contract spells it, or `null` (T26.1). `status` is passed verbatim: the
- * translator is the only producer and its vocabulary is `ok|skipped|failure`, so the api records
- * what it was told instead of inventing a status for a value it does not know.
+ * translator is the only producer and its vocabulary is `ok|skipped|failure|deferred|translating`,
+ * so the api records what it was told instead of inventing a status for a value it does not know.
  */
 export const toQueueTranslation = (
   translation: QueueItemTranslation | null,

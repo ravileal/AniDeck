@@ -136,7 +136,7 @@ topic has the same two subscribers prod has, so an import is not "done" until bo
 
 | Subscriber | Kind | What it proves |
 |---|---|---|
-| `translator` | webhook → `http://translator:8080/events` | the file was queued for an EN→pt-BR pass; it writes a `PT-BR` track **into the file** when the file has an English subtitle and no Portuguese one, and logs `PULADO` otherwise |
+| `translator` | webhook → `http://translator:8080/events` | the file was queued for an EN→pt-BR pass; it writes a `PT-BR` track **into the file** when the file has an English subtitle and no Portuguese one, and publishes `subtitle.status` (`ok`, `skipped` with `has_pt`/`no_translatable_subtitle`/`original_replaced`, `failure`, or `deferred` with `no_space`/`retry_wait`); logs `PULADO` when skipped |
 | `jellyfin-refresh` | command → `jellyfin-refresh` in the disposable executor | `POST /Library/Refresh` on the sandbox Jellyfin, so the new episode appears without waiting for the periodic scan |
 
 Prerequisites, all automated by `scripts/sandbox-up.sh` (re-runnable at any time):

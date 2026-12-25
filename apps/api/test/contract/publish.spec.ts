@@ -233,4 +233,11 @@ describe('contracts/hub/topics — the versioning rule', () => {
     expect(validate(schema, { download_id: 'x', info_hash: 'y' }).length).toBeGreaterThan(0);
     expect(validate(schema, { download_id: 'x', info_hash: 'y', files: [0] })).toEqual([]);
   });
+
+  it('accepts the deferred subtitle status and its reason (additive)', () => {
+    const schema = schemaOf('subtitle.status');
+    const [sample] = samplesFor('subtitle.status') as Record<string, unknown>[];
+    expect(isValid(schema, { ...sample, status: 'deferred', reason: 'no_space' })).toBe(true);
+    expect(JSON.stringify(schema)).toContain('deferred');
+  });
 });

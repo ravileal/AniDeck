@@ -114,6 +114,21 @@ describe('toQueueItemDto — files and translation (T26.1)', () => {
     expect(failed.translation).toMatchObject({ status: 'failure', reason: 'ffmpeg_exit_1' });
     expect(ok.translation).toMatchObject({ status: 'ok', reason: null });
   });
+
+  it('carries a deferred translation with its reason', () => {
+    const dto = toQueueItemDto(item(), {
+      seriesTitle: 'Show',
+      release: null,
+      transitions: [],
+      translation: translation({ status: 'deferred', reason: 'no_space' }),
+    });
+
+    expect(dto.translation).toEqual({
+      status: 'deferred',
+      at: '2026-11-05T13:00:00.000Z',
+      reason: 'no_space',
+    });
+  });
 });
 
 describe('toQueueItemDto — the field table', () => {

@@ -12,7 +12,7 @@
     },
     "status": {
       "type": "string",
-      "description": "Documented values: ok | skipped | failure. The api records any non-empty string."
+      "description": "Documented values: ok | skipped | failure | deferred | translating. The api records any non-empty string."
     },
     "file": {
       "type": "string",
@@ -23,7 +23,8 @@
       "description": "The same fact under the translator mount's name."
     },
     "reason": {
-      "type": ["string", "null"]
+      "type": ["string", "null"],
+      "description": "Free text; documented codes: has_pt, no_translatable_subtitle, original_replaced (skipped); no_space, retry_wait (deferred); qa_systemic, timeout, mux_failed, unexpected (failure); fallback_lines=N/M (ok)."
     },
     "seconds": {
       "type": ["number", "null"]

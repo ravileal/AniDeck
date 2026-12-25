@@ -292,7 +292,9 @@ is removed without deleting data and the row falls back to the next ranked candi
 - Replacing Sonarr for non-anime.
 - Multi-user, authentication or authorisation.
 - Quality upgrades and rename passes.
-- Subtitle translation (the `subtitle.status` topic exists; wiring it is later).
+- Subtitle translation beyond the background translator's `subtitle.status` contract (`ok`,
+  `skipped`, `failure`, `deferred`, `translating`): live translation remains a fallback while the
+  embedded PT-BR track is not in the file.
 - qBittorrent or any download client other than Transmission.
 - Prowlarr integration.
 - A hosted/multi-tenant deployment: this is a single-operator, self-hosted box.

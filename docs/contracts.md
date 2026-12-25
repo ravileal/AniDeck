@@ -295,9 +295,9 @@ interface QueueItemDTO {
   timeline: QueueTimelineEntryDTO[];  // first transition into each state, chronological
   files: QueueFileInfoDTO[];  // imported files of the row's episodes, ascending; [] while none (T26.1)
   translation: {              // the last subtitle.status the hub delivered; null until one arrives (T26.1)
-    status: 'ok' | 'skipped' | 'failure';
+    status: 'ok' | 'skipped' | 'failure' | 'deferred';
     at: string;               // when the delivery arrived
-    reason: string | null;    // the translator's message when it did not translate
+    reason: string | null;    // the translator's message when it did not translate or was deferred
   } | null;
   transitions?: { from: string | null; to: string; eventId: number | null; at: string }[];
 }
@@ -577,7 +577,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | POST | `/api/v1/airing/scan` | – | 200 `AiringScanResultDTO` | one sweep: selection (`RELEASING`, next episode null or due, capped at 25), sequential AniList refresh, then the automatic download of `due` for monitored series with `auto_download` on (max 5 per run, through `GrabService`); 200 even when every candidate failed (`failed` carries the reasons); no query string, no body |
 | POST | `/api/v1/events/airing.scan` | hub payload `{"reason":"schedule"}` (ignored) | 200 `AiringScanResultDTO` | the hub activity `airing-scan` (every 30 min) delivers here; same HMAC contract as `download.completed`; 200 even when individual series failed, because the hub retries any non-2xx forever |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
-| POST | `/api/v1/events/subtitle.status` | hub payload `{status, file?, path?, reason?, seconds?, tvdb_id?}` | 200 `{ok:true,recorded:boolean}` | the translator's per-file subtitle result (T26.1); HMAC-verified like `download.completed`; `tvdb_id` is the series anchor the trace correlates on (`null` when the translator could not resolve it from the path); `file ?? path` resolved to the `episode_files` row (exact, else basename), then to the newest queue row covering that episode, and upserted on `(download_id, file)`; 200 `recorded:false` for a file the tracker never imported or a delivery naming no file — the hub retries any non-2xx forever |
+| POST | `/api/v1/events/subtitle.status` | hub payload `{status, file?, path?, reason?, seconds?, tvdb_id?}` | 200 `{ok:true,recorded:boolean}` | the translator's per-file subtitle result (T26.1); `status` is stored verbatim (`ok`, `skipped`, `failure`, `deferred`, `translating`, or any other non-empty string); HMAC-verified like `download.completed`; `tvdb_id` is the series anchor the trace correlates on (`null` when the translator could not resolve it from the path); `file ?? path` resolved to the `episode_files` row (exact, else basename), then to the newest queue row covering that episode, and upserted on `(download_id, file)`; 200 `recorded:false` for a file the tracker never imported or a delivery naming no file — the hub retries any non-2xx forever |
 | GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent. Cache policy follows the URL: the document answers `Cache-Control: no-cache` (plus the `ETag` it revalidates against) and every content-hashed file under `/assets/` answers `public, max-age=31536000, immutable` — conditional and `Range` requests are answered from the file, and an unknown `/assets/` path is a 404, never the document |
 
 The four hub subscriber routes share one delivery envelope. `X-Event-Hub-Event` must be a numeric
@@ -715,8 +715,11 @@ The outcome lives in `queue_item_translations`, keyed by `(download_id, file)`: 
 same file rewrites its status instead of appending a second row, which matters because the hub retries
 and a translation of one file happens once. There is deliberately no foreign key to `queue_items` — a
 queue row is pruned with its release, while the translation is a fact about a file that stays in the
-library. `status` is stored verbatim (`ok` / `skipped` / `failure`), `reason` is the translator's
-message when it did not translate, and `translated_at` is when the delivery arrived.
+library. `status` is stored verbatim (`ok` / `skipped` / `failure` / `deferred` / `translating`),
+`reason` is the translator's message when it did not translate or was deferred, and `translated_at`
+is when the delivery arrived. Documented reasons: `has_pt`, `no_translatable_subtitle`,
+`original_replaced` (`skipped`); `no_space`, `retry_wait` (`deferred`); `qa_systemic`, `timeout`,
+`mux_failed`, `unexpected` (`failure`); `fallback_lines=N/M` (`ok`).
 
 A delivery that resolves to nothing is still a `200 {ok:true,recorded:false}`: the hub retries any
 non-2xx forever, and a file the tracker never imported is not an error that a retry could fix. A pack
@@ -1000,14 +1003,23 @@ torrent is played (the fallback the plan allows). Subtitle/`readme` entries are 
    preferring the engine's default among the matches — so a Portuguese track tagged `und` and titled
    "Português" is named too. This is the tracker's own negative rule: with PT-BR present, neither
    live nor permanent translation is requested, and the verdict records `translated:false`;
-2. otherwise `queue_item_translations` of the row holds a successful delivery (`ok`) →
+2. otherwise a terminal `skipped` delivery stops before live and permanent translation:
+   `no_translatable_subtitle` (or legacy `sem subtitle EN…`) → `{state:"none",source:"none",
+   translated:false,track:null}` with note `no_translatable_subtitle`; `has_pt` (or legacy
+   `ja tem PT…`) → the same empty verdict with note `portuguese_track_present`. `original_replaced`
+   is **not** terminal and falls through to step 4;
+3. otherwise `queue_item_translations` of the row holds a successful delivery (`ok`) →
    `{state:"ptbr",source:"translated",translated:true,track:{ordinal:0,index:null,lang:"pt-BR",
    title:"Português",source:"translated"}}` and the player is not asked for a translation;
-3. otherwise → `{state:"live",source:"none",translated:true,track:null}`: the api calls
+4. otherwise (including `deferred`, `failure`, `translating`, or no delivery) →
+   `{state:"live",source:"none",translated:true,track:null}`: the api calls
    `POST …/translate` for that `(hash, index)` (idempotent) **and** asks the permanent path —
    `media.imported` for the library file, the same event the translator already consumes — so the
-   next play has a stored track. A player that refuses the live pair (409 `no_text_track`, 503 probe
-   pending) turns the answer into `{state:"none",translated:false}` with
+   next play has a stored track. The permanent request's idempotency key carries the last delivery
+   revision, `playback:<download>:<episode>:<revision>` where `<revision>` is `status@at` (or
+   `none` with no delivery): repeated plays of the same status collapse, and a new status or
+   timestamp lets a later play ask again. A player that refuses the live pair (409
+   `no_text_track`, 503 probe pending) turns the answer into `{state:"none",translated:false}` with
    `reason:"live_translation_unavailable"`; playback still works. A refused or failed permanent
    request is `reason:"translation_request_failed"`, and an episode with no library file yet is
    `reason:"translation_pending_import"`.
@@ -1030,7 +1042,8 @@ never imported, or deleted, which the removal stamp on the queue row confirms �
 `file_missing` (the episode's recorded library file is gone from disk — T47), `player_url_unset`
 (`PLAYER_URL` empty, so
 no absolute `hls_url`), `live_translation_unavailable`, `translation_request_failed`,
-`translation_pending_import`, and for a library file `subtitle_pending` (the player has not probed it
+`translation_pending_import`, `no_translatable_subtitle` and `portuguese_track_present` (terminal
+translation skips that stop live and permanent requests), and for a library file `subtitle_pending` (the player has not probed it
 yet) / `library_file_unknown` (the player answered 404 for the ref) (T41) / `player_refused:<code>`
 (the player answered 403 `outside_library` or 409: it is up and refuses that path, with its own code
 in the note) / `player_refused`, `player_unreachable` or `file_missing` when that is why `enabled` is
@@ -1549,7 +1562,10 @@ download id, and a key without it would make the hub drop all but the first even
 // `file` is the library path the translator worked on; `path` is the same fact under the name the
 // translator's mount uses, and the api accepts either. `seconds` is informational; `tvdb_id` is the
 // series anchor the trace correlates on (null when the translator could not resolve it).
-{"source":"translator","event":"translation","status":"ok|skipped|failure",
+// `status`: ok | skipped | failure | deferred | translating (api stores any non-empty string);
+// reasons: has_pt, no_translatable_subtitle, original_replaced (skipped); no_space, retry_wait
+// (deferred); qa_systemic, timeout, mux_failed, unexpected (failure); fallback_lines=N/M (ok).
+{"source":"translator","event":"translation","status":"ok|skipped|failure|deferred|translating",
  "file":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv",
  "reason":null,"seconds":12.3,"tvdb_id":123456}
 
