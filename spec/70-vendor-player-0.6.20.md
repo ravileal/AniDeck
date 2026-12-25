@@ -122,3 +122,21 @@ O fix do player está no commit de release `11fb198cc865a795d6dbce23352447209546
   `452c62ce8f838e64cbe73a260e8326e3d464493b5ccb72721e905c30632ce439`), 2 ocorrências de
   `/hls/seek` e 4 de `tickPos` (0 no 0.6.19); `apps/web/dist` não versionado.
 - `git diff --check` limpo (exit 0).
+
+### Deploy e produção (medido)
+- Merge fast-forward na `main` e push: `git ls-remote origin main` =
+  `beb00654fb8ef41dfd95030104627a08d316e967`.
+- Pipeline `anideck` run **1177** (`input.mode=gated`, `input.ref=main`, status `succeeded`) com
+  estágios `checkout`, `gates`, `build` e `deploy` todos `exit 0`; `deploy: recreated 82e92aef6ff0`
+  e artefato `ANIME_IMAGE=anime-tracker-api:local local_id=sha256:82e92aef6ff04d19c5d33a6bba1cd9ed9268f76ec67aa16264a15a391f4b9a5d`
+  (antes `sha256:d1007b775ad9…`).
+- Container `anime2-anideck`: `running`/`healthy`, `RestartCount` 0, imagem
+  `sha256:82e92aef6ff04d19c5d33a6bba1cd9ed9268f76ec67aa16264a15a391f4b9a5d`.
+- `curl http://anideck.ravipc-cachy.local/health` → HTTP 200, `{"status":"ok","db":"ok","hub":"ok",...}`.
+- `/play` em produção referencia `/assets/index-BqjFRQq0.js`; JS baixado de produção com sha256
+  `452c62ce8f838e64cbe73a260e8326e3d464493b5ccb72721e905c30632ce439`, 2 ocorrências de
+  `/hls/seek` e 4 de `tickPos`.
+- `POST http://anideck.ravipc-cachy.local/player/api/local/hls/seek?ref=<ref>` com
+  `{"seconds":123}` → HTTP **200** `{"ok": true}`; log do player registrou `POST /api/local/hls/seek ... 200`
+  vindo do container do AniDeck e **0** respostas 400 desde o restart; `http://player.localhost/api/health`
+  → `{"ok": true, "version": "v0.6.20", "contract": 1}`.
