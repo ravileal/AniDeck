@@ -1,0 +1,618 @@
+import { Logger } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AppTopic, EventPublisherPort, PublishOptions } from '@ravileal/anideck-event-hub';
+import type { AppConfig } from '../config/config.js';
+import { KnexTranslationJobsRepository } from '../db/repositories/translation-jobs.repository.js';
+import type { TranslationJob } from '../db/types.js';
+import { createTempDatabase } from '../../test/db/helpers.js';
+import type { TempDatabase } from '../../test/db/helpers.js';
+import { SYSTEM_TRANSLATION_CLOCK, TranslationScheduler } from './translation.scheduler.js';
+import type {
+  SubtitleStatusRecorder,
+  TranslationClock,
+  TranslationSchedulerDeps,
+} from './translation.scheduler.js';
+import type { TranslatorExecutorPort } from './translator-executor.client.js';
+import { TranslatorUnavailableError } from './translator-executor.client.js';
+
+/**
+ * Task 4: scheduler lease/backoff/heartbeat/callback against a real temporary repository and a
+ * deterministic clock. Every case measures the row before/during/after and asserts both the state
+ * that must exist and the state that must not exist.
+ */
+
+const PATH = '/animes/Show/Show - S01E01.mkv';
+const FINGERPRINT = '1234:1700000000000000000';
+const AT = '2026-12-25T10:00:00.000Z';
+const AT_MS = Date.parse(AT);
+const SECRET = 'shared-callback-secret';
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+class ManualClock implements TranslationClock {
+  private current = AT_MS;
+  private nextId = 1;
+  private readonly timers = new Map<number, { at: number; callback: () => void }>();
+
+  now(): number {
+    return this.current;
+  }
+
+  setTimeout(callback: () => void, delayMs: number): unknown {
+    const id = this.nextId++;
+    this.timers.set(id, { at: this.current + Math.max(0, delayMs), callback });
+    return id;
+  }
+
+  clearTimeout(handle: unknown): void {
+    this.timers.delete(handle as number);
+  }
+
+  advance(ms: number): void {
+    this.current += ms;
+  }
+
+  pending(): { id: number; at: number; delay: number }[] {
+    return [...this.timers.entries()]
+      .map(([id, timer]) => ({ id, at: timer.at, delay: timer.at - this.current }))
+      .sort((left, right) => left.at - right.at);
+  }
+
+  fire(handle: unknown): void {
+    const id = handle as number;
+    const timer = this.timers.get(id);
+    if (timer === undefined) throw new Error(`no timer ${String(handle)}`);
+    this.timers.delete(id);
+    timer.callback();
+  }
+
+  fireNext(): void {
+    const next = this.pending()[0];
+    if (next === undefined) throw new Error('no pending timer');
+    this.fire(next.id);
+  }
+}
+
+interface PublishedEvent {
+  topic: AppTopic;
+  payload: Record<string, unknown>;
+  options: PublishOptions;
+}
+
+let temp: TempDatabase;
+let repo: KnexTranslationJobsRepository;
+const schedulers: TranslationScheduler[] = [];
+
+beforeEach(async () => {
+  temp = await createTempDatabase();
+  repo = new KnexTranslationJobsRepository(temp.context.knex);
+});
+
+afterEach(async () => {
+  for (const scheduler of schedulers.splice(0)) scheduler.onModuleDestroy();
+  await temp.cleanup();
+});
+
+const config = {
+  hubUrl: 'http://hub:8095',
+  translatorUrl: 'http://translator:8080',
+  translationJobToken: SECRET,
+  translationLeaseTtlMs: 300_000,
+  translationHeartbeatMs: 60_000,
+  translationEphemeralName: 'translator',
+} as unknown as AppConfig;
+
+const leaseRows = async (): Promise<{ name: string; owner: string; expires_at: string }[]> =>
+  temp.context.knex('translation_lease').select('name', 'owner', 'expires_at').orderBy('name');
+
+const enqueue = async (id = 'job-1', at = AT): Promise<TranslationJob> => {
+  const { job } = await repo.enqueue({ id, path: PATH, fingerprint: FINGERPRINT, at });
+  return job;
+};
+
+interface HarnessOptions {
+  executor?: Partial<TranslatorExecutorPort>;
+  clock?: ManualClock;
+  publisher?: EventPublisherPort;
+  config?: AppConfig;
+}
+
+const harness = (
+  options: HarnessOptions = {},
+): {
+  scheduler: TranslationScheduler;
+  clock: ManualClock;
+  wake: ReturnType<typeof vi.fn>;
+  submit: ReturnType<typeof vi.fn>;
+  health: ReturnType<typeof vi.fn>;
+  publish: ReturnType<typeof vi.fn>;
+  published: PublishedEvent[];
+  record: ReturnType<typeof vi.fn>;
+} => {
+  const clock = options.clock ?? new ManualClock();
+  const published: PublishedEvent[] = [];
+  const wake = vi.fn(options.executor?.wake ?? (async () => 'woken' as const));
+  const submit = vi.fn(options.executor?.submit ?? (async () => 'accepted' as const));
+  const health = vi.fn(options.executor?.health ?? (async () => true));
+  const cues = vi.fn(async () => ({ status: 200, body: {} }));
+  const executor = { wake, submit, health, cues } as unknown as TranslatorExecutorPort;
+  const publish = vi.fn(
+    async (topic: AppTopic, payload: Record<string, unknown>, opts: PublishOptions) => {
+      published.push({ topic, payload, options: opts });
+      return { eventId: published.length, status: 202 };
+    },
+  );
+  const publisher = { publish } as unknown as EventPublisherPort;
+  const record = vi.fn(async () => ({ ok: true, recorded: true }));
+  const recorder = { recordSubtitleStatus: record } as unknown as SubtitleStatusRecorder;
+  const deps: TranslationSchedulerDeps = {
+    config: options.config ?? config,
+    jobs: repo,
+    executor,
+    publisher,
+    queueEvents: recorder,
+    clock,
+    owner: 'owner-test',
+  };
+  const scheduler = new TranslationScheduler(deps);
+  schedulers.push(scheduler);
+  return { scheduler, clock, wake, submit, health, publish, published, record };
+};
+
+describe('TranslationScheduler dispatch', () => {
+  it('claims a due job, wakes before submitting, runs it and publishes translating', async () => {
+    const job = await enqueue();
+    const order: string[] = [];
+    const h = harness();
+    h.wake.mockImplementation(async () => {
+      order.push('wake');
+      return 'woken';
+    });
+    h.submit.mockImplementation(async () => {
+      order.push('submit');
+      return 'accepted';
+    });
+
+    await h.scheduler.tick();
+
+    const stored = await repo.findById(job.id);
+    expect(stored).toMatchObject({
+      status: 'running',
+      leaseToken: expect.any(String),
+      leaseExpiresAt: iso(AT_MS + 300_000),
+    });
+    expect(stored?.leaseToken).not.toBeNull();
+    expect(order).toEqual(['wake', 'submit']);
+    expect(h.wake).toHaveBeenCalledTimes(1);
+    expect(h.submit).toHaveBeenCalledWith({
+      jobId: job.id,
+      leaseToken: stored?.leaseToken,
+      path: PATH,
+      fingerprint: FINGERPRINT,
+    });
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-test', expires_at: iso(AT_MS + 300_000) },
+    ]);
+    expect(h.published).toHaveLength(1);
+    expect(h.published[0]).toMatchObject({
+      topic: 'subtitle.status',
+      payload: {
+        event: 'translation',
+        source: 'anideck',
+        status: 'translating',
+        file: PATH,
+        path: PATH,
+        reason: '',
+      },
+    });
+    expect(h.published[0]?.payload).not.toHaveProperty('seconds');
+    expect(h.published[0]?.payload).not.toHaveProperty('tvdb_id');
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+  });
+
+  it('reschedules a busy executor to queued 30 s later without consuming an attempt', async () => {
+    const job = await enqueue();
+    const h = harness({ executor: { submit: async () => 'busy' } });
+
+    await h.scheduler.tick();
+
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+      deferCount: 0,
+      reason: null,
+      nextAttemptAt: iso(AT_MS + 30_000),
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(await leaseRows()).toEqual([]);
+    expect(h.published).toEqual([]);
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it('treats wake/submit errors as transient failures: 1m, 10m, then failed', async () => {
+    const job = await enqueue();
+    const h = harness({
+      executor: {
+        wake: async () => {
+          throw new TranslatorUnavailableError('hub down');
+        },
+      },
+    });
+
+    await h.scheduler.tick();
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'deferred',
+      reason: 'retry_wait',
+      attempts: 1,
+      deferCount: 0,
+      nextAttemptAt: iso(AT_MS + 60_000),
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(await leaseRows()).toEqual([]);
+    expect(h.published.at(-1)).toMatchObject({
+      topic: 'subtitle.status',
+      payload: { status: 'deferred', reason: 'retry_wait', file: PATH, path: PATH },
+    });
+    expect(h.published.at(-1)?.payload).not.toHaveProperty('status', 'failure');
+
+    h.clock.advance(60_000);
+    await h.scheduler.tick();
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'deferred',
+      reason: 'retry_wait',
+      attempts: 2,
+      nextAttemptAt: iso(AT_MS + 60_000 + 600_000),
+    });
+    expect(h.published.at(-1)?.payload).not.toHaveProperty('status', 'failure');
+
+    h.clock.advance(600_000);
+    await h.scheduler.tick();
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'failed',
+      reason: 'unexpected',
+      attempts: 3,
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(h.published.at(-1)).toMatchObject({
+      topic: 'subtitle.status',
+      payload: { status: 'failure', reason: 'unexpected', file: PATH, path: PATH },
+    });
+    expect(await leaseRows()).toEqual([]);
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it('also treats a submit rejection as an unexpected transient failure', async () => {
+    const job = await enqueue();
+    const h = harness({
+      executor: {
+        submit: async () => {
+          throw new TranslatorUnavailableError('translator 500');
+        },
+      },
+    });
+
+    await h.scheduler.tick();
+
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'deferred',
+      reason: 'retry_wait',
+      attempts: 1,
+      nextAttemptAt: iso(AT_MS + 60_000),
+    });
+    expect(await leaseRows()).toEqual([]);
+  });
+});
+
+describe('TranslationScheduler callback', () => {
+  const runningJob = async (
+    h: ReturnType<typeof harness>,
+  ): Promise<{ job: TranslationJob; leaseToken: string }> => {
+    await enqueue();
+    await h.scheduler.tick();
+    const job = await repo.findById('job-1');
+    if (job === null || job.leaseToken === null) throw new Error('job did not start');
+    return { job, leaseToken: job.leaseToken };
+  };
+
+  it('completes ok, stops the heartbeat, publishes ok and records the subtitle status', async () => {
+    const h = harness();
+    const { leaseToken } = await runningJob(h);
+    const publishCount = h.published.length;
+
+    const result = await h.scheduler.complete({
+      job_id: 'job-1',
+      lease_token: leaseToken,
+      status: 'ok',
+      reason: 'fallback_lines=1/2',
+      seconds: 12.3,
+      tvdb_id: 99,
+    });
+
+    expect(result).toEqual({ accepted: true });
+    expect(await repo.findById('job-1')).toMatchObject({
+      status: 'done',
+      reason: 'fallback_lines=1/2',
+      attempts: 0,
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(await leaseRows()).toEqual([]);
+    expect(h.published).toHaveLength(publishCount + 1);
+    expect(h.published.at(-1)).toMatchObject({
+      topic: 'subtitle.status',
+      payload: {
+        event: 'translation',
+        source: 'anideck',
+        status: 'ok',
+        file: PATH,
+        path: PATH,
+        reason: 'fallback_lines=1/2',
+        seconds: 12.3,
+        tvdb_id: 99,
+      },
+    });
+    expect(h.record).toHaveBeenCalledWith({
+      status: 'ok',
+      file: PATH,
+      path: PATH,
+      reason: 'fallback_lines=1/2',
+      seconds: 12.3,
+      tvdb_id: 99,
+    });
+    expect(h.clock.pending()).toEqual([]);
+  });
+
+  it('defers no_space with the 15m ladder without consuming attempts', async () => {
+    const h = harness();
+    const { leaseToken } = await runningJob(h);
+
+    const result = await h.scheduler.complete({
+      job_id: 'job-1',
+      lease_token: leaseToken,
+      status: 'deferred',
+      reason: 'no_space',
+    });
+
+    expect(result).toEqual({ accepted: true });
+    expect(await repo.findById('job-1')).toMatchObject({
+      status: 'deferred',
+      reason: 'no_space',
+      attempts: 0,
+      deferCount: 1,
+      nextAttemptAt: iso(AT_MS + 900_000),
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(h.published.at(-1)).toMatchObject({
+      topic: 'subtitle.status',
+      payload: {
+        status: 'deferred',
+        reason: 'no_space',
+        file: PATH,
+        path: PATH,
+      },
+    });
+    expect(h.record).toHaveBeenCalledWith({
+      status: 'deferred',
+      file: PATH,
+      path: PATH,
+      reason: 'no_space',
+      seconds: null,
+      tvdb_id: null,
+    });
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([900_000]);
+  });
+
+  it('maps a third transient failure callback to failed/failure', async () => {
+    const h = harness();
+    const { leaseToken } = await runningJob(h);
+
+    await h.scheduler.complete({
+      job_id: 'job-1',
+      lease_token: leaseToken,
+      status: 'failure',
+      reason: 'timeout',
+    });
+    expect(await repo.findById('job-1')).toMatchObject({
+      status: 'deferred',
+      reason: 'retry_wait',
+      attempts: 1,
+    });
+
+    h.clock.advance(60_000);
+    await h.scheduler.tick();
+    const second = await repo.findById('job-1');
+    if (second?.leaseToken === null || second === null) throw new Error('no second lease');
+
+    await h.scheduler.complete({
+      job_id: 'job-1',
+      lease_token: second.leaseToken,
+      status: 'failure',
+      reason: 'timeout',
+    });
+    expect(await repo.findById('job-1')).toMatchObject({
+      status: 'deferred',
+      reason: 'retry_wait',
+      attempts: 2,
+    });
+
+    h.clock.advance(600_000);
+    await h.scheduler.tick();
+    const third = await repo.findById('job-1');
+    if (third?.leaseToken === null || third === null) throw new Error('no third lease');
+
+    await h.scheduler.complete({
+      job_id: 'job-1',
+      lease_token: third.leaseToken,
+      status: 'failure',
+      reason: 'timeout',
+    });
+
+    expect(await repo.findById('job-1')).toMatchObject({
+      status: 'failed',
+      reason: 'timeout',
+      attempts: 3,
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(h.published.at(-1)).toMatchObject({
+      topic: 'subtitle.status',
+      payload: { status: 'failure', reason: 'timeout', file: PATH, path: PATH },
+    });
+    expect(h.record).toHaveBeenLastCalledWith({
+      status: 'failure',
+      file: PATH,
+      path: PATH,
+      reason: 'timeout',
+      seconds: null,
+      tvdb_id: null,
+    });
+  });
+
+  it('accepts a stale lease with accepted:false and changes nothing', async () => {
+    const h = harness();
+    const { job } = await runningJob(h);
+    const publishedBefore = h.published.length;
+
+    const result = await h.scheduler.complete({
+      job_id: job.id,
+      lease_token: 'stale-lease-token',
+      status: 'ok',
+      reason: null,
+    });
+
+    expect(result).toEqual({ accepted: false });
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'running',
+      leaseToken: job.leaseToken,
+    });
+    expect(h.published).toHaveLength(publishedBefore);
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+  });
+
+  it('answers accepted:false for an unknown job', async () => {
+    const h = harness();
+
+    await expect(
+      h.scheduler.complete({
+        job_id: 'missing',
+        lease_token: 'anything',
+        status: 'ok',
+      }),
+    ).resolves.toEqual({ accepted: false });
+    expect(h.published).toEqual([]);
+    expect(h.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('TranslationScheduler recovery and heartbeat', () => {
+  it('recovers an expired lease before claiming and publishes the resulting deferred status', async () => {
+    const job = await enqueue();
+    const claimed = await repo.claimDue('other-owner', AT, 300_000);
+    expect(claimed?.job.id).toBe(job.id);
+    const clock = new ManualClock();
+    clock.advance(300_001);
+    const h = harness({ clock });
+
+    await h.scheduler.tick();
+
+    expect(await repo.findById(job.id)).toMatchObject({
+      status: 'deferred',
+      reason: 'retry_wait',
+      attempts: 1,
+      nextAttemptAt: iso(AT_MS + 300_001 + 60_000),
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    expect(await leaseRows()).toEqual([]);
+    expect(h.published.at(-1)).toMatchObject({
+      topic: 'subtitle.status',
+      payload: {
+        event: 'translation',
+        source: 'anideck',
+        status: 'deferred',
+        file: PATH,
+        path: PATH,
+        reason: 'retry_wait',
+      },
+    });
+  });
+
+  it('renews the lease and pings health every heartbeat, then stops after the callback', async () => {
+    const h = harness();
+    await enqueue();
+    await h.scheduler.tick();
+    const started = await repo.findById('job-1');
+    if (started === null || started.leaseToken === null) throw new Error('job did not start');
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+
+    h.clock.advance(60_000);
+    h.clock.fireNext();
+    await h.scheduler.whenIdle();
+
+    expect(h.health).toHaveBeenCalledTimes(1);
+    const renewed = await repo.findById('job-1');
+    expect(renewed).toMatchObject({
+      status: 'running',
+      leaseExpiresAt: iso(AT_MS + 60_000 + 300_000),
+    });
+    expect(await leaseRows()).toEqual([
+      { name: 'translator', owner: 'owner-test', expires_at: iso(AT_MS + 60_000 + 300_000) },
+    ]);
+    expect(h.clock.pending().map((timer) => timer.delay)).toEqual([60_000]);
+
+    await h.scheduler.complete({
+      job_id: 'job-1',
+      lease_token: started.leaseToken,
+      status: 'ok',
+      reason: null,
+    });
+    expect(h.clock.pending()).toEqual([]);
+
+    h.clock.advance(60_000);
+    expect(h.clock.pending()).toEqual([]);
+    expect(h.health).toHaveBeenCalledTimes(1);
+  });
+
+  it('never logs the shared callback token during failures', async () => {
+    const logs: string[] = [];
+    const capture = (...args: unknown[]): void => {
+      logs.push(args.map(String).join(' '));
+    };
+    const spies = [
+      vi.spyOn(Logger.prototype, 'log').mockImplementation(capture),
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(capture),
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(capture),
+      vi.spyOn(Logger.prototype, 'debug').mockImplementation(capture),
+      vi.spyOn(console, 'log').mockImplementation(capture),
+      vi.spyOn(console, 'warn').mockImplementation(capture),
+      vi.spyOn(console, 'error').mockImplementation(capture),
+    ];
+    try {
+      const h = harness({
+        executor: {
+          wake: async () => {
+            throw new TranslatorUnavailableError(`wake failed without ${SECRET}`);
+          },
+        },
+      });
+      await enqueue();
+      await h.scheduler.tick();
+      expect(logs.length).toBeGreaterThan(0);
+      expect(logs.join('\n')).not.toContain(SECRET);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it('exposes a system clock with unref timers', () => {
+    expect(SYSTEM_TRANSLATION_CLOCK.now()).toBeGreaterThan(0);
+    const handle = SYSTEM_TRANSLATION_CLOCK.setTimeout(() => undefined, 1_000);
+    SYSTEM_TRANSLATION_CLOCK.clearTimeout(handle);
+  });
+});

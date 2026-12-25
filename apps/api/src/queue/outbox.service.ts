@@ -3,6 +3,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import type { AppConfig } from '../config/config.js';
+import { SYSTEM_UNREF_CLOCK } from '../common/unref-clock.js';
+import type { UnrefClock } from '../common/unref-clock.js';
 import type { ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { NewQueueItem, OutboxOrigin, QueueItem } from '../db/types.js';
 import type { OutboxRepository, QueueRepository } from '../db/ports.js';
@@ -12,25 +14,9 @@ import { OutboxDelivery } from './outbox.delivery.js';
 import { buildQueuedPayload } from './queue.payload.js';
 
 /** Injectable clock/timer seam so tests can drive backoff and the single timer deterministically. */
-export interface OutboxClock {
-  now(): number;
-  setTimeout(callback: () => void, delayMs: number): unknown;
-  clearTimeout(handle: unknown): void;
-}
+export type OutboxClock = UnrefClock;
 
-export const SYSTEM_OUTBOX_CLOCK: OutboxClock = {
-  now: () => Date.now(),
-  setTimeout: (callback, delayMs) => {
-    const handle = setTimeout(callback, delayMs);
-    if (typeof handle === 'object' && handle !== null && 'unref' in handle) {
-      (handle as { unref(): void }).unref();
-    }
-    return handle;
-  },
-  clearTimeout: (handle) => {
-    clearTimeout(handle as ReturnType<typeof setTimeout>);
-  },
-};
+export const SYSTEM_OUTBOX_CLOCK: OutboxClock = SYSTEM_UNREF_CLOCK;
 
 export const OUTBOX_CLOCK = 'ANIDECK_OUTBOX_CLOCK';
 

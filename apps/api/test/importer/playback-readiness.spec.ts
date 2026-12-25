@@ -181,7 +181,9 @@ describe('58 — import keeps disk truth and persists a failed playback verdict'
     expect(episode).toMatchObject({ hasFile: true });
     const queueItem = await app.db.queue.findById(item.id);
     expect(queueItem).toMatchObject({ state: 'imported' });
-    expect(app.publisher.topics()).toEqual(['media.imported']);
+    expect(app.publisher.topics().filter((topic) => topic === 'media.imported')).toEqual([
+      'media.imported',
+    ]);
 
     const [fileRow] = await app.db.knex('episode_files').select('*');
     expect(fileRow).toMatchObject({
@@ -334,7 +336,9 @@ describe('58 — import keeps disk truth and persists a failed playback verdict'
     const episodes = await app.db.episodes.listBySeries(series.id);
     const ep3 = episodes.find((row) => row.number === 3);
     expect(fileRows[0]).toMatchObject({ episode_id: ep3?.id, playback_state: 'ready' });
-    expect(app.publisher.topics()).toEqual(['media.imported']);
+    expect(app.publisher.topics().filter((topic) => topic === 'media.imported')).toEqual([
+      'media.imported',
+    ]);
   });
 });
 

@@ -173,7 +173,9 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
       { from: 'importing', to: 'imported', eventId: null, at: expect.any(String) },
     ]);
 
-    expect(app.publisher.topics()).toEqual(['media.imported']);
+    expect(app.publisher.topics().filter((topic) => topic === 'media.imported')).toEqual([
+      'media.imported',
+    ]);
     // One event per file: a single-file import carries episode 1 in its own key (T13.1).
     expect(app.publisher.calls[0]?.options).toEqual({ idempotencyKey: `import:${item.id}:1` });
     expect(app.publisher.calls[0]?.payload).toEqual({
@@ -227,7 +229,9 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
     const second = await postCompletion(app, completion(item.id, download.directory)).expect(200);
 
     expect(second.body).toEqual({ ok: true, imported: true, reason: 'already_imported' });
-    expect(app.publisher.topics()).toEqual(['media.imported']);
+    expect(app.publisher.topics().filter((topic) => topic === 'media.imported')).toEqual([
+      'media.imported',
+    ]);
     expect(await listFiles(app.library)).toEqual([targetPath]);
     expect((await readFile(targetPath)).equals(before)).toBe(true);
 

@@ -101,6 +101,31 @@ describe('loadConfig', () => {
     );
   });
 
+  it('reads the translation control-plane knobs and their defaults', () => {
+    expect(loadConfig({})).toMatchObject({
+      translationJobToken: '',
+      translationLeaseTtlMs: 300_000,
+      translationHeartbeatMs: 60_000,
+      translationEphemeralName: 'translator',
+    });
+
+    const config = loadConfig({
+      TRANSLATION_JOB_TOKEN: ' job-secret ',
+      TRANSLATION_LEASE_TTL_MS: '120000',
+      TRANSLATION_HEARTBEAT_MS: '30000',
+      TRANSLATION_EPHEMERAL_NAME: 'translator-ephemeral',
+    });
+
+    expect(config.translationJobToken).toBe('job-secret');
+    expect(config.translationLeaseTtlMs).toBe(120_000);
+    expect(config.translationHeartbeatMs).toBe(30_000);
+    expect(config.translationEphemeralName).toBe('translator-ephemeral');
+
+    expect(() =>
+      loadConfig({ TRANSLATION_LEASE_TTL_MS: 'soon', TRANSLATION_HEARTBEAT_MS: '0' }),
+    ).toThrow(ConfigError);
+  });
+
   it('reads ANIME_INDEXERS as the configured indexer list, feeding getIndexers', () => {
     const config = loadConfig({ ANIME_INDEXERS: 'tokyotosho' });
 

@@ -356,13 +356,13 @@ const DEPLOYMENTS: readonly Deployment[] = PRODUCTION === null ? [SANDBOX] : [SA
  * census test below keeps the two lists equal to the source, so a new `process.env[...]` cannot
  * appear without being classified here — and, once classified, without a deployment entry.
  */
-const CONFIG_SOURCE = 'apps/api/src/config/config.ts';
+const CONFIG_SOURCES = ['apps/api/src/config/config.ts', 'apps/api/src/config/config.sections.ts'];
 const ENV_SOURCE = 'apps/api/src/config/env.ts';
 
 /** Names passed to `readText`/`readInteger`/`readCorsOrigins`, wherever the reader lives. */
 const configKeys = (): string[] => {
   const keys = new Set<string>();
-  for (const file of [CONFIG_SOURCE, ENV_SOURCE]) {
+  for (const file of [...CONFIG_SOURCES, ENV_SOURCE]) {
     const text = readText(file);
     for (const match of text.matchAll(/readText\(\s*env,\s*'([A-Z0-9_]+)'/g))
       keys.add(match[1] ?? '');
@@ -512,6 +512,28 @@ const OUTBOX_ATTEMPTS_SAFE: SafeDefault = {
   why: '20 attempts is the documented default before the visible failed state; neither stack overrides it',
 };
 
+/** Task 4 — the translator control-plane defaults both stacks boot on when they do not set them. */
+const TRANSLATION_JOB_TOKEN_SAFE: SafeDefault = {
+  field: 'translationJobToken',
+  value: '',
+  why: 'empty token rejects every executor callback with 401; no deployment ships the shared secret in git',
+};
+const TRANSLATION_LEASE_TTL_SAFE: SafeDefault = {
+  field: 'translationLeaseTtlMs',
+  value: 300_000,
+  why: '5 min lease TTL is the documented default; heartbeat renews it while a batch job runs',
+};
+const TRANSLATION_HEARTBEAT_SAFE: SafeDefault = {
+  field: 'translationHeartbeatMs',
+  value: 60_000,
+  why: '60 s heartbeat keeps the lease and the ephemeral translator alive during long jobs',
+};
+const TRANSLATION_EPHEMERAL_NAME_SAFE: SafeDefault = {
+  field: 'translationEphemeralName',
+  value: 'translator',
+  why: 'the hub ephemeral service name is `translator`; 404 still falls back to direct submit',
+};
+
 const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> = {
   sandbox: {
     CORS_ORIGINS: CORS_SAFE,
@@ -521,6 +543,10 @@ const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> 
     OUTBOX_RETRY_MAX_MS: OUTBOX_MAX_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
     TORRENT_WATCHDOG_STALL_SECONDS: STALL_WINDOW_SAFE,
+    TRANSLATION_EPHEMERAL_NAME: TRANSLATION_EPHEMERAL_NAME_SAFE,
+    TRANSLATION_HEARTBEAT_MS: TRANSLATION_HEARTBEAT_SAFE,
+    TRANSLATION_JOB_TOKEN: TRANSLATION_JOB_TOKEN_SAFE,
+    TRANSLATION_LEASE_TTL_MS: TRANSLATION_LEASE_TTL_SAFE,
   },
   production: {
     CORS_ORIGINS: CORS_SAFE,
@@ -531,6 +557,10 @@ const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> 
     OUTBOX_RETRY_MAX_MS: OUTBOX_MAX_SAFE,
     TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
     TORRENT_WATCHDOG_STALL_SECONDS: STALL_WINDOW_SAFE,
+    TRANSLATION_EPHEMERAL_NAME: TRANSLATION_EPHEMERAL_NAME_SAFE,
+    TRANSLATION_HEARTBEAT_MS: TRANSLATION_HEARTBEAT_SAFE,
+    TRANSLATION_JOB_TOKEN: TRANSLATION_JOB_TOKEN_SAFE,
+    TRANSLATION_LEASE_TTL_MS: TRANSLATION_LEASE_TTL_SAFE,
     // Opt-in and documented, never enabled by the stack that ships: the media server has no library
     // pointed at it, so a value here would only create names nothing reads.
     MEDIA_LINKS_DIR: MEDIA_LINKS_SAFE,
@@ -888,8 +918,8 @@ if (PRODUCTION !== null) {
 
 describe('the census', () => {
   it('counts every variable the api reads, and where it reads it', () => {
-    // 31 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
-    expect(CONFIG_KEYS).toHaveLength(32);
+    // 35 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts, and ANIME_INDEXERS)…
+    expect(CONFIG_KEYS).toHaveLength(36);
     expect(CONFIG_KEYS).toEqual(
       expect.arrayContaining([
         'ANIME_INPLACE',
@@ -902,6 +932,10 @@ describe('the census', () => {
         'OUTBOX_RETRY_MAX_MS',
         'PLAYER_ENABLED',
         'PLAYER_TOKEN',
+        'TRANSLATION_EPHEMERAL_NAME',
+        'TRANSLATION_HEARTBEAT_MS',
+        'TRANSLATION_JOB_TOKEN',
+        'TRANSLATION_LEASE_TTL_MS',
         'TORRENT_RECONCILE_MIN_AGE_SECONDS',
         'TORRENT_WATCHDOG_PROBE_TIMEOUT_MS',
       ]),

@@ -3,6 +3,12 @@ import { DEFAULT_DB_PATH } from '../db/config.js';
 import { resolveApiVersion } from './version.js';
 import { assertHttpUrl, isHttpUrl, readCorsOrigins, readInteger, readText } from './env.js';
 import type { ConfigEnv } from './env.js';
+import {
+  OUTBOX_DEFAULTS,
+  TRANSLATION_DEFAULTS,
+  readOutboxSection,
+  readTranslationSection,
+} from './config.sections.js';
 import { readSwitch } from './config.switch.js';
 
 /**
@@ -55,6 +61,8 @@ export const CONFIG_DEFAULTS = Object.freeze({
   playerToken: '',
   /** In-stack translator address (`POST /cues`); the synopsis translation reuses it (T41). */
   translatorUrl: 'http://translator:8080',
+  /** Task 4: translator control-plane knobs and the shared callback token. */
+  ...TRANSLATION_DEFAULTS,
   /**
    * `CORS_ORIGINS`, comma separated. Empty (or `*`) means "echo any origin": the player lives on
    * another origin and the api authenticates it with `X-Player-Token`, never with a cookie, so the
@@ -64,9 +72,7 @@ export const CONFIG_DEFAULTS = Object.freeze({
   /** `ANIME_INDEXERS`; empty/absent = every implemented indexer (the old hardcoded behaviour). */
   indexers: Object.freeze([...IMPLEMENTED_IDS]) as readonly string[],
   /** Spec 59: durable `download.queued` retry/backoff knobs (ms unless noted). */
-  outboxRetryBaseMs: 5_000,
-  outboxRetryMaxMs: 3_600_000,
-  outboxMaxAttempts: 20,
+  ...OUTBOX_DEFAULTS,
 });
 
 export interface AppConfig {
@@ -119,6 +125,14 @@ export interface AppConfig {
   readonly playerToken: string;
   /** In-stack translator address (`TRANSLATOR_URL`) the synopsis translation calls (T41). */
   readonly translatorUrl: string;
+  /** `TRANSLATION_JOB_TOKEN`, compared timing-safe on the executor callback; empty disables it. */
+  readonly translationJobToken: string;
+  /** `TRANSLATION_LEASE_TTL_MS`, how long a claimed job lease survives without heartbeat. */
+  readonly translationLeaseTtlMs: number;
+  /** `TRANSLATION_HEARTBEAT_MS`, interval of lease renewal and health pings for a running job. */
+  readonly translationHeartbeatMs: number;
+  /** `TRANSLATION_EPHEMERAL_NAME`, service name used in the hub wake URL. */
+  readonly translationEphemeralName: string;
   /**
    * `CORS_ORIGINS` as normalized origins (`scheme://host[:port]`, no path, no trailing slash).
    * Empty means "reflect any origin" — the browser-facing default documented in `common/cors.ts`.
@@ -310,28 +324,6 @@ const readIndexers = (env: ConfigEnv, problems: string[]): readonly string[] => 
   return problems.length === problemsBefore ? Object.freeze(parsed) : CONFIG_DEFAULTS.indexers;
 };
 
-/** Spec 59: validated outbox retry/backoff knobs; invalid values fail the boot by variable name. */
-const readOutboxSection = (env: ConfigEnv, problems: string[]) => ({
-  outboxRetryBaseMs: readInteger(env, problems, {
-    key: 'OUTBOX_RETRY_BASE_MS',
-    fallback: CONFIG_DEFAULTS.outboxRetryBaseMs,
-    min: 1,
-    max: 86_400_000,
-  }),
-  outboxRetryMaxMs: readInteger(env, problems, {
-    key: 'OUTBOX_RETRY_MAX_MS',
-    fallback: CONFIG_DEFAULTS.outboxRetryMaxMs,
-    min: 1,
-    max: 86_400_000,
-  }),
-  outboxMaxAttempts: readInteger(env, problems, {
-    key: 'OUTBOX_MAX_ATTEMPTS',
-    fallback: CONFIG_DEFAULTS.outboxMaxAttempts,
-    min: 1,
-    max: 1_000,
-  }),
-});
-
 export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const problems: string[] = [];
   // Sections read/validate in table order, so ConfigError.problems lists every malformed variable
@@ -342,6 +334,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const corsOrigins = readCorsOrigins(env, problems);
   const indexers = readIndexers(env, problems);
   const outbox = readOutboxSection(env, problems);
+  const translation = readTranslationSection(env, problems);
   const version = resolveApiVersion(env);
   if (version.problem !== undefined) problems.push(version.problem);
 
@@ -367,6 +360,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     playerInternalUrl: services.playerInternalUrl,
     playerToken: readText(env, 'PLAYER_TOKEN', CONFIG_DEFAULTS.playerToken),
     translatorUrl: services.translatorUrl,
+    ...translation,
     corsOrigins,
     indexers,
     ...outbox,
