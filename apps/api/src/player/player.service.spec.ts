@@ -61,6 +61,8 @@ class FakePlayer implements PlayerPort {
   stopAnswer = true;
   /** `true` makes the session stop throw, which the service must swallow. */
   stopThrows = false;
+  /** Side effect of a confirmed session stop (the player's next probe sees the replaced file). */
+  onStop: ((ref: string) => void) | null = null;
   /** Answer of `GET /api/local/subtitle-info`; separate from the torrent probe (T41). */
   localInfo: PlayerSubtitleInfo | Error = { tracks: [], ptbr: false, source: 'none' };
   /** Magnets handed over through `POST /api/torrents`, in call order (T37 F6 S3). */
@@ -114,6 +116,7 @@ class FakePlayer implements PlayerPort {
   async stopLibrarySession(ref: string): Promise<boolean> {
     this.stoppedSessions.push(ref);
     if (this.stopThrows) throw new Error('player down');
+    if (this.stopAnswer) this.onStop?.(ref);
     return this.stopAnswer;
   }
 
@@ -289,6 +292,8 @@ const delivery = (
   file: LIBRARY_PATH,
   at,
 });
+
+const refOf = (path: string): string => Buffer.from(path, 'utf8').toString('base64url');
 
 interface Harness {
   service: PlayerService;
@@ -1186,8 +1191,6 @@ describe('PlayerService — an episode already on disk plays as a file (library_
   const config = (overrides: Record<string, string> = {}): AppConfig =>
     enabledConfig({ LIBRARY_PATH: root, ...overrides });
 
-  const refOf = (path: string): string => Buffer.from(path, 'utf8').toString('base64url');
-
   it('answers mode:file with the local HLS url and the local deep link', async () => {
     const { service } = build({ rows: [], config: config(), episodes: [libraryEpisode()] });
 
@@ -1264,6 +1267,177 @@ describe('PlayerService — an episode already on disk plays as a file (library_
 
     expect(first.subtitle).toEqual(second.subtitle);
     expect(player.localSubtitleCalls).toHaveLength(1);
+  });
+
+  describe('spec 71 — library playback after a background translation', () => {
+    const staleInfo: PlayerSubtitleInfo = { tracks: [], ptbr: false, source: 'none' };
+    const ptbrTrack: PlayerSubtitleInfo = {
+      tracks: [
+        { index: 9, lang: 'eng', title: 'English', text: true, default: false },
+        { index: 10, lang: 'por', title: 'PT-BR', text: true, default: true },
+      ],
+      ptbr: true,
+      source: 'embedded',
+      defaultOrdinal: 1,
+    };
+    const importedRow = (): QueueItemWithContext =>
+      queueRow({ season: 4, episodes: [6], state: 'imported' });
+    const refreshedSubtitle = {
+      state: 'ptbr',
+      source: 'embedded',
+      translated: false,
+      track: {
+        ordinal: 1,
+        index: 10,
+        lang: 'por',
+        title: 'PT-BR',
+        source: 'embedded',
+      },
+    };
+
+    it('drops the stale player session and re-probes past the cache after translation ok (T1)', async () => {
+      const { service, player, translation } = build({
+        rows: [importedRow()],
+        config: config(),
+        episodes: [libraryEpisode()],
+        translations: [delivery('ok')],
+        localInfo: staleInfo,
+      });
+      // BEFORE: the player's cached probe answers "no PT-BR" for the file the translator replaced.
+      player.onStop = () => {
+        player.localInfo = ptbrTrack;
+      };
+
+      const answer = await service.forEpisode('19');
+
+      // DURING: exactly one stop of the stale session and a fresh probe past the 30 s cache.
+      expect(player.stoppedSessions).toEqual([refOf(movie)]);
+      expect(player.localSubtitleCalls).toEqual([refOf(movie), refOf(movie)]);
+      // AFTER: playback serves the embedded PT-BR track of the new MKV.
+      expect(answer.mode).toBe('file');
+      expect(answer.subtitle).toEqual(refreshedSubtitle);
+      // NEGATIVE: no live or permanent translation request, no torrent probe.
+      expect(player.translateCalls).toEqual([]);
+      expect(player.subtitleCalls).toEqual([]);
+      expect(translation.requests).toEqual([]);
+    });
+
+    it('refreshes the queue route from the library file after translation ok (spec 71)', async () => {
+      const { service, player } = build({
+        config: config(),
+        item: importedRow(),
+        files: new Map([[QUEUE_ID, [{ episode: 6, path: movie, size: 471_345_200 }]]]),
+        translations: [delivery('ok')],
+        localInfo: staleInfo,
+      });
+      player.onStop = () => {
+        player.localInfo = ptbrTrack;
+      };
+
+      const answer = await service.forQueue(QUEUE_ID);
+
+      expect(player.stoppedSessions).toEqual([refOf(movie)]);
+      expect(player.localSubtitleCalls).toHaveLength(2);
+      expect(answer.subtitle).toEqual(refreshedSubtitle);
+    });
+
+    it.each([
+      ['skipped', [delivery('skipped', 'no_translatable_subtitle')]],
+      ['deferred', [delivery('deferred', 'no_space')]],
+      ['failure', [delivery('failure')]],
+      ['translating', [delivery('translating')]],
+      ['null', []],
+    ])(
+      'does not stop the session or force a second probe for %s (T2)',
+      async (_name, translations) => {
+        const { service, player } = build({
+          rows: [importedRow()],
+          config: config(),
+          episodes: [libraryEpisode()],
+          translations,
+          localInfo: staleInfo,
+        });
+        player.onStop = () => {
+          player.localInfo = ptbrTrack;
+        };
+
+        const answer = await service.forEpisode('19');
+
+        expect(player.stoppedSessions).toEqual([]);
+        expect(player.localSubtitleCalls).toHaveLength(1);
+        expect(answer.subtitle.state).toBe('none');
+      },
+    );
+
+    it('keeps the stale none answer when the stop is refused or throws (T3)', async () => {
+      const refused = build({
+        rows: [importedRow()],
+        config: config(),
+        episodes: [libraryEpisode()],
+        translations: [delivery('ok')],
+        localInfo: staleInfo,
+      });
+      refused.player.stopAnswer = false;
+      refused.player.onStop = () => {
+        refused.player.localInfo = ptbrTrack;
+      };
+
+      const refusedAnswer = await refused.service.forEpisode('19');
+      expect(refused.player.stoppedSessions).toEqual([refOf(movie)]);
+      expect(refused.player.localSubtitleCalls).toHaveLength(1);
+      expect(refusedAnswer.subtitle.state).toBe('none');
+
+      const throwing = build({
+        rows: [importedRow()],
+        config: config(),
+        episodes: [libraryEpisode()],
+        translations: [delivery('ok')],
+        localInfo: staleInfo,
+      });
+      throwing.player.stopThrows = true;
+
+      const throwingAnswer = await throwing.service.forEpisode('19');
+      expect(throwing.player.stoppedSessions).toEqual([refOf(movie)]);
+      expect(throwing.player.localSubtitleCalls).toHaveLength(1);
+      expect(throwingAnswer.subtitle.state).toBe('none');
+    });
+
+    it('stops nothing when the probe already answers pt-BR (T4)', async () => {
+      const { service, player } = build({
+        rows: [importedRow()],
+        config: config(),
+        episodes: [libraryEpisode()],
+        translations: [delivery('ok')],
+        localInfo: ptbrTrack,
+      });
+
+      const answer = await service.forEpisode('19');
+
+      expect(player.stoppedSessions).toEqual([]);
+      expect(player.localSubtitleCalls).toHaveLength(1);
+      expect(answer.subtitle).toEqual(refreshedSubtitle);
+    });
+
+    it('serves the refreshed probe from the 30 s cache on the next poll (T5)', async () => {
+      const { service, player } = build({
+        rows: [importedRow()],
+        config: config(),
+        episodes: [libraryEpisode()],
+        translations: [delivery('ok')],
+        localInfo: staleInfo,
+      });
+      player.onStop = () => {
+        player.localInfo = ptbrTrack;
+      };
+
+      const first = await service.forEpisode('19');
+      const second = await service.forEpisode('19');
+
+      expect(first.subtitle).toEqual(refreshedSubtitle);
+      expect(second.subtitle).toEqual(refreshedSubtitle);
+      expect(player.stoppedSessions).toEqual([refOf(movie)]);
+      expect(player.localSubtitleCalls).toEqual([refOf(movie), refOf(movie)]);
+    });
   });
 
   it('keeps the library file playable when the probe is not ready or the ref is unknown', async () => {

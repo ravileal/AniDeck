@@ -1,18 +1,29 @@
 import type { AppConfig } from '../config/config.js';
 import type { Episode } from '../db/types.js';
-import type { PlaybackDto } from './dto/playback.dto.js';
+import type { PlaybackDto, PlaybackSubtitleDto } from './dto/playback.dto.js';
 import { libraryRef, resolveLibraryFile } from './library-file.js';
 import type { PlaybackAnswers } from './player.answers.js';
+import type { PlayerPort } from './player.port.js';
 import type { PlayerProbes } from './player.probes.js';
+import { isTranslationDone } from './player.subtitles.js';
+import type { TranslationVerdict } from './player.subtitles.js';
 import { libraryCandidates } from './player.target.js';
 import type { PlaybackTarget } from './player.target.js';
 import type { PlayerUrls } from './player.urls.js';
 
 interface LibraryDeps {
   config: AppConfig;
+  player: PlayerPort;
   probes: PlayerProbes;
   answers: PlaybackAnswers;
   urls: PlayerUrls;
+}
+
+/** Spec 71: the row's latest translation and the recorded path of a library playback. */
+interface FilePlaybackOptions {
+  origin?: string;
+  recordedPath?: string;
+  translation?: TranslationVerdict | null;
 }
 
 /**
@@ -35,12 +46,18 @@ export class LibraryPlayback {
    * and still lists a torrent is exactly the case that used to stream the torrent.
    */
   async of(target: PlaybackTarget, title: string, origin?: string): Promise<PlaybackDto | null> {
-    if (target.episode !== null) return this.filePlaybackOf(target.episode, title, origin);
+    if (target.episode !== null) {
+      return this.filePlaybackOf(target.episode, title, origin, target.translation);
+    }
     const path = target.libraryPath;
     if (path === null || path.trim() === '') return null;
     const file = this.file(path);
     if (file === null) return null;
-    return this.filePlayback(file, title, origin, path);
+    return this.filePlayback(file, title, {
+      origin,
+      recordedPath: path,
+      translation: target.translation,
+    });
   }
 
   /**
@@ -54,7 +71,7 @@ export class LibraryPlayback {
     origin?: string,
   ): Promise<PlaybackDto | null> {
     if (target.episode === null || target.row.state === 'downloading') return null;
-    return this.playback(target.episode, title, origin);
+    return this.playback(target.episode, title, origin, target.translation);
   }
 
   /**
@@ -68,9 +85,10 @@ export class LibraryPlayback {
     episode: Episode | null,
     title: string | null,
     origin?: string,
+    translation: TranslationVerdict | null = null,
   ): Promise<PlaybackDto | null> {
     if (episode === null) return null;
-    const playable = await this.filePlaybackOf(episode, title, origin);
+    const playable = await this.filePlaybackOf(episode, title, origin, translation);
     if (playable !== null) return playable;
     if (!episode.hasFile) return null;
     if (libraryCandidates(episode).length === 0) return null;
@@ -82,6 +100,7 @@ export class LibraryPlayback {
     episode: Episode | null,
     title: string | null,
     origin?: string,
+    translation: TranslationVerdict | null = null,
   ): Promise<PlaybackDto | null> {
     if (episode === null) return null;
     const candidates = libraryCandidates(episode);
@@ -92,11 +111,14 @@ export class LibraryPlayback {
       await this.deps.probes.forgetFiles(candidates);
       return null;
     }
-
     for (const candidate of candidates) {
       const file = this.file(candidate);
       if (file !== null) {
-        return this.filePlayback(file, title ?? '', origin, episode.file?.path ?? candidate);
+        return this.filePlayback(file, title ?? '', {
+          origin,
+          recordedPath: episode.file?.path ?? candidate,
+          translation,
+        });
       }
     }
     // The recorded file is gone: its cached probe (and any failure verdict) is a fact about a file
@@ -124,9 +146,9 @@ export class LibraryPlayback {
   private async filePlayback(
     path: string,
     title: string,
-    origin?: string,
-    recordedPath: string = path,
+    options: FilePlaybackOptions = {},
   ): Promise<PlaybackDto> {
+    const { origin, recordedPath = path, translation = null } = options;
     const ref = libraryRef(path);
     const notes = ['library_file'];
     const hls = this.deps.urls.localHls(ref, origin);
@@ -134,19 +156,12 @@ export class LibraryPlayback {
 
     // T41: the library file gets the same probe the torrent pair gets. The answer used to be a
     // blind `{state:"none"}`, so the screen painted "sem legenda" over a file carrying PT-BR.
-    const subtitle = await this.deps.probes.probeLibrarySubtitle(path, ref, notes, recordedPath);
+    const subtitle = await this.probeSubtitle(path, ref, notes, { recordedPath, translation });
 
-    // The verdict of that probe (or of the remembered one for a cached probe): `ok` only when the
-    // player answered about this file. Without a public URL there is nothing to play even when the
-    // player is reachable, so the missing-URL note is enough (spec 58 keeps it unverified).
-    const verdict = this.deps.probes.verdictFor(path);
-    if (verdict === null) {
-      if (hls !== null) notes.push('player_unverified');
-    } else if (!verdict.ok && verdict.reason !== null) notes.push(verdict.reason);
-
+    const enabled = this.verdictNotes(path, hls, notes);
     return {
       // T47/T52: a file the player could not confirm it can serve is not "enabled".
-      enabled: hls !== null && verdict?.ok === true,
+      enabled,
       mode: 'file',
       hash: null,
       file_index: null,
@@ -158,5 +173,46 @@ export class LibraryPlayback {
       playerToken: this.deps.config.playerToken,
       reason: notes.join(','),
     };
+  }
+
+  /**
+   * The verdict of that probe (or of the remembered one for a cached probe): `ok` only when the
+   * player answered about this file. Without a public URL there is nothing to play even when the
+   * player is reachable, so the missing-URL note is enough (spec 58 keeps it unverified).
+   */
+  private verdictNotes(path: string, hls: string | null, notes: string[]): boolean {
+    const verdict = this.deps.probes.verdictFor(path);
+    if (verdict === null) {
+      if (hls !== null) notes.push('player_unverified');
+    } else if (!verdict.ok && verdict.reason !== null) notes.push(verdict.reason);
+    return hls !== null && verdict?.ok === true;
+  }
+
+  /**
+   * Spec 71: a successful background translation replaces the file on disk, but the player may
+   * still answer from its per-path cache. Drop the player's local session first, and only when it
+   * confirmed the drop ask again past AniDeck's own 30 s probe cache.
+   */
+  private async probeSubtitle(
+    path: string,
+    ref: string,
+    notes: string[],
+    options: { recordedPath: string; translation: TranslationVerdict | null },
+  ): Promise<PlaybackSubtitleDto> {
+    const { recordedPath, translation } = options;
+    const probe = (force = false) =>
+      this.deps.probes.probeLibrarySubtitle(path, ref, notes, { recordedPath, force });
+    const subtitle = await probe();
+    if (subtitle.state !== 'none' || !isTranslationDone(translation)) return subtitle;
+    return (await this.stopStaleSession(ref)) ? probe(true) : subtitle;
+  }
+
+  /** Best-effort drop of the player's cached session for a replaced file; never throws. */
+  private async stopStaleSession(ref: string): Promise<boolean> {
+    try {
+      return await this.deps.player.stopLibrarySession(ref);
+    } catch {
+      return false;
+    }
   }
 }

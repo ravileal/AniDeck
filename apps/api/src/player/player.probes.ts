@@ -120,17 +120,20 @@ export class PlayerProbes {
    * names that refusal with the path the player rejected, and the answer still does not 502. Only a
    * player that does not answer at all is the documented 502 — the same split the torrent branch
    * uses.
+   *
+   * Spec 71: `force` bypasses the 30 s cache for one probe after the player's session was dropped,
+   * so a replaced file is judged fresh; the answer is stored in the cache as usual.
    */
   async probeLibrarySubtitle(
     path: string,
     ref: string,
     notes: string[],
-    recordedPath: string = path,
+    options: { recordedPath?: string; force?: boolean } = {},
   ): Promise<PlaybackSubtitleDto> {
     const key = `${path}\u0000${fileMtime(path)}`;
-    const cached = this.localProbes.get(key);
-    if (cached !== undefined && Date.now() - cached.at < LOCAL_SUBTITLE_CACHE_MS) {
-      return subtitleFromInfo(cached.info);
+    if (options.force !== true) {
+      const cached = this.cachedProbe(key);
+      if (cached !== undefined) return subtitleFromInfo(cached);
     }
 
     let info: PlayerSubtitleInfo;
@@ -138,15 +141,22 @@ export class PlayerProbes {
       info = await this.deps.player.localSubtitleInfo(ref);
     } catch (error) {
       // T47 + spec 58: every outcome is also a verdict about the file, remembered and persisted.
-      await this.recordVerdict(path, playerFileVerdict(error), recordedPath);
+      await this.recordVerdict(path, playerFileVerdict(error), options.recordedPath ?? path);
       // 503/404/403 are notes about this file; only a player that did not answer is the 502.
       if (probeFailureNoted(error, path, notes, this.deps.logger)) return noSubtitle();
       throw playerUnreachable(this.deps.logger, 'local subtitle-info', error);
     }
 
-    await this.recordVerdict(path, playerFileOk(), recordedPath);
+    await this.recordVerdict(path, playerFileOk(), options.recordedPath ?? path);
     this.rememberProbe(key, info);
     return subtitleFromInfo(info);
+  }
+
+  /** The cached probe for a `path\0mtime` key, or `undefined` when absent or older than the TTL. */
+  private cachedProbe(key: string): PlayerSubtitleInfo | undefined {
+    const cached = this.localProbes.get(key);
+    if (cached === undefined || Date.now() - cached.at >= LOCAL_SUBTITLE_CACHE_MS) return undefined;
+    return cached.info;
   }
 
   /**
@@ -168,7 +178,7 @@ export class PlayerProbes {
     if (!playbackConfigured(this.deps.config)) return null;
 
     try {
-      await this.probeLibrarySubtitle(target, libraryRef(target), [], path);
+      await this.probeLibrarySubtitle(target, libraryRef(target), [], { recordedPath: path });
     } catch {
       // `probeLibrarySubtitle` already recorded the verdict; the 502 it threw belongs to the
       // playback route, not to the import.

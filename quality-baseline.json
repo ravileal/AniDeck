@@ -1954,7 +1954,7 @@
       "statements": 11
     },
     "apps/api/src/player/player.library.ts": {
-      "lines": 162,
+      "lines": 218,
       "functionLines": 38,
       "complexity": 9,
       "cognitive": 7,
@@ -1988,7 +1988,7 @@
       "statements": 8
     },
     "apps/api/src/player/player.probes.ts": {
-      "lines": 288,
+      "lines": 298,
       "functionLines": 27,
       "complexity": 11,
       "cognitive": 10,

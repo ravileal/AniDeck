@@ -117,12 +117,8 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     this.urls = new PlayerUrls(config);
     this.probes = new PlayerProbes({ config, player, logger: this.logger, episodes });
     this.answers = new PlaybackAnswers(this.urls, config.playerToken);
-    this.library = new LibraryPlayback({
-      config,
-      probes: this.probes,
-      answers: this.answers,
-      urls: this.urls,
-    });
+    const { probes, answers, urls } = this;
+    this.library = new LibraryPlayback({ config, player, probes, answers, urls });
     this.sessions = new PlayerSessions({
       config,
       player,

@@ -258,3 +258,18 @@ revisão do status e expor `deferred` no contrato, DTO e helpers da fila. Design
   - Prova: RED `pnpm --dir apps/web exec vitest run src/api/queue.test.ts src/api/contract/fixtures.test.ts` → exit 1, `1 failed | 34 passed (35)` (rótulo `deferred` vazio); GREEN mesmo comando → exit 0, `35 passed (35)`; `grep -rn queueTranslationLabel apps/web/src --include='*.tsx'` vazio (sem mudança visual); commit `show deferred translation status in queue helpers`
 - [done] Task 5: Docs finais e gate `GATE: PASS` (parte do executor; reviewer read-only e entrega ficam com o gestor)
   - Prova: grep de tradução/status em `README.md`/`docs/runbook.md`/`docs/architecture.md`/`AGENTS.md` (README/runbook atualizados na Task 3; architecture/AGENTS sem trechos de tradução); `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (domain 51, indexers 832+1 skipped, event-hub 39, api 2301+1 skipped, web 1578); quality baseline atualizado só nos 8 arquivos alterados; reviewer read-only e merge/push/deploy não executados (fora do escopo do executor)
+
+# Fix 71: library playback sees PT-BR after background translation
+
+## Plan
+- [done] Step 1: Add RED regression in `player.service.spec.ts` (stale player probe + translation `ok`)
+  - Prova: `pnpm --dir apps/api exec vitest run src/player/player.service.spec.ts` → exit 1, `4 failed | 98 passed (102)` (T1 episode/queue, T3, T5)
+- [done] Step 2: Add `force` bypass to `PlayerProbes.probeLibrarySubtitle`
+- [done] Step 3: In `LibraryPlayback`, stop stale player session on `ok` and re-probe
+  - Prova: `probeLibrarySubtitle(..., { force: true })` ignora o cache de 30 s e regrava a resposta; `LibraryPlayback.filePlayback` para a sessão e re-sonda só com `isTranslationDone` + `none` + `stopLibrarySession` confirmado
+- [done] Step 4: Cover non-ok, refused stop, already-embedded and cache states
+  - Prova: T1–T5 em `player.service.spec.ts` (T2 `skipped`/`deferred`/`failure`/`translating`/`null`); `pnpm --dir apps/api exec vitest run src/player/player.service.spec.ts` → exit 0, `102 passed (102)`
+- [done] Step 5: Run focused player specs and full `node scripts/gate.sh` (`GATE: PASS`)
+  - Prova: `pnpm --dir apps/api exec vitest run src/player` → exit 0, `17 passed (17)` files / `226 passed (226)` tests; `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player-contract skipped com player down, visual skipped por `VISUAL != 1`); `quality-baseline.json` atualizado só nas linhas de `player.library.ts` (162→218) e `player.probes.ts` (288→298)
+- [done] Step 6: Commit explicit paths and report evidence
+  - Prova: commit `fix(player): refresh stale library probe after background translation` com paths explícitos; sem merge, push ou deploy
