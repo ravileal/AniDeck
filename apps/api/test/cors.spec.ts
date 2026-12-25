@@ -4,6 +4,7 @@ import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { CORS_ALLOWED_HEADERS, CORS_METHODS, corsOptions } from '../src/common/cors.js';
 import { ConfigError, loadConfig } from '../src/config/config.js';
+import { TranslatorExecutorClient } from '../src/translation/translator-executor.client.js';
 import { createTestApp, missingWebDist, startStubHub } from './helpers.js';
 
 /**
@@ -31,7 +32,10 @@ afterEach(async () => {
   await Promise.all(openApps.splice(0).map((app) => app.close()));
 });
 
-const boot = async (env: Record<string, string | undefined> = {}) => {
+const boot = async (
+  env: Record<string, string | undefined> = {},
+  overrides: ReadonlyArray<{ provide: unknown; useValue: unknown }> = [],
+) => {
   const { app, config } = await createTestApp({
     env: {
       WEB_DIST: missingWebDist(),
@@ -39,6 +43,7 @@ const boot = async (env: Record<string, string | undefined> = {}) => {
       PLAYER_TOKEN,
       ...env,
     },
+    overrides,
   });
   openApps.push(app);
   return { app, config, server: app.getHttpServer() };
@@ -250,5 +255,93 @@ describe('nothing regresses for same-origin traffic or the SSE feed', () => {
     expect(response.headers['content-type']).toContain('text/event-stream');
     expect(response.headers['cache-control']).toContain('no-cache');
     expect(response.headers['access-control-allow-origin']).toBe(PLAYER_ORIGIN);
+  });
+});
+
+const CUES_PATH = '/api/v1/translator/cues';
+const CUES_BODY = {
+  cues: [{ id: 'c1', start: 0, end: 2, text: 'ola' }],
+};
+
+const assertTranslatorCuesCors = (headers: Record<string, unknown>): void => {
+  expect(headers['access-control-allow-origin']).toBe('*');
+  expect(headers['access-control-allow-headers']).toBe('Content-Type');
+  expect(headers['access-control-allow-methods']).toBe('POST, OPTIONS');
+  expect(headers['access-control-allow-credentials']).toBeUndefined();
+  expect(headers['access-control-max-age']).toBeUndefined();
+  expect(String(headers.vary ?? '')).not.toContain('Origin');
+};
+
+const bootTranslatorCues = (env: Record<string, string | undefined> = {}) =>
+  boot(env, [
+    {
+      provide: TranslatorExecutorClient,
+      useValue: {
+        wake: async () => 'woken',
+        cues: async () => ({ status: 200, body: { ...CUES_BODY, model: 'argos' } }),
+      },
+    },
+  ]);
+
+describe('translator live cues CORS contract through production wiring', () => {
+  it('OPTIONS with Origin answers 204 with exact translator headers despite CORS_ORIGINS', async () => {
+    const { server } = await bootTranslatorCues({ CORS_ORIGINS: OTHER_ORIGIN });
+
+    const response = await request(server)
+      .options(CUES_PATH)
+      .set('Origin', PLAYER_ORIGIN)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type')
+      .expect(204);
+
+    assertTranslatorCuesCors(response.headers);
+    expect(response.headers['access-control-allow-origin']).not.toBe(PLAYER_ORIGIN);
+  });
+
+  it('OPTIONS without Origin answers 204 with the same exact translator headers', async () => {
+    const { server } = await bootTranslatorCues({ CORS_ORIGINS: PLAYER_ORIGIN });
+
+    const response = await request(server).options(CUES_PATH).expect(204);
+
+    assertTranslatorCuesCors(response.headers);
+  });
+
+  it('POST with Origin keeps the exact translator headers and is not overwritten by global CORS', async () => {
+    const { server } = await bootTranslatorCues({ CORS_ORIGINS: OTHER_ORIGIN });
+
+    const response = await request(server)
+      .post(CUES_PATH)
+      .set('Origin', PLAYER_ORIGIN)
+      .send(CUES_BODY)
+      .expect(200);
+
+    expect(response.body).toEqual({ ...CUES_BODY, model: 'argos' });
+    assertTranslatorCuesCors(response.headers);
+    expect(response.headers['access-control-allow-origin']).not.toBe(PLAYER_ORIGIN);
+  });
+
+  it('POST without Origin keeps the exact translator headers', async () => {
+    const { server } = await bootTranslatorCues({ CORS_ORIGINS: OTHER_ORIGIN });
+
+    const response = await request(server).post(CUES_PATH).send(CUES_BODY).expect(200);
+
+    assertTranslatorCuesCors(response.headers);
+  });
+
+  it('leaves sibling paths under the global CORS policy', async () => {
+    const { server } = await bootTranslatorCues({ CORS_ORIGINS: PLAYER_ORIGIN });
+
+    const response = await request(server)
+      .options(`${CUES_PATH}/sibling`)
+      .set('Origin', PLAYER_ORIGIN)
+      .set('Access-Control-Request-Method', 'POST')
+      .expect(204);
+
+    expect(response.headers['access-control-allow-origin']).toBe(PLAYER_ORIGIN);
+    expect(response.headers['access-control-allow-methods']).toContain('GET');
+    expect(response.headers['access-control-allow-headers'].toLowerCase()).toContain(
+      'x-player-token',
+    );
+    expect(response.headers.vary).toContain('Origin');
   });
 });

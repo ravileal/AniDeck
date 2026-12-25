@@ -345,3 +345,9 @@ Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 5)
   - Prova: `node scripts/quality.mjs --update --force` registra `main.ts` (71 linhas/38 function lines/14 statements) e o novo `translator-cues.http.ts`; `node scripts/gate.sh` → `GATE: PASS`
 - [done] Step 5: Commit com caminhos explícitos e relatório `task-5-report.md`
   - Prova: commit `feat(translation): route live cues through AniDeck`; relatório em `.superpowers/sdd/2026-12-25-translation-control-plane/task-5-report.md`
+
+## Fix round 1/5 — CORS do preflight `/cues` não pode ser sombreado pelo CORS global
+- [done] Finding 1: `enableCors` passa um delegate que pula `/api/v1/translator/cues` (POST e OPTIONS) devolvendo `{origin:false}` para o `cors`; as demais rotas mantêm `CORS_ORIGINS`/echo e `Vary: Origin`
+  - Prova RED (com as fontes da correção revertidas via stash): `pnpm --dir apps/api exec vitest run test/cors.spec.ts` → `4 failed | 16 passed (20)` (OPTIONS sem `*`, POST com `Vary: Origin`)
+  - Prova GREEN: `pnpm --dir apps/api exec vitest run test/cors.spec.ts src/translation` → `6 passed (6)` files, `103 passed (103)` tests; integração com `createTestApp` (enableCors real) cobre OPTIONS/POST com e sem `Origin`, allowlist `CORS_ORIGINS`, headers exatos e rota irmã ainda no CORS global
+  - Gate: `node scripts/gate.sh` → exit 0, `GATE: PASS` (8/10 passos verdes; player-contract e visual pulados)

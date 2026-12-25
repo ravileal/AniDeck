@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
+import { translatorCuesCorsDelegate } from '../translation/translator-cues.http.js';
 
 /**
  * Cross-origin policy for the single HTTP ingress (`CORS_ORIGINS`, see `config.ts`).
@@ -70,13 +71,10 @@ export const corsOptions = (config: Pick<AppConfig, 'corsOrigins'>): CorsSetting
   optionsSuccessStatus: 204,
 });
 
-/**
- * Applies the policy to the running app. `main.ts` and the test harness both call this, so the
- * headers a spec asserts are the ones the container sends.
- */
+/** Applies the policy to the running app; live cues opt out inside the delegate. */
 export const enableCors = (
   app: Pick<INestApplication, 'enableCors'>,
   config: Pick<AppConfig, 'corsOrigins'>,
 ): void => {
-  app.enableCors(corsOptions(config));
+  app.enableCors(translatorCuesCorsDelegate(corsOptions(config)));
 };

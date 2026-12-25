@@ -23,6 +23,21 @@ export const applyTranslatorCuesCors = (response: Response): void => {
 export const isTranslatorCuesBody = (body: unknown): body is { cues: unknown[] } =>
   typeof body === 'object' && body !== null && Array.isArray((body as { cues?: unknown }).cues);
 
+/**
+ * Per-request delegate for the global `cors` middleware: only the live-cues route (both `POST`
+ * and `OPTIONS`) is skipped entirely so the controller's translator-identical headers are not
+ * shadowed or narrowed by `CORS_ORIGINS`; every other route keeps the configured policy.
+ */
+export const translatorCuesCorsDelegate =
+  (options: Record<string, unknown>) =>
+  (
+    request: { path?: string; url?: string },
+    callback: (error: Error | null, options: Record<string, unknown>) => void,
+  ): void => {
+    const path = request.path ?? request.url?.split('?')[0] ?? '';
+    callback(null, path === TRANSLATOR_CUES_PATH ? { origin: false } : options);
+  };
+
 const isPayloadTooLarge = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null) return false;
   const candidate = error as { type?: unknown; status?: unknown; statusCode?: unknown };
