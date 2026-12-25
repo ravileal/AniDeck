@@ -5,7 +5,7 @@ change this file in the same branch and say so in the commit body — never dive
 
 ## Runtime configuration
 
-The names below are what `apps/api` reads: `config.ts` turns 28 of them into `AppConfig`, and seven are
+The names below are what `apps/api` reads: `config.ts` turns 36 of them into `AppConfig`, and seven are
 read at their use site (`APP_VERSION`, `DB_CLIENT`, `DB_URL`, `SEASON_CACHE_PATH`,
 `TRANSMISSION_USER`/`TRANSMISSION_PASS`, `WATCHED_REMAINING_RATIO`). A deployment is allowed to expose them under a different name — check
 [Deployment aliases](#deployment-aliases) before writing a runbook line, because the container key
@@ -48,7 +48,7 @@ is not always the knob an operator sets.
 | `PLAYER_URL` | *(empty)* | public player origin the web mounts (answered as `playerBaseUrl` — no token — and as `playerUrl`, which carries it); empty = the bundle carries it |
 | `PLAYER_INTERNAL_URL` | `http://player:8080` | in-stack player address the api calls (never the ingress) |
 | `PLAYER_TOKEN` | *(empty)* | sent as `X-Player-Token`; empty = the player runs without a token (standalone). Both deployments pass the api the **same** `.env` key the player container gets (`setup.sh` generates it with `PLAYER=1`), so enabling playback cannot turn the 503 into a 401 |
-| `TRANSLATOR_URL` | `http://translator:8080` | in-stack translator address the metadata refresh calls (`POST /cues`) to produce `descriptionPt` (T41) |
+| `TRANSLATOR_URL` | `http://translator:8080` | translator executor address used by the translation control plane and the metadata refresh: `POST /jobs` (batch submit), `GET /health` (heartbeat probe) and `POST /cues` (live player proxy and synopsis translation, T41). The sandbox points directly at the translator service; production points at the hub ephemeral gate (`http://hub:8091`). When the explicit wake answers 404 (a hub without the ephemeral service, e.g. the old sandbox) the scheduler submits directly here |
 | `TRANSLATION_JOB_TOKEN` | *(empty = every callback rejected)* | shared token of the translator executor callback (`X-Translation-Token`), compared timing-safe; never logged, exposed by `/config`, or placed in a URL. Empty makes `POST /api/v1/events/translation-job` answer 401 to every request |
 | `TRANSLATION_LEASE_TTL_MS` | `300000` | DB-backed `translator` lease TTL (ms); heartbeat renews it while one batch job is running. Integer 1000..86400000; invalid fails the boot naming the variable |
 | `TRANSLATION_HEARTBEAT_MS` | `60000` | interval of the chained heartbeat (lease renewal + `GET /health`) for a running batch job; integer 1000..86400000 |
@@ -298,10 +298,10 @@ interface QueueItemDTO {
   source: QueueSourceDTO | null;  // null only when release_id was nulled by ON DELETE SET NULL
   timeline: QueueTimelineEntryDTO[];  // first transition into each state, chronological
   files: QueueFileInfoDTO[];  // imported files of the row's episodes, ascending; [] while none (T26.1)
-  translation: {              // the last subtitle.status the hub delivered; null until one arrives (T26.1)
+  translation: {              // the last recorded subtitle.status for the row's files; null until one arrives (T26.1)
     status: 'ok' | 'skipped' | 'failure' | 'deferred';
-    at: string;               // when the delivery arrived
-    reason: string | null;    // the translator's message when it did not translate or was deferred
+    at: string;               // when the status was recorded
+    reason: string | null;    // the executor's message when it did not translate, was deferred or failed
   } | null;
   transitions?: { from: string | null; to: string; eventId: number | null; at: string }[];
 }
@@ -581,9 +581,9 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | POST | `/api/v1/airing/scan` | – | 200 `AiringScanResultDTO` | one sweep: selection (`RELEASING`, next episode null or due, capped at 25), sequential AniList refresh, then the automatic download of `due` for monitored series with `auto_download` on (max 5 per run, through `GrabService`); 200 even when every candidate failed (`failed` carries the reasons); no query string, no body |
 | POST | `/api/v1/events/airing.scan` | hub payload `{"reason":"schedule"}` (ignored) | 200 `AiringScanResultDTO` | the hub activity `airing-scan` (every 30 min) delivers here; same HMAC contract as `download.completed`; 200 even when individual series failed, because the hub retries any non-2xx forever |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
-| POST | `/api/v1/events/subtitle.status` | hub payload `{status, file?, path?, reason?, seconds?, tvdb_id?}` | 200 `{ok:true,recorded:boolean}` | the translator's per-file subtitle result (T26.1); `status` is stored verbatim (`ok`, `skipped`, `failure`, `deferred`, `translating`, or any other non-empty string); HMAC-verified like `download.completed`; `tvdb_id` is the series anchor the trace correlates on (`null` when the translator could not resolve it from the path); `file ?? path` resolved to the `episode_files` row (exact, else basename), then to the newest queue row covering that episode, and upserted on `(download_id, file)`; 200 `recorded:false` for a file the tracker never imported or a delivery naming no file — the hub retries any non-2xx forever |
-| POST | `/api/v1/events/translation-job` | `{job_id, lease_token, status, reason?, seconds?, tvdb_id?}` | 200 `{ok:true, accepted:boolean}` | authenticated translator executor callback (Task 4): `X-Translation-Token` is compared timing-safe with `TRANSLATION_JOB_TOKEN` (empty rejects every request with 401); malformed body 400 `{error:'invalid_body'}`; unknown job or stale lease answers 200 `accepted:false` and changes nothing; an accepted transition publishes `subtitle.status` and records it best-effort. This route uses the shared callback token, not the hub HMAC envelope |
-| POST | `/api/v1/translator/cues` | `{cues:[{id,start,end,text}]}` | 200 `{cues,model}`; 400/413/502/503 identical to the translator | live player cues forwarded through AniDeck (Task 5): validates `cues` (400 `{error:'cues required'}` before calling the executor), records live activity with `TranslationScheduler.noteLiveCue` (best-effort wake + 2 s batch hold-off), then forwards to `POST {TRANSLATOR_URL}/cues` with a 30 s timeout. The translator's status/body pass through intact (`400`, `413`, `502`, `503`); client/network failures answer 503 `{error:'model_not_loaded'}` (never 500) so the player keeps the original subtitle. The route accepts JSON bodies up to 4 MiB (above that: 413 `{error:'corpo grande demais', limit}`; invalid JSON: 400 `{error:'json invalido'}`) and answers with the translator CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers: Content-Type`, `Access-Control-Allow-Methods: POST, OPTIONS`) |
+| POST | `/api/v1/events/subtitle.status` | hub payload `{status, file?, path?, reason?, seconds?, tvdb_id?}` | 200 `{ok:true,recorded:boolean}` | legacy inbound route for a per-file subtitle result (T26.1); AniDeck now produces `subtitle.status` itself and records accepted executor callbacks locally, while this subscriber keeps accepting older or foreign publishers; `status` is stored verbatim (`ok`, `skipped`, `failure`, `deferred`, `translating`, or any other non-empty string); HMAC-verified like `download.completed`; `tvdb_id` is the series anchor the trace correlates on (`null` when the producer could not resolve it from the path); `file ?? path` resolved to the `episode_files` row (exact, else basename), then to the newest queue row covering that episode, and upserted on `(download_id, file)`; 200 `recorded:false` for a file the tracker never imported or a delivery naming no file — the hub retries any non-2xx forever |
+| POST | `/api/v1/events/translation-job` | `{job_id, lease_token, status, reason?, seconds?, tvdb_id?}` | 200 `{ok:true, accepted:boolean}` | authenticated translator executor callback (Task 4): `X-Translation-Token` is compared timing-safe with `TRANSLATION_JOB_TOKEN` (empty rejects every request with 401); malformed body 400 `{error:'invalid_body'}`; `status` is `ok`, `skipped`, `deferred` or `failure`; unknown job or stale lease answers 200 `accepted:false` and changes nothing; an accepted transition applies the job policy/backoff, publishes `subtitle.status` (`done→ok`, `skipped→skipped`, `deferred→deferred`, `failed→failure`) and records it locally, both best effort. This route uses the shared callback token, not the hub HMAC envelope |
+| POST | `/api/v1/translator/cues` | `{cues:[{id,start,end,text}]}` | 200 `{cues,model}`; 400/413/502/503 identical to the translator | live player cues forwarded through AniDeck (Task 5); the player's `TRANSLATOR_URL` points at the AniDeck `/api/v1/translator` prefix, so its `/cues` lands here instead of on the translator: validates `cues` (400 `{error:'cues required'}` before calling the executor), records live activity with `TranslationScheduler.noteLiveCue` (best-effort hub wake + 2 s batch hold-off), then forwards to `POST {TRANSLATOR_URL}/cues` with a 30 s timeout. The translator's status/body pass through intact (`400`, `413`, `502`, `503`); client/network failures answer 503 `{error:'model_not_loaded'}` (never 500) so the player keeps the original subtitle. The route accepts JSON bodies up to 4 MiB (above that: 413 `{error:'corpo grande demais', limit}`; invalid JSON: 400 `{error:'json invalido'}`) and answers with the translator CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers: Content-Type`, `Access-Control-Allow-Methods: POST, OPTIONS`) |
 | OPTIONS | `/api/v1/translator/cues` | – | 204 | CORS preflight of the live cues route with the translator headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers: Content-Type`, `Access-Control-Allow-Methods: POST, OPTIONS`) |
 | GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent. Cache policy follows the URL: the document answers `Cache-Control: no-cache` (plus the `ETag` it revalidates against) and every content-hashed file under `/assets/` answers `public, max-age=31536000, immutable` — conditional and `Range` requests are answered from the file, and an unknown `/assets/` path is a 404, never the document |
 
@@ -602,10 +602,12 @@ all fill `series`, `source` and `timeline`; only `GET /api/v1/queue/:id` also in
 when `download.completed` arrives — so a row can walk `published → importing` without ever showing
 `Baixando`. A user cancel is its own terminal state, `cancelled` (with `lastError='cancelled_by_user'`),
 not a failure: it can never be retried and the release becomes grabbable again because `cancelled`
-is not an active state. `translation` (T26.1) is the last `subtitle.status` the hub delivered for the
-row's files — `null` until one arrives, and never `null` for a row whose file was translated (see
-"Subtitle translations" below). The api never sends `progress` or `translating`, so the wire carries
-the three verdicts and no measured share. `files` (T26.1) is the imported library file of every
+is not an active state. `translation` (T26.1) is the last recorded `subtitle.status` for the row's
+files — recorded locally when an executor callback is accepted, or delivered to the legacy inbound
+route — `null` until one arrives, and never `null` for a row whose file was translated (see
+"Subtitle translations" below). The api never sends `progress` or `translating` in the DTO, so the
+wire carries the four verdicts (`ok`, `skipped`, `failure`, `deferred`) and no measured share; `translating` is only published on the
+`subtitle.status` topic when the scheduler dispatches a job. `files` (T26.1) is the imported library file of every
 episode the row covers, ascending: `[]` while nothing imported, never `null`, and filled from one
 query per list read — every read is followed by an SSE frame to each open tab, so a file lookup per
 row would be a measurable regression.
@@ -710,28 +712,73 @@ pack alive. A series delete publishes one event per unlinked file; when two of t
 `info_hash`, the earlier events are `keep` and only the last is `remove`, so a shared torrent is
 dropped exactly once.
 
-**Subtitle translations (T26.1).** The translator publishes one `subtitle.status` per file it handled;
-`infra/sandbox/events.json` subscribes `POST /api/v1/events/subtitle.status` to that topic, and the api
-records the answer against the queue row that produced the file. The delivery names a *file*, not a
-download, so the route resolves it in three steps: the `episode_files` row whose `path` matches
-(exact, else by basename — the translator may see the library under another mount), the episode that
-row belongs to, and the newest queue row covering that episode (the same rule
-`GET …/episodes/:season/:number/download` uses, so the screen and the subscriber always agree).
+**Subtitle translations (T26.1, control plane since Task 1–5).** AniDeck is the translation control
+plane and the producer of `subtitle.status`; the translator is a stateless executor driven by the
+scheduler. Import and playback enqueue jobs directly in `translation_jobs` — `media.imported` is no
+longer a translation request and the old translator webhook on that topic is retired. The legacy
+inbound route `POST /api/v1/events/subtitle.status` remains for older or foreign publishers, and
+records the same way the accepted callback does.
 
-The outcome lives in `queue_item_translations`, keyed by `(download_id, file)`: a re-delivery of the
-same file rewrites its status instead of appending a second row, which matters because the hub retries
-and a translation of one file happens once. There is deliberately no foreign key to `queue_items` — a
-queue row is pruned with its release, while the translation is a fact about a file that stays in the
-library. `status` is stored verbatim (`ok` / `skipped` / `failure` / `deferred` / `translating`),
-`reason` is the translator's message when it did not translate or was deferred, and `translated_at`
-is when the delivery arrived. Documented reasons: `has_pt`, `no_translatable_subtitle`,
-`original_replaced` (`skipped`); `no_space`, `retry_wait` (`deferred`); `qa_systemic`, `timeout`,
-`mux_failed`, `unexpected` (`failure`); `fallback_lines=N/M` (`ok`).
+The queue and semaphore live in two SQLite tables:
 
-A delivery that resolves to nothing is still a `200 {ok:true,recorded:false}`: the hub retries any
-non-2xx forever, and a file the tracker never imported is not an error that a retry could fix. A pack
-translates one file at a time, so `QueueItemDTO.translation` shows the **most recent** delivery of the
-row's files.
+- `translation_jobs` — one row per library `path` (unique), fingerprinted as `size:mtime_ns` of the
+  file when requested, with `status` `queued | running | done | skipped | deferred | failed`,
+  `attempts`, `defer_count`, `priority`, `next_attempt_at`, `reason`, `lease_token`,
+  `lease_expires_at` and `last_error`. Every placed import file is enqueued best effort by the
+  importer (`TranslationService.enqueueForFile`); playback calls `TranslationService.requestForPlayback`
+  (`QueueTranslationDispatcher`), which validates the absolute path, stats the file and queues or
+  prioritizes the row. A missing/unreadable file creates no job and never fails import or playback.
+  Same fingerprint: `queued`/`running`/`deferred` bump priority, `done`/`skipped` are terminal and
+  ignored, `failed` resets to `queued` with attempts 0; a new fingerprint resets the row to `queued`.
+- `translation_lease` — the single DB-backed `translator` lease (`name`, `owner`, `expires_at`).
+  `claimDue` acquires the lease and claims one due job atomically in the same transaction, so two
+  API replicas never run two batch jobs at once. A busy executor (HTTP 409 from `POST /jobs`)
+  requeues the job after 30 s without consuming an attempt.
+
+The scheduler uses one unref'd timer and a serialized single-flight tick. On dispatch it calls
+`POST ${HUB_URL}/ephemeral/services/{TRANSLATION_EPHEMERAL_NAME}/wake` (404 means the hub has no
+ephemeral service and the submit goes straight to `TRANSLATOR_URL`), then submits
+`POST {TRANSLATOR_URL}/jobs` with `{job_id, lease_token, path, fingerprint}`; 202 is accepted and
+409 is busy. A chained heartbeat every `TRANSLATION_HEARTBEAT_MS` renews the lease and pings
+`GET {TRANSLATOR_URL}/health`, keeping the lease and the hub's idle reaper alive during long jobs.
+An expired lease (`TRANSLATION_LEASE_TTL_MS`) is recovered on the next tick as a transient failure
+(`unexpected`) and publishes the resulting `subtitle.status`. The scheduler publishes `translating`
+on dispatch (idempotency key `translation:<jobId>:translating:<leaseToken>`) and the final mapped
+status on callback, recovery or dispatch failure.
+
+`POST /api/v1/events/translation-job` is the authenticated executor callback: the body is
+`{job_id, lease_token, status, reason?, seconds?, tvdb_id?}`, `X-Translation-Token` is compared
+timing-safe with `TRANSLATION_JOB_TOKEN` (empty rejects all with 401), and malformed bodies answer
+400 `{error:'invalid_body'}`. Unknown jobs and stale lease tokens answer 200 `{ok:true,accepted:false}`
+without changing anything. An accepted transition maps `done→ok`, `skipped→skipped`,
+`deferred→deferred` and `failed→failure`, applies the backoff policy below, publishes
+`subtitle.status` (`event:'translation'`, `source:'anideck'`, `status`, `file`, `path`, `reason`,
+optional `seconds` and `tvdb_id`) with key `translation:<jobId>:<status>:<leaseToken>`, and records
+the result locally.
+
+Backoff policy (`TranslationPolicy`): `deferred` with `no_space` does not consume `attempts` and
+defers on the `15m → 1h → 6h → 12h` ladder (12 h repeats); a `failure` or any other `deferred`
+reason is transient, at most 3 attempts with `1m` and `10m` delays (`deferred`/`retry_wait`) before
+becoming `failed` with the reason preserved. `ok` (`done`) and `skipped` are terminal for the same
+fingerprint; documented skipped reasons are `has_pt`, `no_translatable_subtitle` and
+`original_replaced`, and playback stops requesting translation for the first two.
+
+The recorded outcome lives in `queue_item_translations`, keyed by `(download_id, file)`: a
+re-delivery of the same file rewrites its status instead of appending a second row, and there is
+deliberately no foreign key to `queue_items` — a queue row is pruned with its release, while the
+translation is a fact about a file that stays in the library. The delivery names a *file*, not a
+download, so resolution goes through the `episode_files` row whose `path` matches (exact, else
+basename — a legacy translator may see the library under another mount), the episode that row
+belongs to, and the newest queue row covering that episode (the same rule
+`GET …/episodes/:season/:number/download` uses, so the screen and the callback always agree).
+`status` is stored verbatim (`ok` / `skipped` / `failure` / `deferred` / `translating`), `reason` is
+the executor's message, and `translated_at` is when the status was recorded. Documented reasons:
+`has_pt`, `no_translatable_subtitle`, `original_replaced` (`skipped`); `no_space`, `retry_wait`
+(`deferred`); `qa_systemic`, `timeout`, `mux_failed`, `unexpected` (`failure`); `fallback_lines=N/M`
+(`ok`). A legacy delivery that resolves to nothing is still a `200 {ok:true,recorded:false}`: the
+hub retries any non-2xx forever, and a file the tracker never imported is not an error a retry
+could fix. A pack translates one file at a time, so `QueueItemDTO.translation` shows the **most
+recent** recorded status of the row's files.
 
 **Torrent watchdog and swaps (T28.3, clock moved to the hub in T28.5).** The api probes the peer
 health of every in-flight (`published`/`downloading`) row older than
@@ -915,7 +962,8 @@ recomputes either field. Removing them would break the frozen HTTP shape, so any
 a contract change that has to be versioned here first.
 
 **The row behind an episode.** `GET …/episodes/:id/playback` resolves the episode to the queue row
-that produced it with the same rule `GET …/download` and the `subtitle.status` subscriber use: the
+that produced it with the same rule `GET …/download` and the subtitle-status recorder (executor
+callback or legacy `subtitle.status` subscriber) use: the
 rows of that `(series, season)` that name the episode, an `imported` row winning over a newer re-grab.
 An episode no queue row covers answers `mode:"none", reason:"no_download"`. The queue route uses the
 row as is. Both go through one decision function, so the two routes cannot drift.
@@ -1020,12 +1068,13 @@ torrent is played (the fallback the plan allows). Subtitle/`readme` entries are 
    title:"Português",source:"translated"}}` and the player is not asked for a translation;
 4. otherwise (including `deferred`, `failure`, `translating`, or no delivery) →
    `{state:"live",source:"none",translated:true,track:null}`: the api calls
-   `POST …/translate` for that `(hash, index)` (idempotent) **and** asks the permanent path —
-   `media.imported` for the library file, the same event the translator already consumes — so the
-   next play has a stored track. The permanent request's idempotency key carries the last delivery
-   revision, `playback:<download>:<episode>:<revision>` where `<revision>` is `status@at` (or
-   `none` with no delivery): repeated plays of the same status collapse, and a new status or
-   timestamp lets a later play ask again. A player that refuses the live pair (409
+   `POST …/translate` for that `(hash, index)` (idempotent) **and** asks the permanent path through
+   `TranslationService.requestForPlayback` (the `QueueTranslationDispatcher`): it validates the
+   absolute library path, stats the file fingerprint and queues or prioritizes the row in
+   `translation_jobs` so the next play has a stored track. It never publishes `media.imported` for
+   translation. Idempotency comes from the unique path plus fingerprint: a terminal `done`/`skipped`
+   row for the same fingerprint is ignored, a different fingerprint resets the row, and a repeated
+   play of the same file only bumps priority. A player that refuses the live pair (409
    `no_text_track`, 503 probe pending) turns the answer into `{state:"none",translated:false}` with
    `reason:"live_translation_unavailable"`; playback still works. A refused or failed permanent
    request is `reason:"translation_request_failed"`, and an episode with no library file yet is
@@ -1041,7 +1090,8 @@ file is a new key, so a stale track list is never served. A pending probe is
 `reason:"subtitle_pending"`, a 404 is `reason:"library_file_unknown"`; all three keep the file
 playable. The local answer carries the same
 `track`/`translated` shape, and a library file with no PT-BR track is `{state:"none"}` (it is not
-live-translated: the file is already on disk and the permanent path is the importer's).
+live-translated: the file is already on disk and the importer already enqueued its translation job
+in the control plane; the library probe does not request a new one).
 
 **`reason`** is a comma-separated list of notes, never a status: `no_info_hash`,
 `torrent_not_in_player`, `file_unknown`, `no_download`, `no_file` (the episode has no library file —
@@ -1339,11 +1389,12 @@ has no synopsis; the refresh never clears a stored one.
 (`TEXT NULL`) together with `series.description_translated_at` (ISO-8601 UTC, internal — not part of
 the DTO). The original `description` is preserved verbatim as the fallback: when `descriptionPt` is
 `null` the screens print `description`, so a translator outage never blanks the synopsis. Translation
-reuses the stack's translator (`POST /cues`, one text cue, the same contract the player uses for live
-subtitles) and runs inside the metadata refresh, after the original write: it translates when the
-original changed or no translation exists yet, skips an unchanged original that already has one, and
-clears a stale translation when the original changed but the translator did not answer. A translator
-failure never fails the refresh. `changed`/`unchanged` of the refresh include `descriptionPt`.
+reuses the translator through the executor client (`POST {TRANSLATOR_URL}/cues`, one text cue, the
+same contract the player's live subtitles use through AniDeck) and runs inside the metadata refresh,
+after the original write: it translates when the original changed or no translation exists yet, skips
+an unchanged original that already has one, and clears a stale translation when the original changed
+but the translator did not answer. A translator failure never fails the refresh.
+`changed`/`unchanged` of the refresh include `descriptionPt`.
 
 **Who backfills it.** Two writers, both additive and both reusing the payload's already-fetched
 fields: the airing scan (for the `RELEASING` series it visits anyway) and the explicit metadata
@@ -1564,16 +1615,19 @@ download id, and a key without it would make the hub drop all but the first even
 // `anideck-airing` at http://api:8481/api/v1/events/airing.scan)
 {"reason":"schedule"}
 
-// subtitle.status (produced by the translator, one event per file it handled; consumed by the
-// webhook subscriber `api-subtitle-status` at http://api:8481/api/v1/events/subtitle.status).
-// `file` is the library path the translator worked on; `path` is the same fact under the name the
-// translator's mount uses, and the api accepts either. `seconds` is informational; `tvdb_id` is the
-// series anchor the trace correlates on (null when the translator could not resolve it).
-// `status`: ok | skipped | failure | deferred | translating (api stores any non-empty string);
+// subtitle.status (produced by AniDeck's translation control plane, one event on dispatch and one
+// per settled executor callback/recovery; `source:"anideck"`; the legacy inbound subscriber
+// POST /api/v1/events/subtitle.status still accepts older `source:"translator"` events).
+// `file` is the library path; `path` is the same fact (same value from AniDeck, the translator
+// mount's name on legacy events), and the api accepts either. `seconds` is informational; `tvdb_id`
+// is the series anchor the trace correlates on (null when it could not be resolved).
+// `status`: ok | skipped | failure | deferred | translating (the api records any non-empty string;
+// `translating` is published on dispatch and is not stored in QueueItemDTO);
 // reasons: has_pt, no_translatable_subtitle, original_replaced (skipped); no_space, retry_wait
 // (deferred); qa_systemic, timeout, mux_failed, unexpected (failure); fallback_lines=N/M (ok).
-{"source":"translator","event":"translation","status":"ok|skipped|failure|deferred|translating",
+{"source":"anideck","event":"translation","status":"ok|skipped|failure|deferred|translating",
  "file":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv",
+ "path":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv",
  "reason":null,"seconds":12.3,"tvdb_id":123456}
 
 // download.progress (produced by the hub command `anime-download-progress`, one event per 15 s tick

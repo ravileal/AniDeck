@@ -129,22 +129,27 @@ carry. `docker build -f apps/api/Dockerfile .` produces the same image, and the 
 service builds from that same file. First boot may take a few minutes while that image builds.
 Production deploy uses the image produced by the hub pipeline, never this local build.
 
-## 2.1 The import fan-out (translator + Jellyfin)
+## 2.1 The import fan-out (Jellyfin)
 
-The api publishes **`media.imported`** when a file lands in the library. In the sandbox that
-topic has the same two subscribers prod has, so an import is not "done" until both have run:
+The api publishes **`media.imported`** when a file lands in the library for library consumers. In
+the sandbox that topic has the Jellyfin subscriber prod has:
 
 | Subscriber | Kind | What it proves |
 |---|---|---|
-| `translator` | webhook → `http://translator:8080/events` | the file was queued for an EN→pt-BR pass; it writes a `PT-BR` track **into the file** when the file has an English subtitle and no Portuguese one, and publishes `subtitle.status` (`ok`, `skipped` with `has_pt`/`no_translatable_subtitle`/`original_replaced`, `failure`, or `deferred` with `no_space`/`retry_wait`); logs `PULADO` when skipped |
 | `jellyfin-refresh` | command → `jellyfin-refresh` in the disposable executor | `POST /Library/Refresh` on the sandbox Jellyfin, so the new episode appears without waiting for the periodic scan |
+
+Translation is **not** a subscriber of `media.imported`: the importer enqueues one `translation_jobs`
+row per placed file directly in the translation control plane (§2.2), and the old `translator`
+webhook on that topic is retired. If a sandbox topology still lists `translator` under
+`media.imported` or logs `400 producer unknown` for `subtitle.status`, that topology predates the
+control plane; the sandbox topology update ships separately and is not the path to rely on.
 
 Prerequisites, all automated by `scripts/sandbox-up.sh` (re-runnable at any time):
 
 ```bash
 bash scripts/sandbox-jellyfin.sh            # admin + library "Animes" + API key -> .env
 bash scripts/sandbox-jellyfin.sh --status   # read-only: reports what is missing
-bash scripts/sandbox-translator.sh auto     # build the translator image if the tag is absent
+bash scripts/sandbox-translator.sh auto     # sandbox dev helper: build the translator image if absent
 ```
 
 `JELLYFIN_API_KEY` is written into `infra/sandbox/.env` and the hub is recreated, because the hub
@@ -155,8 +160,6 @@ consumed — if that shows up in `/deliveries`, re-run `sandbox-jellyfin.sh`.
 ```bash
 # what the hub did with the last import
 curl -s 'http://127.0.0.1:8495/deliveries?limite=5' | python3 -m json.tool
-# the translator log (PULADO = no English track, TRANSLATE = track written)
-docker logs --tail 20 anideck-sandbox-translator
 # the library the sandbox Jellyfin serves
 curl -s -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\"" \
   'http://127.0.0.1:8496/Items?Recursive=true&IncludeItemTypes=Episode&Fields=Path&Limit=5'
@@ -165,20 +168,64 @@ curl -s -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\"" \
 Jellyfin state lives in `infra/sandbox/data/jellyfin`, so `rm -rf infra/sandbox/data` resets it
 together with the hub and the api; the next `sandbox-up.sh` re-provisions from scratch.
 
-One prod-identical noise line: the translator publishes its result on `subtitle.status`, and
-neither stack declares a producer for that topic, so the hub answers `400 producer unknown`. The
-translation itself already happened (the track is in the file); prod logs the same error. Do not
-"fix" it here alone — it would make the sandbox disagree with prod.
-
 ## 2.2 Translation control plane
 
 The AniDeck api is the translation control plane: import/playback enqueue rows in
-`translation_jobs`, the scheduler claims one batch job under the DB-backed `translator` lease and
-the executor reports back to `POST /api/v1/events/translation-job` with `X-Translation-Token`.
-Live player cues use `POST /api/v1/translator/cues` (JSON up to 4 MiB, CORS preflight on
-`OPTIONS`): the api wakes the executor best effort, forwards the request to `TRANSLATOR_URL/cues`
-and holds new batch dispatch for 2 s. Translator statuses/bodies pass through; a client failure is
-answered as 503 `{error:'model_not_loaded'}`. Contract details and env knobs are in
+`translation_jobs`, the scheduler claims one batch job under the DB-backed `translator` lease,
+wakes the translator through the hub ephemeral gate and submits it; the executor reports back to
+`POST /api/v1/events/translation-job` with `X-Translation-Token`, and AniDeck publishes
+`subtitle.status` (`source:"anideck"`) and records the result locally. `media.imported` never
+requests translation.
+
+- **Job state:** `translation_jobs` has one row per library path (`queued | running | done |
+  skipped | deferred | failed`). A play/import of the same file bumps priority; a new file
+  fingerprint resets the row; `done`/`skipped` are terminal for that fingerprint.
+- **Lease / heartbeat:** `translation_lease` holds the single `translator` lease. The heartbeat
+  renews it and pings `GET {TRANSLATOR_URL}/health` every `TRANSLATION_HEARTBEAT_MS`; a busy
+  executor (409) requeues the job after 30 s without consuming an attempt. An expired lease is
+  recovered by the next scheduler tick as a transient failure (`unexpected`).
+- **Backoff:** `deferred` with `no_space` does not consume attempts and waits `15m → 1h → 6h → 12h`
+  (repeating 12 h). A `failure` or other `deferred` reason is transient: at most 3 attempts with
+  `1m` and `10m` delays (`deferred`/`retry_wait`), then `failed` with the reason preserved.
+- **Live cues:** the player's `TRANSLATOR_URL` points at the AniDeck `/api/v1/translator` prefix, so
+  live cues land on `POST /api/v1/translator/cues` (JSON up to 4 MiB, CORS preflight on `OPTIONS`).
+  AniDeck records live activity (best-effort hub wake), holds new batch dispatch for 2 s and
+  forwards `POST {TRANSLATOR_URL}/cues`. Translator statuses/bodies pass through; a client failure is
+  answered as 503 `{error:'model_not_loaded'}` so the player keeps the original subtitle.
+- **Addresses:** sandbox `TRANSLATOR_URL=http://translator:8080` and `HUB_URL=http://hub:8095`; a
+  404 on `POST /ephemeral/services/translator/wake` falls back to direct submit. Production
+  `TRANSLATOR_URL` points at the hub ephemeral gate (`http://hub:8091`), and the translator is an
+  ephemeral service (`TRANSLATION_EPHEMERAL_NAME=translator`, idle ~5 min).
+
+Observe the control plane:
+
+```bash
+sqlite3 -header -column infra/sandbox/data/api/anideck.db \
+  "select id, status, attempts, defer_count, priority, next_attempt_at, reason, last_error, lease_expires_at, path from translation_jobs order by priority desc, next_attempt_at asc;"
+sqlite3 -header -column infra/sandbox/data/api/anideck.db \
+  "select name, owner, expires_at from translation_lease;"
+sqlite3 -header -column infra/sandbox/data/api/anideck.db \
+  "select download_id, status, reason, translated_at, file from queue_item_translations order by translated_at desc limit 10;"
+# hub ephemeral status and manual wake/sleep (404 on an old sandbox hub = fallback path)
+curl -fsS http://127.0.0.1:8495/ephemeral/services | python3 -m json.tool
+curl -fsS -X POST http://127.0.0.1:8495/ephemeral/services/translator/wake
+curl -fsS -X POST http://127.0.0.1:8495/ephemeral/services/translator/sleep
+# logs: scheduler/callback lines in the api, executor output in the translator container
+docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 api | grep -E 'TranslationScheduler|translation'
+docker logs --tail 50 anideck-sandbox-translator
+```
+
+**Lease recovery.** A lease whose `expires_at` is in the past is reclaimed automatically by the
+scheduler's next tick (`recoverExpired`): the running job goes back through the transient backoff
+and the resulting `subtitle.status` is published. Never delete a lease row while a job is running.
+A `deferred` row waits for `next_attempt_at`; playing/importing the file again bumps priority and
+wakes the scheduler, and a `failed` row with the same fingerprint is reset to `queued` with
+attempts 0 on the next play/import. If the api was down across a lease expiry, restarting it (or
+any scheduler tick) performs the same recovery.
+
+**Deploy.** Ship the AniDeck image and the translator executor through the hub pipelines
+(`anideck-release` and `translator-release`; nervature through its own pipeline), never manual
+`docker build`/`docker compose up` in production. Contract details and env knobs are in
 `docs/contracts.md` (`TRANSLATION_*`, `TRANSLATOR_URL`).
 
 ## 3. Verify

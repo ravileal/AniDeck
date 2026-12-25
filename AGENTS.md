@@ -14,7 +14,7 @@ rollback), recorded as such.
 
 ## Read in this order before changing anything
 
-1. `README.md` — what the app is, the three invariants, the HTTP surface and the event contracts.
+1. `README.md` — what the app is, the invariants, the HTTP surface and the event contracts.
 2. `docs/architecture.md` — components, the five-step data flow, the queue state machine, failure modes.
 3. The contract doc of the area you are about to touch (table below).
 4. This file — the commands, and the rules of the road.
@@ -24,7 +24,7 @@ rollback), recorded as such.
 | Path | Responsibility | Rules for it |
 | --- | --- | --- |
 | `apps/api` | NestJS 11: config, SQLite, metadata, queue, importer, hub subscriber, serves the web bundle | `docs/contracts.md`, `docs/contract-drift.md` |
-| `apps/api/src/translation` | Translation control plane: job queue/lease scheduler, executor client, callback and live `/cues` route | `docs/contracts.md` |
+| `apps/api/src/translation` | Translation control plane: `translation_jobs`/`translation_lease` scheduler, executor client, authenticated callback, live `/cues` proxy and `subtitle.status` producer | `docs/contracts.md` |
 | `apps/web` | React 18 + Vite: library, series detail, queue, TV shell and its screens | `docs/quality-gates.md` (tokens, 12 px font floor), visual contract below |
 | `packages/domain` | Pure entities and the queue state machine, no I/O | `docs/contracts.md` |
 | `packages/indexers` | Nyaa/TokyoTosho adapters, title parser, release scorer | `docs/quality-gates.md` (dead-code, duplication) |
@@ -112,5 +112,7 @@ Rules of the road:
 - Do not add a host service, daemon, cron or sudo step. Runtime/sandbox is compose + scripts; deploy is the hub pipeline.
 - Do not point sandbox paths or ports at prod; do not reuse the sandbox secret in prod.
 - `download.queued` is durable through `queue_outbox` (spec 59): never publish it outside the outbox path, never mark it `delivered` without a numeric event id, never clear a pending outbox without its queue transaction, and never move a row out of `cancelled` (post-ack audits are conditional on the row still being `published`).
+- Translation is a control-plane job, not a hub-event side effect: never publish `media.imported` to request translation; import/playback enqueue in `translation_jobs`, the `translator` lease serializes batch work, the executor reports through `POST /api/v1/events/translation-job` (`X-Translation-Token`, never logged or placed in a URL), and AniDeck is the producer of `subtitle.status` (also recorded locally on callback).
+- Live cues go through AniDeck: the player's `TRANSLATOR_URL` points at the AniDeck `/api/v1/translator` prefix (`POST /api/v1/translator/cues`); AniDeck's own `TRANSLATOR_URL` is the translator in the sandbox and the hub ephemeral gate (`http://hub:8091`) in production, with `POST ${HUB_URL}/ephemeral/services/${TRANSLATION_EPHEMERAL_NAME}/wake` and a 404 direct-submit fallback. `TRANSLATION_JOB_TOKEN` stays in env/header only.
 - Docs are the contract for operators: if behaviour changes, update `README.md`,
   `docs/architecture.md`, `docs/runbook.md` and this file in the same branch.

@@ -28,14 +28,16 @@ rollback).
 A pnpm + Nx monorepo with one HTTP process and one worker path:
 
 - `apps/api` owns the database, AniList metadata, the queue state machine, indexer adapters,
-  the importer and the hub webhook. It also serves the built React bundle at `/`.
+  the importer, the hub webhook and the translation control plane (`translation_jobs`,
+  `translation_lease`, executor client, authenticated callback and live `/cues` proxy). It also
+  serves the built React bundle at `/`.
 - `apps/web` is the React UI (library, series detail, queue). There is no second server.
 - `packages/domain`, `packages/indexers` and `packages/event-hub` are pure/shared libraries.
 - `infra/sandbox` is the isolated compose stack used for every integration proof. Its
   `events.json` is the whole topology, clock included: the `airing-scan` activity publishes
   `airing.scan` every 30 minutes and the api consumes it as a webhook subscriber.
 
-## The three invariants
+## The invariants
 
 1. **No direct app ↔ Transmission link.** The app knows topic names only. `download.queued`
    is consumed by the `transmission-add` command subscriber, which runs in a disposable
@@ -49,6 +51,13 @@ A pnpm + Nx monorepo with one HTTP process and one worker path:
 3. **The sandbox/dev stack runs through compose and `setup.sh`-style scripts.** No host daemon,
    no package install, no sudo, no prod port. State lives under `infra/sandbox/data` and
    `/mnt/hdd/anime-tracker-sandbox`. Production deploy is the hub pipeline, never compose by hand.
+   Translation ships through the `anideck-release` and `translator-release` pipelines.
+4. **Translation is a control-plane job, not a hub-event side effect.** `media.imported` never
+   requests translation: import/playback enqueue `translation_jobs`, the DB-backed `translator`
+   lease serializes batch work, the executor reports through the authenticated callback and AniDeck
+   publishes `subtitle.status` (`source:"anideck"`). Live `/cues` go through AniDeck
+   (`POST /api/v1/translator/cues`), and AniDeck's production `TRANSLATOR_URL` points at the hub
+   ephemeral gate (`http://hub:8091`).
 
 ## Architecture
 
@@ -69,6 +78,30 @@ flowchart LR
 
 The full diagram, data flow and failure modes are in
 [`docs/architecture.md`](docs/architecture.md).
+
+## Translation control plane
+
+AniDeck owns translation state and the single batch slot; the translator is a stateless executor
+under the hub's ephemeral lifecycle (woken by the hub gate, stopped after ~5 min idle).
+
+- **Jobs, not events:** import and playback enqueue rows directly in `translation_jobs`
+  (`translation_lease` serializes batch work across replicas). `media.imported` never requests
+  translation; the old translator webhook on that topic is retired.
+- **Producer of `subtitle.status`:** the scheduler publishes `translating` on dispatch and the
+  final mapped status after the authenticated executor callback
+  (`POST /api/v1/events/translation-job`, `X-Translation-Token`), and records it locally in
+  `queue_item_translations`. The callback token is never logged, exposed by `/config` or placed
+  in a URL.
+- **Live cues through AniDeck:** the player's `TRANSLATOR_URL` points at the AniDeck
+  `/api/v1/translator` prefix, so `/cues` lands on `POST /api/v1/translator/cues`; AniDeck wakes the
+  executor best effort, holds new batch dispatch for 2 s and forwards `{TRANSLATOR_URL}/cues`,
+  passing translator errors through intact.
+- **Addresses:** AniDeck's `TRANSLATOR_URL` is `http://translator:8080` in the sandbox and the hub
+  ephemeral gate (`http://hub:8091`) in production; the explicit wake
+  `POST ${HUB_URL}/ephemeral/services/translator/wake` falls back to direct submit on a 404.
+- **Backoff:** `no_space` defers without consuming attempts (`15m → 1h → 6h → 12h`); transient
+  failures retry at most 3 times (`1m`, `10m`) before `failed`; `done`/`skipped` are terminal for
+  the same file fingerprint.
 
 ## Boot in five commands (sandbox dev/test)
 
@@ -170,6 +203,11 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `ANIME_INDEXERS` | `nyaa,tokyotosho` | comma-separated enabled indexer ids (registry names); unknown/research-only fails boot naming the valid ones, empty keeps all implemented |
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` |
 | `APP_VERSION` | *(unset → `apps/api/package.json`)* | build/release version in `/health` and `/config` (`vX.Y.Z` normalized to `X.Y.Z`; invalid fails boot) |
+| `TRANSLATOR_URL` | `http://translator:8080` | translator executor address: `POST /jobs`, `GET /health`, `POST /cues`; sandbox points at the translator, production at the hub ephemeral gate (`http://hub:8091`) |
+| `TRANSLATION_JOB_TOKEN` | *(empty = every callback rejected)* | shared token for the executor callback (`X-Translation-Token`), timing-safe compared; never logged, exposed by `/config` or placed in a URL |
+| `TRANSLATION_LEASE_TTL_MS` | `300000` | DB-backed `translator` lease TTL; heartbeat renews it while a batch job runs |
+| `TRANSLATION_HEARTBEAT_MS` | `60000` | heartbeat interval (lease renewal + executor `/health`) for a running batch job |
+| `TRANSLATION_EPHEMERAL_NAME` | `translator` | hub ephemeral service name used for the wake URL; 404 falls back to direct submit |
 
 The api's Nest `Logger` keeps writing stdout/stderr and also forwards structured application logs
 to the hub in bounded, best-effort batches (`POST ${HUB_URL}/logs`, `x-log-token` from
@@ -204,6 +242,7 @@ Everything is JSON, `camelCase` at the boundary, timestamps are ISO-8601 UTC wit
 | POST | `/api/v1/queue/:id/retry` | failed → queued and re-arms its `download.queued` outbox (same key) in one transaction; a hub outage stays pending and is retried automatically |
 | POST | `/api/v1/queue/:id/cancel` | active → cancelled with `cancelled_by_user` |
 | POST | `/api/v1/events/download.completed` | hub webhook; HMAC-verified when configured |
+| POST | `/api/v1/events/subtitle.status` | legacy inbound subtitle result; AniDeck now produces the topic itself |
 | POST | `/api/v1/events/translation-job` | authenticated translator executor callback (`X-Translation-Token`) |
 | POST | `/api/v1/translator/cues` | live player cues forwarded to the translator; CORS preflight on `OPTIONS` |
 
@@ -241,10 +280,16 @@ unrecoverable). The other topics remain best-effort. Details in `docs/contracts.
 {"event":"SeriesAdd","title":"Yagate Kimi ni Naru","series_id":12,"anilist_id":101573,
  "path":"/animes/Yagate Kimi ni Naru"}
 
-// media.imported — published by the importer (best effort)
+// media.imported — published by the importer (best effort); never requests translation
 {"event":"Download","title":"Yagate Kimi ni Naru","series_id":12,"season":1,"episodes":[1],
  "path":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv",
  "download_id":"<uuid>"}
+
+// subtitle.status — produced by AniDeck's translation control plane (source:"anideck")
+{"source":"anideck","event":"translation","status":"ok|skipped|failure|deferred|translating",
+ "file":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv",
+ "path":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv",
+ "reason":null,"seconds":12.3,"tvdb_id":123456}
 
 // series.removed — DELETE /api/v1/series/:id
 {"event":"SeriesDelete","title":"Yagate Kimi ni Naru","series_id":12,
@@ -257,7 +302,10 @@ unrecoverable). The other topics remain best-effort. Details in `docs/contracts.
 
 Idempotency keys: `download_id` for queue events, `<download_id>:grabbed` for
 `episode.grabbed` (the hub deduplicates across topics), `series:<id>:added`,
-`series:<id>:removed`, `import:<download_id>` and `file:<fileId>:removed`. The api also
+`series:<id>:removed`, `import:<download_id>`, `file:<fileId>:removed`, and
+`translation:<jobId>:<status>:<leaseToken>` for dispatch/final (`translating` on dispatch, the
+mapped final status on callback) and `translation:<jobId>:<status>:recovered:<updatedAt>` for
+lease recovery on `subtitle.status`. The api also
 resolves a completion by infohash when `download_id` is empty, which is what the current
 Transmission hook sends.
 
@@ -294,9 +342,9 @@ is removed without deleting data and the row falls back to the next ranked candi
 - Replacing Sonarr for non-anime.
 - Multi-user, authentication or authorisation.
 - Quality upgrades and rename passes.
-- Subtitle translation beyond the background translator's `subtitle.status` contract (`ok`,
-  `skipped`, `failure`, `deferred`, `translating`): live translation remains a fallback while the
-  embedded PT-BR track is not in the file.
+- Sidecar subtitle files (`.srt`/`.vtt`) or a second translation system: the control plane's
+  `subtitle.status` contract and queue chip cover the background pass, and live translation remains
+  a fallback while the embedded PT-BR track is not in the file.
 - qBittorrent or any download client other than Transmission.
 - Prowlarr integration.
 - A hosted/multi-tenant deployment: this is a single-operator, self-hosted box.

@@ -2,36 +2,40 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://anideck.local/contracts/hub/topics/subtitle.status.v1.schema.json",
   "title": "subtitle.status v1",
-  "description": "Produced by the translator, one event per file it handled, consumed by POST /api/v1/events/subtitle.status. The api keys on `status` plus the file (`file`, or the translator mount's `path`), so one of those two is required; `seconds` and `reason` are informational, and `tvdb_id` is the series anchor the trace correlates on (`null` when the translator could not resolve it from the path). The producer's `eventType` alias is legal because unknown fields are allowed.",
+  "description": "Produced by AniDeck's translation control plane (source `anideck`) when the scheduler dispatches a job and when the authenticated translator executor callback, lease recovery or dispatch failure settles it; older translator publishers (`source: translator`) remain valid on the legacy POST /api/v1/events/subtitle.status subscriber. The api keys on `status` plus the file (`file`, or the translator mount's `path`), so one of those two is required; `seconds` and `reason` are informational, and `tvdb_id` is the series anchor the trace correlates on (`null` when the producer could not resolve it from the path). The producer's `eventType` alias is legal because unknown fields are allowed.",
   "type": "object",
   "required": ["event", "status"],
   "properties": {
+    "source": {
+      "type": "string",
+      "description": "Producer of the event: `anideck` for the translation control plane; `translator` on older events."
+    },
     "event": {
       "type": "string",
-      "description": "The translator's own event name (`translation`)."
+      "description": "The translation event name (`translation`)."
     },
     "status": {
       "type": "string",
-      "description": "Documented values: ok | skipped | failure | deferred | translating. The api records any non-empty string."
+      "description": "Documented values: ok | skipped | failure | deferred | translating. `translating` is published on dispatch; the final callback/recovery status is ok, skipped, deferred or failure. The api records any non-empty string."
     },
     "file": {
       "type": "string",
-      "description": "Library path the translator worked on."
+      "description": "Library path the translation job worked on (AniDeck publishes `file` and `path` with the same value)."
     },
     "path": {
       "type": "string",
-      "description": "The same fact under the translator mount's name."
+      "description": "The same fact under the translator mount's name (legacy producer) or the same library path (AniDeck)."
     },
     "reason": {
       "type": ["string", "null"],
-      "description": "Free text; documented codes: has_pt, no_translatable_subtitle, original_replaced (skipped); no_space, retry_wait (deferred); qa_systemic, timeout, mux_failed, unexpected (failure); fallback_lines=N/M (ok)."
+      "description": "Free text; documented codes: has_pt, no_translatable_subtitle, original_replaced (skipped); no_space, retry_wait (deferred); qa_systemic, timeout, mux_failed, unexpected (failure); fallback_lines=N/M (ok). `no_space` defers with the 15m→1h→6h→12h ladder without consuming attempts; a transient failure is retried at most 3 times with retry_wait before becoming failure."
     },
     "seconds": {
       "type": ["number", "null"]
     },
     "tvdb_id": {
       "type": ["integer", "null"],
-      "description": "TVDB id of the series the file belongs to — the id the trace correlates on. Null when the translator could not resolve it from the path (the event still anchors on nothing, so this is the field to look at when translation is missing from the trace)."
+      "description": "TVDB id of the series the file belongs to — the id the trace correlates on. Null when the producer could not resolve it from the path (the event still anchors on nothing, so this is the field to look at when translation is missing from the trace)."
     }
   },
   "anyOf": [

@@ -10,14 +10,15 @@ are frozen in [`contracts.md`](contracts.md).
 | Component | Code | Responsibility |
 |---|---|---|
 | web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue fed by one SSE connection (rows and download numbers, no polling), and the TV `/logs` contextual logs view. Served by the api at `/`. |
-| api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, hub logs proxy (`/api/v1/logs*`, scoped to `service=anideck` with `x-log-token`), outbound structured log forwarding to the hub (`HubLogsLogger`/`HubLogEmitter`), static bundle. |
+| api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, translation control plane (jobs, lease scheduler, executor client, authenticated callback, live `/cues` proxy), hub logs proxy (`/api/v1/logs*`, scoped to `service=anideck` with `x-log-token`), outbound structured log forwarding to the hub (`HubLogsLogger`/`HubLogEmitter`), static bundle. |
 | domain | `packages/domain` | Pure entities, queue state machine, `shouldImport`/infohash guards. No IO. |
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
 | event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.4.0`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
 | event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch, scheduled activities. |
 | executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` (`download.queued`) asks the api (`GET /api/v1/queue/:id`, `ANIME_API_URL`) before adding a torrent and treats a `cancelled` row as a no-op (exit 0, no add, torrent removed if a retry brought it back); `transmission-remove` (`file.removed`) is the other AniDeck command and honours `torrent_action`, deselecting a file from a pack (`keep`) and only dropping the torrent on the last one (`remove`). |
 | Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
-| SQLite | `infra/sandbox/data/api/anideck.db` | Series, episodes, files, playback verdicts (per file identity), releases, queue rows, transition audit, blocklist. |
+| translator executor | `media-stack` translator (ephemeral) | Stateless technical executor under the hub's ephemeral lifecycle (`idle_after_seconds=300`): accepts `POST /jobs` (202 accepted, 409 busy), runs `translate-episode.sh`, reports the outcome to `POST /api/v1/events/translation-job` with `X-Translation-Token`, and serves `POST /cues` with priority over batch work. It has no queue of its own and publishes nothing to the hub. |
+| SQLite | `infra/sandbox/data/api/anideck.db` | Series, episodes, files, playback verdicts (per file identity), releases, queue rows, transition audit, blocklist, translation jobs/lease (`translation_jobs`, `translation_lease`), per-file subtitle results (`queue_item_translations`). |
 | sandbox | `infra/sandbox` | Isolated compose project, 12-topic topology, host ports 8481/8491/8495. |
 
 ## Diagram
@@ -36,6 +37,12 @@ flowchart TB
   Api -->|"GraphQL"| AniList["AniList"]
   Api -->|"RSS"| Feeds["Nyaa / TokyoTosho"]
   Api -->|"publish download.queued<br/>episode.grabbed · media.*"| Hub["event-hub 1.4.0"]
+  Api -->|"wake via hub gate · POST /jobs"| Translator["translator executor (ephemeral)"]
+  Translator -->|"callback /api/v1/events/translation-job<br/>X-Translation-Token"| Api
+  Api -->|"publish subtitle.status<br/>source: anideck"| Hub
+  Translator -.->|"writes PT-BR track"| Library
+  Player["player"] -->|"POST /api/v1/translator/cues"| Api
+  Api -->|"POST /cues (wake + forward)"| Translator
 
   Hub -->|"command delivery"| Executor["hub-executor (disposable)<br/>transmission-add"]
   Executor -->|"RPC torrent-add"| Transmission["Transmission"]
@@ -46,8 +53,9 @@ flowchart TB
 ```
 
 The api is also the producer for the Sonarr-shaped topics (`media.added`, `episode.grabbed`,
-`media.imported`, `file.removed`, `series.removed`), so existing subscribers keep working
-without learning a new schema.
+`media.imported`, `file.removed`, `series.removed`) and, through the translation control plane, for
+`subtitle.status` (`source:"anideck"`), so existing subscribers keep working without learning a new
+schema.
 
 ## Data flow
 
@@ -144,18 +152,54 @@ walked — and a second boot finds every series and link already written, so a r
 
 ### 4.2 Translation control plane
 
-AniDeck owns translation state, the single batch slot and live-cue priority:
+AniDeck owns translation state, the single batch slot and live-cue priority. The translator is a
+technical executor with no queue; `media.imported` is not a translation request and the old
+`translator` webhook on that topic is retired. The flow has five steps:
 
-- `translation_jobs` + `translation_lease` persist jobs and the DB-backed `translator` lease; the
-  scheduler claims one due job at a time, wakes the executor (hub ephemeral gate, direct fallback),
-  submits it, renews the lease through a heartbeat and applies backoff on transient outcomes.
-- `POST /api/v1/events/translation-job` is the authenticated executor callback: stale leases are
-  acknowledged with `accepted:false`, accepted transitions publish `subtitle.status` and record it.
-- `POST /api/v1/translator/cues` forwards live player cues through AniDeck with a 4 MiB JSON body
-  limit, records live activity (best-effort executor wake) and holds new batch dispatch for 2 s;
-  translator statuses/bodies pass through intact, and client failures answer 503
-  `{error:'model_not_loaded'}` so the player keeps the original subtitle. `OPTIONS` answers 204
-  with the translator CORS headers.
+1. **Import or play → job.** After an import places files, the importer calls
+   `TranslationService.enqueueForFile` for each file; playback calls
+   `TranslationService.requestForPlayback` when there is no embedded or already-stored PT-BR track.
+   Both stat the library file for its `size:mtime_ns` fingerprint and upsert one row in
+   `translation_jobs` by unique `path` (import/playback never fail because translation cannot be
+   queued; a missing or unreadable file creates no job). A new fingerprint resets the row to
+   `queued`; the same fingerprint bumps priority for active states, ignores terminal `done`/`skipped`,
+   and resets `failed` to `queued` with attempts 0.
+2. **Scheduler + lease.** `TranslationScheduler` runs one unref'd timer and a serialized,
+   single-flight tick. `claimDue` acquires the DB-backed `translator` lease and claims one due job
+   atomically in the same transaction, so two API replicas cannot run two batch jobs at once. A
+   running job keeps the lease alive through a chained heartbeat (`TRANSLATION_HEARTBEAT_MS`) that
+   renews `lease_expires_at` and pings the executor's `/health`; an expired lease
+   (`TRANSLATION_LEASE_TTL_MS`) is recovered as a transient failure.
+3. **Hub wake / gate.** The scheduler calls
+   `POST ${HUB_URL}/ephemeral/services/{TRANSLATION_EPHEMERAL_NAME}/wake` to let the hub start the
+   ephemeral translator (gate in production: `TRANSLATOR_URL=http://hub:8091`). A 404 means the hub
+   has no ephemeral service (the old sandbox) and the scheduler falls back to submitting directly to
+   `TRANSLATOR_URL`. It then submits `POST {TRANSLATOR_URL}/jobs` with the job id, lease token, path
+   and fingerprint: 202 is accepted, 409 means busy and requeues the job after 30 s without
+   consuming an attempt. On acceptance it publishes `subtitle.status` with `status:"translating"`.
+4. **Translator executor.** The executor translates the file in place (embedding the PT-BR track in
+   the MKV; no sidecar) and reports the outcome by calling
+   `POST /api/v1/events/translation-job` with `X-Translation-Token` (`TRANSLATION_JOB_TOKEN`,
+   compared timing-safe; empty rejects every callback). Live player cues arrive at
+   `POST /api/v1/translator/cues` — the player's `TRANSLATOR_URL` points at AniDeck's
+   `/api/v1/translator` prefix — where AniDeck records live activity (best-effort hub wake), holds
+   new batch dispatch for 2 s, and forwards `POST {TRANSLATOR_URL}/cues` with a 30 s timeout, 4 MiB
+   JSON limit and translator CORS headers. Translator statuses/bodies pass through intact; client
+   failures answer 503 `{error:'model_not_loaded'}` so the player keeps the original subtitle.
+   `OPTIONS` answers 204.
+5. **Callback → status → playback.** The callback validates the body, finds the job and checks the
+   lease token; unknown jobs and stale tokens answer 200 `accepted:false` and change nothing. An
+   accepted outcome maps `done→ok`, `skipped→skipped`, `deferred→deferred`, `failed→failure`, applies
+   the backoff policy (`no_space` 15m → 1h → 6h → 12h without consuming attempts; transient failures
+   at most 3 attempts with 1m and 10m delays, then `failed`), publishes `subtitle.status`
+   (`source:"anideck"`, `event:"translation"`, file/path/reason/seconds/tvdb_id) and records it
+   locally in `queue_item_translations`. The next playback sees the stored `ok` delivery and serves
+   `ptbr/translated`; terminal `skipped` reasons stop further requests. A legacy
+   `POST /api/v1/events/subtitle.status` delivery still records the same way for older publishers.
+
+The hub is the maestro of the executor lifecycle: it wakes it through the gate and its reaper stops
+the container after ~5 minutes idle; the heartbeat keeps it awake while a job runs, and the
+scheduler releases the lease when the job finishes so the executor can sleep.
 
 ### 5. Read paths
 
@@ -192,12 +236,18 @@ The sequence — connect, write, push, debounce — is drawn in `docs/queue-stre
    daemon, package, cron or sudo. Prod is untouched by default: the media-stack side is opt-in
    (`ANIME=1`) and renders the old compose byte-identically when off. Production deploy/publish
    uses the hub pipeline (central rule in `/home/ravi/AGENTS.md`), not manual compose/build.
-4. **Persistence before publication.** Series adds, queue rows and imports are committed
-   before the hub sees an event. A hub outage never rolls back a user-visible write; it leaves
-   an audit trace (`last_error`, delivery status) and stays retryable.
-5. **Idempotency at every hop.** Hub keys are global; the queue is idempotent per active
+4. **Persistence before publication.** Series adds, queue rows, imports and translation jobs
+   are committed before the hub sees an event. A hub outage never rolls back a user-visible write;
+   it leaves an audit trace (`last_error`, delivery status) and stays retryable.
+5. **AniDeck owns translation; the translator executes.** `media.imported` never requests
+   translation; import/playback enqueue `translation_jobs`, the DB-backed `translator` lease
+   serializes batch work, the executor reports through the authenticated callback, and AniDeck is
+   the producer of `subtitle.status`. The player's live `/cues` go through AniDeck
+   (`POST /api/v1/translator/cues`), and production's `TRANSLATOR_URL` points at the hub ephemeral
+   gate (`http://hub:8091`).
+6. **Idempotency at every hop.** Hub keys are global; the queue is idempotent per active
    release; the importer is idempotent by sha256; `transmission-add` is idempotent by infohash.
-6. **Path containment.** A completion `dir` is only trusted inside `DOWNLOADS_PATH`; a delete
+7. **Path containment.** A completion `dir` is only trusted inside `DOWNLOADS_PATH`; a delete
    only unlinks inside `LIBRARY_PATH`. Anything outside is refused/logged, not followed.
 
 ## Queue state machine

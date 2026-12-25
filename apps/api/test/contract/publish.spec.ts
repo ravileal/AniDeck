@@ -2,7 +2,9 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { EventPublisherPort } from '@ravileal/anideck-event-hub';
 import { ImportPublisher } from '../../src/importer/importer.publish.js';
+import { TranslationStatus } from '../../src/translation/translation.status.js';
 import { QueueFilesService } from '../../src/queue/queue.files.service.js';
 import type { TransmissionPort } from '../../src/queue/transmission.port.js';
 import { createGrabTestApp, seedRelease } from '../queue/grab/helpers.js';
@@ -15,15 +17,17 @@ import { fromRoot, readJson } from './source.js';
 /**
  * The 12 payloads of the hub contract, validated against the schemas in `contracts/hub/topics/`.
  *
- * Seven of them are published by this api, and for those the sample is not hand-written: the spec
+ * Eight of them are published by this api, and for those the sample is not hand-written: the spec
  * drives the real publish path (the grab route, the pack-file service, the import publisher, the
  * series add and both delete routes) and validates whatever reached the `EventPublisherPort`. That
  * is the only way a rename at the publish site can fail here — a hand-written fixture would keep
  * passing after the publisher moved on.
  *
- * The other five are produced outside the api (the hub's transmission producer and two activities,
- * the translator, and the sampler command), so their sample is the fixture under
- * `test/contract/fixtures/payloads/` — the same document the reader specs consume.
+ * The other four are produced outside the api (the hub's transmission producer and two activities,
+ * and the sampler command), so their sample is the fixture under
+ * `test/contract/fixtures/payloads/` — the same document the reader specs consume. `subtitle.status`
+ * moved from the translator to the api's translation control plane, so its sample is captured from
+ * the real `TranslationStatus.publish` path too.
  *
  * Versioning rule, asserted below: the schemas are additive. An extra optional field is legal
  * (nothing is `additionalProperties: false`), a renamed required field is not.
@@ -38,12 +42,12 @@ const PUBLISHED = [
   'media.imported',
   'series.removed',
   'file.removed',
+  'subtitle.status',
 ] as const;
 
 /** Topics produced outside the api; their sample is the committed fixture. */
 const CONSUMED = [
   'download.completed',
-  'subtitle.status',
   'airing.scan',
   'torrent.watchdog.tick',
   'download.progress',
@@ -155,6 +159,31 @@ beforeAll(async () => {
 
   await series.close();
   series = null;
+
+  // subtitle.status: captured from the real control-plane publish site, not a hand-written sample.
+  const translationCalls: { topic: string; payload: unknown }[] = [];
+  const publisher = {
+    publish: async (topic: string, payload: unknown) => {
+      translationCalls.push({ topic, payload });
+      return { eventId: 1, duplicate: false };
+    },
+  } as unknown as EventPublisherPort;
+  const status = new TranslationStatus({
+    publisher,
+    queueEvents: null,
+    secret: '',
+    logger: { warn: () => undefined, error: () => undefined },
+  });
+  await status.publish(
+    {
+      id: 'job-1',
+      path: '/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv',
+    },
+    'ok',
+    'fallback_lines=9/10',
+    { seconds: 12.3, tvdbId: 123456, idempotencyKey: 'translation:job-1:ok' },
+  );
+  record('subtitle.status', only(translationCalls, 'subtitle.status'));
 }, 60_000);
 
 afterAll(async () => {
@@ -239,5 +268,67 @@ describe('contracts/hub/topics — the versioning rule', () => {
     const [sample] = samplesFor('subtitle.status') as Record<string, unknown>[];
     expect(isValid(schema, { ...sample, status: 'deferred', reason: 'no_space' })).toBe(true);
     expect(JSON.stringify(schema)).toContain('deferred');
+  });
+
+  it('captures the AniDeck-produced subtitle.status payload and validates it against the schema', () => {
+    const schema = schemaOf('subtitle.status');
+    const [sample] = samplesFor('subtitle.status') as Record<string, unknown>[];
+    expect(sample).toMatchObject({
+      event: 'translation',
+      source: 'anideck',
+      status: 'ok',
+      file: '/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv',
+      path: '/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv',
+      reason: 'fallback_lines=9/10',
+      seconds: 12.3,
+      tvdb_id: 123456,
+    });
+    expect(validate(schema, sample)).toEqual([]);
+  });
+
+  it('documents every subtitle.status status and reason the control plane emits', () => {
+    const schema = schemaOf('subtitle.status');
+    const text = JSON.stringify(schema);
+    expect(text).toContain('AniDeck');
+    expect(text).toContain('anideck');
+    expect(text).toContain('source');
+    const [sample] = samplesFor('subtitle.status') as Record<string, unknown>[];
+    const statuses = ['ok', 'skipped', 'deferred', 'failure', 'translating'];
+    for (const status of statuses) {
+      expect(isValid(schema, { ...sample, status })).toBe(true);
+      expect(text).toContain(status);
+    }
+    const reasonsByStatus: Record<string, string[]> = {
+      ok: ['fallback_lines=9/10'],
+      skipped: ['has_pt', 'no_translatable_subtitle', 'original_replaced'],
+      deferred: ['no_space', 'retry_wait'],
+      failure: ['qa_systemic', 'timeout', 'mux_failed', 'unexpected'],
+      translating: [''],
+    };
+    for (const [status, reasons] of Object.entries(reasonsByStatus)) {
+      for (const reason of reasons) {
+        expect(isValid(schema, { ...sample, status, reason })).toBe(true);
+        if (reason !== '') {
+          const documented = reason.startsWith('fallback_lines=') ? 'fallback_lines=N/M' : reason;
+          expect(text).toContain(documented);
+        }
+      }
+    }
+    expect(text).toContain('fallback_lines=N/M');
+  });
+
+  it('keeps subtitle.status additive and free-text compatible with legacy translator payloads', () => {
+    const schema = schemaOf('subtitle.status');
+    const [sample] = samplesFor('subtitle.status') as Record<string, unknown>[];
+    expect(isValid(schema, { ...sample, source: 'translator', eventType: 'Translation' })).toBe(
+      true,
+    );
+    expect(isValid(schema, { ...sample, reason: 'custom_reason', extra: true })).toBe(true);
+    expect(isValid(schema, { ...sample, reason: null, status: 'skipped' })).toBe(true);
+    const { path: _path, ...withoutPath } = sample;
+    expect(isValid(schema, withoutPath)).toBe(true);
+    expect(isValid(schema, { event: 'translation', status: 'ok', path: sample['path'] })).toBe(
+      true,
+    );
   });
 });
