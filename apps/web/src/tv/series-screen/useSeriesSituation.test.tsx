@@ -18,6 +18,7 @@ vi.mock('../tvSeriesApi', async (importOriginal) => {
 const patch = vi.mocked(patchTracking);
 const ON: TrackingFlags = { monitored: true, autoDownload: true };
 const OFF: TrackingFlags = { monitored: false, autoDownload: false };
+const MIXED: TrackingFlags = { monitored: true, autoDownload: false };
 
 const series = (overrides: Partial<TvSeriesDetail> = {}): TvSeriesDetail =>
   ({ ...ON, ...overrides }) as unknown as TvSeriesDetail;
@@ -42,11 +43,19 @@ const start = (initial: TvSeriesDetail | null = series()) => {
   return { request, result };
 };
 
+const startQueued = (initial: TvSeriesDetail | null = series()) => {
+  const first = deferred<TrackingFlags>();
+  const second = deferred<TrackingFlags>();
+  patch.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const { result } = renderHook(() => useSeriesSituation(2, initial));
+  return { first, second, result };
+};
+
 const state = (result: { current: ReturnType<typeof useSeriesSituation> }) => ({
   live: result.current.liveTracking,
   ref: result.current.trackingRef.current,
   notice: result.current.notice,
-  calls: patch.mock.calls,
+  calls: patch.mock.calls.map((call) => [...call]),
 });
 
 afterEach(() => {
@@ -106,6 +115,42 @@ describe('useSeriesSituation', () => {
       ref: { monitored: true, autoDownload: false },
       notice: null,
       calls: [[2, OFF]],
+    });
+  });
+});
+
+describe('useSeriesSituation — overlapping toggles', () => {
+  it('ignores an older answer that resolves after the newer one', async () => {
+    const { first, second, result } = startQueued();
+    act(() => result.current.toggleMonitoring());
+    act(() => result.current.toggleMonitoring());
+    await act(async () => second.resolve(ON));
+    await act(async () => first.resolve(OFF));
+    expect(state(result)).toEqual({
+      live: ON,
+      ref: ON,
+      notice: null,
+      calls: [
+        [2, OFF],
+        [2, ON],
+      ],
+    });
+  });
+
+  it('ignores an older refusal that rejects after the newer success', async () => {
+    const { first, second, result } = startQueued();
+    act(() => result.current.toggleMonitoring());
+    act(() => result.current.toggleMonitoring());
+    await act(async () => second.resolve(MIXED));
+    await act(async () => first.reject(new Error('requisição antiga falhou')));
+    expect(state(result)).toEqual({
+      live: MIXED,
+      ref: MIXED,
+      notice: null,
+      calls: [
+        [2, OFF],
+        [2, ON],
+      ],
     });
   });
 });

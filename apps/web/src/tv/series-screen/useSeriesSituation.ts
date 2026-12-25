@@ -12,7 +12,8 @@ import type { TrackingFlags, TvSeriesDetail } from '../tvSeriesApi';
  * goes back if the api refuses — and `liveTracking` is what the toggle is painted from: that copy
  * while it exists, the season's own flags until then. The ref exists because two presses in the
  * same frame must compare against the copy the first one just installed, not against the render's;
- * it is updated synchronously when the toggle starts and when the api answers.
+ * it is updated synchronously when the toggle starts and when the api answers; a sequence guard
+ * makes an older answer or refusal a no-op.
  *
  * The screen's two messages live here too, because every write on the screen speaks through them:
  * `notice` is the refusal (the `alert` line), `flash` is what the screen just did in the accent
@@ -45,7 +46,8 @@ export function useSeriesSituation(
     (series === null
       ? { monitored: false, autoDownload: false }
       : { monitored: series.monitored, autoDownload: series.autoDownload });
-  const trackingRef = useRef<TrackingFlags>(liveTracking);
+  const trackingRef = useRef<TrackingFlags>(liveTracking),
+    requestSeq = useRef(0);
   trackingRef.current = liveTracking;
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -59,16 +61,19 @@ export function useSeriesSituation(
   const toggleMonitoring = useCallback((): void => {
     const previous = trackingRef.current;
     const next = toggledTracking(previous);
+    const seq = ++requestSeq.current;
     // Optimistic: the toggle changes under the viewer's finger, and goes back if the api refuses.
     trackingRef.current = next;
     setTracking(next);
     setNotice(null);
     void patchTracking(seriesId, next).then(
       (answer) => {
+        if (requestSeq.current !== seq) return;
         trackingRef.current = answer;
         setTracking(answer);
       },
       (reason: unknown) => {
+        if (requestSeq.current !== seq) return;
         trackingRef.current = previous;
         setTracking(previous);
         setNotice(`Não foi possível mudar a situação: ${toApiError(reason).message}`);

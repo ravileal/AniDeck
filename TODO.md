@@ -201,7 +201,7 @@ biblioteca». Ligado grava `{monitored:true,autoDownload:true}`; desligado grava
 - [done] Step 2: Implementar o toggle único em `situation.ts`, `seriesNavigation.ts`,
       `tvSeriesScreen.ts`, `screenData.ts`, `SituationColumn.tsx`, `useSeriesSituation.ts`,
       `useSeriesActivate.ts`, `useSeriesScreen.ts` e ajustar comentários/reexportações
-  - Prova: `pnpm --dir apps/web exec vitest run` nos 9 arquivos alvo → exit 0, `9 passed (9)` arquivos, `249 passed (249)` testes; toggle único `situation:monitor`, PATCH canônico `{true,true}`/`{false,false}`, otimista/rollback medidos
+  - Prova: `pnpm --dir apps/web exec vitest run` nos 9 arquivos alvo → exit 0, `9 passed (9)` arquivos, `252 passed (252)` testes; toggle único `situation:monitor`, PATCH canônico `{true,true}`/`{false,false}`, otimista/rollback medidos
 - [done] Step 3: Atualizar `docs/contracts.md`, validar com `web-design-guidelines`, tentar
       re-gravar `/tv/series/2@*` em porta privada (ou registrar bloqueio pré-existente/waiver),
       atualizar fixtures visuais estáticos e pedir prints ao reviewer separado read-only
@@ -211,3 +211,8 @@ biblioteca». Ligado grava `{monitored:true,autoDownload:true}`; desligado grava
   - Prova: `pnpm -s exec nx test web` → exit 0, 105 arquivos, 1574 passed; `PLAYER_REPO=/home/ravi/projects/liveplay CONFORMANCE_STRICT=1 node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (player-contract skip player down, visual skip `VISUAL` não 1), quality PASS sem editar baseline; `pnpm -s exec nx run web:build` → exit 0, bundle `apps/web/dist/assets/index-lezg0KXO.js` com «Pausada» 0, «Monitorar» 4, «Monitorando» 2, «Remover da biblioteca» 2, `situation:monitor` 1, `situation:downloading`/`situation:paused` 0, «Automático» 2 só no player vendorizado e 0 na tela; `git diff --check` limpo; Resultado do spec preenchido; commit explícito com owner paths (hash no relatório final)
 - [pending] Step 5: Manager: reviewer read-only separado item a item, merge na main, push, pipeline
       `anideck` e verificação de produção
+- [done] Step 6: Corrigir achados do reviewer read-only (PASS com achados): guarda de
+      sequência em `useSeriesSituation.ts` contra respostas/erros fora de ordem + testes de corrida;
+      corrigir contagem do Step 2 para 252; corrigir rota real em `docs/contracts.md`; atualizar
+      comentário de `tests/visual/tv-series.spec.ts` sem tocar seletores/baseline
+  - Prova: RED da corrida `pnpm --dir apps/web exec vitest run src/tv/series-screen/useSeriesSituation.test.tsx` → exit 1, `2 failed | 10 passed (12)`; GREEN do arquivo → exit 0, `12 passed (12)`; 9 arquivos focados → exit 0, `9 passed (9)` arquivos, `254 passed (254)` testes; `pnpm -s exec nx test web` → exit 0, `105 passed` arquivos, `1576 passed` testes; `PLAYER_REPO=/home/ravi/projects/liveplay CONFORMANCE_STRICT=1 node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green, quality 976 files PASS; `nx run web:build` → exit 0, bundle `index-tzNRgFOG.js` com «Pausada» 0 e «Automático» só 2 no player vendorizado; `git diff --check` limpo; `docs/contracts.md` com `/series/:id` e redirect legado `/tv/series/:id` quebrado; comentário de `tests/visual/tv-series.spec.ts` atualizado sem tocar seletores/baseline
