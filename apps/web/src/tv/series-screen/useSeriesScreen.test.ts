@@ -84,7 +84,7 @@ const setup = (
       answered: options.answered ?? true,
       situation: {
         liveTracking: { monitored: true, autoDownload: true },
-        applySituation: vi.fn(),
+        toggleMonitoring: vi.fn(),
       } as never,
       actions: {
         openPlayer: vi.fn(),
@@ -135,9 +135,9 @@ describe('useSeriesScreen', () => {
     );
   });
 
-  it('prints the untouched situation hint while no removal stop is focused', () => {
+  it('prints the untouched monitor hint while no removal stop is focused', () => {
     const screen = setup();
-    expect(screen.result.current.hint).toBe('escolha uma situação para o tracker');
+    expect(screen.result.current.hint).toBe('monitora os novos episódios da série');
   });
 
   it('paints the series title from the read', () => {

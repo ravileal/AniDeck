@@ -183,7 +183,7 @@ describe('useSeriesScreen — assinatura com o download começando depois do mou
       reload,
       situation: {
         liveTracking: { monitored: true, autoDownload: true },
-        applySituation: vi.fn(),
+        toggleMonitoring: vi.fn(),
       } as never,
       actions: {
         openPlayer: vi.fn(),

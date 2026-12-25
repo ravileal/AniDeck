@@ -37,8 +37,6 @@ import {
   scoreBadge,
   seriesMetaLine,
   seriesSynopsis,
-  situationFlags,
-  situationOf,
   subfocusVerbs,
   watchFailureReason,
   watchPollVerdict,
@@ -315,7 +313,7 @@ const chipId = (): string | null => document.activeElement?.getAttribute('data-c
 const removeSeriesFocused = (): boolean =>
   document.activeElement?.hasAttribute('data-tv-remove-series') === true;
 
-const CHIP_IDS = ['situation:downloading', 'situation:monitoring', 'situation:paused'];
+const CHIP_IDS = ['situation:monitor'];
 
 /**
  * Walks the remote to a chip, deterministically: the top of the season, then ← (which switches to
@@ -1025,25 +1023,28 @@ describe('the left column words', () => {
     expect(seriesSynopsis(detail({ description: 'Sinopse oficial.' }))).toBe('Sinopse oficial.');
   });
 
-  it('maps the desktop flags to the three situations, the first one named Automático', () => {
-    expect(situationOf({ monitored: true, autoDownload: true })).toBe('downloading');
-    expect(situationOf({ monitored: true, autoDownload: false })).toBe('monitoring');
-    expect(situationOf({ monitored: false, autoDownload: false })).toBe('paused');
-    expect(situationFlags('monitoring')).toEqual({ monitored: true, autoDownload: false });
-
-    const chips = seriesChips({ monitored: true, autoDownload: true });
-    expect(chips.map((chip) => chip.label)).toEqual(['Automático', 'Monitorando', 'Pausada']);
-    // There is no subtitle chip: the player derives the track from the file (0.3.12).
-    expect(chips.map((chip) => chip.key)).toEqual([
-      'situation:downloading',
-      'situation:monitoring',
-      'situation:paused',
-    ]);
-    // The words changed; the pair the chip writes did not.
-    expect(situationFlags('downloading')).toEqual({ monitored: true, autoDownload: true });
-    expect(chips.filter((chip) => chip.active).map((chip) => chip.key)).toEqual([
-      'situation:downloading',
-    ]);
+  it('maps the desktop flags to the single monitor toggle, with no old labels', () => {
+    const on = seriesChips({ monitored: true, autoDownload: true });
+    expect(on).toHaveLength(1);
+    expect(on[0]).toMatchObject({
+      key: 'situation:monitor',
+      label: 'Monitorando',
+      active: true,
+      description: 'para de monitorar os novos episódios',
+    });
+    const off = seriesChips({ monitored: false, autoDownload: false });
+    expect(off).toHaveLength(1);
+    expect(off[0]).toMatchObject({
+      key: 'situation:monitor',
+      label: 'Monitorar',
+      active: false,
+      description: 'monitora os novos episódios e baixa sozinho',
+    });
+    // There is no subtitle chip either: the player derives the track from the file (0.3.12).
+    const labels = [...on, ...off].map((chip) => chip.label);
+    expect(labels).not.toContain('Automático');
+    expect(labels).not.toContain('Pausada');
+    expect(labels).not.toContain('Monitorando ');
   });
 
   it('formats the next episode in the device calendar, and says nothing without a date', () => {
@@ -1132,7 +1133,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(screen.getByLabelText('Gêneros')).toBeTruthy();
   });
 
-  it('keeps the genre chips out of the ring: only the situation chips and the season take focus', async () => {
+  it('keeps the genre chips out of the ring: only the monitor toggle and the season take focus', async () => {
     renderPage(detail({ genres: ['Action', 'Drama'], averageScore: 77 }));
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
@@ -1142,11 +1143,27 @@ describe('<TvSeriesPage /> — the screen', () => {
       expect(chip.getAttribute('tabindex')).toBeNull();
       expect(chip.tagName).toBe('LI');
     }
-    // Walking left from the season still lands on a situation chip, not on a genre: the ring's
-    // column switch keeps the depth, so it lands on the chip at the season's row, whichever it is.
+    // Walking left from the season still lands on the monitor toggle, not on a genre: the ring's
+    // column switch keeps the depth, so it lands on the chip at the season's row.
     press('ArrowLeft');
-    await waitFor(() => expect(chipId()).toMatch(/^situation:/));
+    await waitFor(() => expect(chipId()).toBe('situation:monitor'));
     expect(document.querySelector('[data-chip-id]')?.hasAttribute('data-tv-card')).toBe(true);
+  });
+
+  it('paints exactly one monitor toggle and the removal, with no old situation labels', async () => {
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    const chips = [...document.querySelectorAll('[data-chip-id]')];
+    expect(chips).toHaveLength(1);
+    expect(chips[0]?.getAttribute('data-chip-id')).toBe('situation:monitor');
+    expect(chips[0]?.getAttribute('aria-label')).toBe('Monitorando');
+    expect(chips[0]?.getAttribute('aria-pressed')).toBe('true');
+    expect(chips[0]?.getAttribute('data-active')).toBe('true');
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain('Automático');
+    expect(text).not.toContain('Pausada');
+    expect(screen.getByRole('button', { name: 'Remover da biblioteca' })).toBeTruthy();
   });
 
   it('paints no chips and no badge when the api has nothing to say', async () => {
@@ -1364,12 +1381,12 @@ describe('<TvSeriesPage /> — the screen', () => {
     renderWithShelf();
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
-    await focusChip('situation:downloading');
+    await focusChip('situation:monitor');
     press('ArrowUp');
     await waitFor(() => expect(focusedCardId()).toBe('back'));
-    // ← off the first chip lands on the same stop, because it is the row above it.
+    // ← off the only chip lands on the same stop, because it is the row above it.
     press('ArrowDown');
-    await waitFor(() => expect(chipId()).toBe('situation:downloading'));
+    await waitFor(() => expect(chipId()).toBe('situation:monitor'));
     press('ArrowUp');
     await waitFor(() => expect(focusedCardId()).toBe('back'));
 
@@ -1618,21 +1635,20 @@ describe('<TvSeriesPage /> — the screen', () => {
     press('ArrowUp');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
 
-    // ← lands on the chip at the same depth; → walks the chips. Removal is a row of its own below
-    // the first line (T46 §1), so ↓ is how the viewer reaches it and ↑ returns to the chips.
+    // ← lands on the only chip at the same depth; → hands over to the season straight away.
+    // Removal is a row of its own below the first line (T46 §1), so ↓ is how the viewer reaches it
+    // and ↑ returns to the toggle.
     press('ArrowLeft');
-    await waitFor(() => expect(chipId()).toBe('situation:paused'));
-    // The last chip is the last situation: there is no subtitle toggle past it, so → hands over
-    // to the season straight away.
+    await waitFor(() => expect(chipId()).toBe('situation:monitor'));
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
     press('ArrowLeft');
-    await waitFor(() => expect(chipId()).toBe('situation:paused'));
+    await waitFor(() => expect(chipId()).toBe('situation:monitor'));
     press('ArrowDown');
     await waitFor(() => expect(removeSeriesFocused()).toBe(true));
     expect(chipId()).toBeNull();
     press('ArrowUp');
-    await waitFor(() => expect(chipId()).toBe('situation:paused'));
+    await waitFor(() => expect(chipId()).toBe('situation:monitor'));
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
   });
@@ -1654,7 +1670,7 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     // lista → esquerda → primeira linha (never the removal stop).
     press('ArrowLeft');
-    await waitFor(() => expect(chipId()).toBe('situation:paused'));
+    await waitFor(() => expect(chipId()).toBe('situation:monitor'));
     expect(removeSeriesFocused()).toBe(false);
 
     // lista (primeira linha) → baixo → remover da biblioteca.
@@ -1663,24 +1679,24 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     // remover → cima → primeira linha, never an episode's `Excluir`.
     press('ArrowUp');
-    await waitFor(() => expect(chipId()).toBe('situation:paused'));
+    await waitFor(() => expect(chipId()).toBe('situation:monitor'));
     expect(removeSeriesFocused()).toBe(false);
     expect(focusedCardId()).toBeNull();
     expect(document.activeElement?.hasAttribute('data-delete-id')).toBe(false);
   });
 
-  it('writes the new situation with PATCH when a chip is pressed', async () => {
-    const calls: { url: string; method: string; body: unknown }[] = [];
+  it('toggles monitoring with PATCH, optimistic and confirmed in both directions', async () => {
+    const calls: unknown[] = [];
+    const pending: Array<() => void> = [];
     const series = detail();
     stubFetch({
       [`/api/v1/series/2`]: () => jsonResponse({ body: series }),
       'PATCH /api/v1/series/2': (init) => {
-        calls.push({
-          url: '/api/v1/series/2',
-          method: 'PATCH',
-          body: JSON.parse(String(init.body)),
+        const body = JSON.parse(String(init.body)) as { monitored: boolean; autoDownload: boolean };
+        calls.push(body);
+        return new Promise<Response>((resolve) => {
+          pending.push(() => resolve(jsonResponse({ body: { ...series, ...body } })));
         });
-        return jsonResponse({ body: { ...series, monitored: false, autoDownload: false } });
       },
       ...playbackHandlers(series),
     });
@@ -1696,19 +1712,103 @@ describe('<TvSeriesPage /> — the screen', () => {
     );
 
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
-    await focusChip('situation:paused');
-    press('Enter');
+    await focusChip('situation:monitor');
+    const state = () => {
+      const node = document.querySelector<HTMLElement>('[data-chip-id="situation:monitor"]');
+      return {
+        text: node?.textContent,
+        label: node?.getAttribute('aria-label'),
+        pressed: node?.getAttribute('aria-pressed'),
+        active: node?.getAttribute('data-active'),
+      };
+    };
 
+    // ANTES: ligado, Monitorando, nenhum PATCH, sem os rótulos antigos.
+    expect({
+      state: state(),
+      calls,
+      old: /Automático|Pausada/.test(document.body.textContent ?? ''),
+    }).toEqual({
+      state: { text: 'Monitorando', label: 'Monitorando', pressed: 'true', active: 'true' },
+      calls: [],
+      old: false,
+    });
+
+    // DURANTE (ligado → desligado): otimista Monitorar, PATCH canônico uma vez.
+    press('Enter');
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]?.body).toEqual({ monitored: false, autoDownload: false });
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-chip-id="situation:paused"]')?.getAttribute('data-active'),
-      ).toBe('true'),
-    );
+    expect({ state: state(), calls, pending: pending.length }).toEqual({
+      state: { text: 'Monitorar', label: 'Monitorar', pressed: 'false', active: 'false' },
+      calls: [{ monitored: false, autoDownload: false }],
+      pending: 1,
+    });
+
+    // DEPOIS: resposta confirma desligado, sem segunda chamada.
+    await act(async () => pending.shift()?.());
+    await waitFor(() => expect(state().pressed).toBe('false'));
+    expect({ state: state(), calls, pending: pending.length }).toEqual({
+      state: { text: 'Monitorar', label: 'Monitorar', pressed: 'false', active: 'false' },
+      calls: [{ monitored: false, autoDownload: false }],
+      pending: 0,
+    });
+
+    // DURANTE (desligado → ligado): otimista Monitorando, PATCH canônico uma vez.
+    press('Enter');
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect({ state: state(), calls, pending: pending.length }).toEqual({
+      state: { text: 'Monitorando', label: 'Monitorando', pressed: 'true', active: 'true' },
+      calls: [
+        { monitored: false, autoDownload: false },
+        { monitored: true, autoDownload: true },
+      ],
+      pending: 1,
+    });
+
+    // DEPOIS: resposta confirma ligado, sem terceira chamada.
+    await act(async () => pending.shift()?.());
+    await waitFor(() => expect(state().pressed).toBe('true'));
+    expect({ state: state(), calls, pending: pending.length }).toEqual({
+      state: { text: 'Monitorando', label: 'Monitorando', pressed: 'true', active: 'true' },
+      calls: [
+        { monitored: false, autoDownload: false },
+        { monitored: true, autoDownload: true },
+      ],
+      pending: 0,
+    });
   });
 
-  it('paints only the three situations, with no subtitle preference to toggle or store', async () => {
+  it('puts the toggle back to Monitorando and paints the alert when the API refuses', async () => {
+    const series = detail();
+    stubFetch({
+      [`/api/v1/series/2`]: () => jsonResponse({ body: series }),
+      'PATCH /api/v1/series/2': () =>
+        jsonResponse({ status: 500, body: { error: 'internal_error', message: 'api fora do ar' } }),
+      ...playbackHandlers(series),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/series/2']}>
+        <Routes>
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    await focusChip('situation:monitor');
+    press('Enter');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('Não foi possível mudar a situação: api fora do ar');
+    const toggle = document.querySelector<HTMLElement>('[data-chip-id="situation:monitor"]');
+    expect(toggle?.textContent).toBe('Monitorando');
+    expect(toggle?.getAttribute('aria-label')).toBe('Monitorando');
+    expect(toggle?.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle?.getAttribute('data-active')).toBe('true');
+  });
+
+  it('paints only the single monitor toggle, with no subtitle preference to toggle or store', async () => {
     renderPage();
 
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
@@ -1716,14 +1816,14 @@ describe('<TvSeriesPage /> — the screen', () => {
       [...document.querySelectorAll('[data-chip-id]')].map((chip) =>
         chip.getAttribute('data-chip-id'),
       ),
-    ).toEqual(['situation:downloading', 'situation:monitoring', 'situation:paused']);
+    ).toEqual(['situation:monitor']);
     // The chip that toggled the automatic subtitle is gone with the preference it stored.
     expect(document.querySelector('[data-chip-id="subtitle"]')).toBeNull();
     expect(window.localStorage.getItem('anideck:tv-subtitle-auto')).toBeNull();
 
-    // The last chip still hands the ring over to the season, and the player opens with the
+    // The toggle still hands the ring over to the season, and the player opens with the
     // answer's own verdict and no subtitle option.
-    await focusChip('situation:paused');
+    await focusChip('situation:monitor');
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).not.toBeNull());
     await waitFor(() => expect(document.querySelectorAll('[data-tv-orb]').length).toBe(4));
@@ -2198,7 +2298,7 @@ describe('<TvSeriesPage /> — one click is enough (T40 §1)', () => {
     expect(state.episodeId).toBe(15);
   });
 
-  it('focuses a chip and writes its situation with a single click', async () => {
+  it('focuses the toggle and writes its situation with a single click', async () => {
     const calls: unknown[] = [];
     const series = detail();
     renderScreen({
@@ -2210,11 +2310,16 @@ describe('<TvSeriesPage /> — one click is enough (T40 §1)', () => {
     });
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
-    fireEvent.click(nodeOf('[data-chip-id="situation:paused"]'));
+    fireEvent.click(nodeOf('[data-chip-id="situation:monitor"]'));
 
-    await waitFor(() => expect(chipId()).toBe('situation:paused'));
+    await waitFor(() => expect(chipId()).toBe('situation:monitor'));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]).toEqual({ monitored: false, autoDownload: false });
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-chip-id="situation:monitor"]')?.getAttribute('aria-pressed'),
+      ).toBe('false'),
+    );
   });
 
   it('opens the still it belongs to with one click on the banner art', async () => {
@@ -3244,9 +3349,9 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     renderPage();
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
-    await focusChip('situation:monitoring');
+    await focusChip('situation:monitor');
     const chip = document.activeElement as HTMLElement;
-    expect(chip.getAttribute('data-chip-id')).toBe('situation:monitoring');
+    expect(chip.getAttribute('data-chip-id')).toBe('situation:monitor');
     expect(chip.getAttribute('data-focused')).toBe('true');
 
     const style = getComputedStyle(chip);
@@ -3343,13 +3448,14 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
    * o chip da situação ativa veste o gradiente da marca com a tinta da página. O contraste é medido
    * nos dois stops do gradiente, com a fórmula do WCAG 2.1, para a tinta não ser escolhida no olho.
    */
-  it('o chip ativo da situação usa o gradiente da marca, com contraste medido', async () => {
+  it('o chip ativo do toggle usa o gradiente da marca, com contraste medido', async () => {
     injectCss(seriesCss());
     renderPage();
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
     const active = document.querySelector<HTMLElement>('.tv-series-chip[data-active="true"]');
     expect(active).not.toBeNull();
+    expect(active?.getAttribute('data-chip-id')).toBe('situation:monitor');
     expect(document.querySelectorAll('.tv-series-chip[data-active="true"]')).toHaveLength(1);
 
     const rule = cssRule(".tv-series-chip[data-active='true']");
@@ -6596,7 +6702,7 @@ describe('<TvSeriesPage /> — a barra superior', () => {
     const library = screen.getByRole('button', { name: 'Biblioteca' });
 
     // O caminho até a seta de voltar: topo da temporada, ← para as fichas, ↑ para a seta.
-    await focusChip('situation:downloading');
+    await focusChip('situation:monitor');
     press('ArrowUp');
     await waitFor(() => expect(focusedCardId()).toBe('back'));
 

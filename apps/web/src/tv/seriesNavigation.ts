@@ -12,7 +12,7 @@
  * - `series/subfocus` — the rule that keeps the sub-focus on a control that is really painted
  *   (`subfocusVerbs`, `followSubfocus`) — see its header before touching the corners;
  * - `series/episode` — which episode opens, whether it is playable, and the two URLs around it;
- * - `series/situation` — the three chips, as the desktop's `monitored`/`autoDownload` pair;
+ * - `series/situation` — the single monitor toggle, as the desktop's `monitored`/`autoDownload` pair;
  * - `series/meta` — the facts line, the chips, the score and the synopsis;
  * - `series/centring` — how far the season list scrolls so the focused episode sits centred;
  * - `series/watch` — «assistir enquanto baixa»: the verdict, its reasons and the start notice.
@@ -50,8 +50,8 @@ export {
   playerUrlWith,
   progressReportUrl,
 } from './focus/series/episode';
-export { SERIES_SITUATIONS, situationFlags, situationOf } from './focus/series/situation';
-export type { SeriesSituation, SituationChip } from './focus/series/situation';
+export { MONITOR_CHIP_KEY, monitorToggle, toggledTracking } from './focus/series/situation';
+export type { MonitorToggle } from './focus/series/situation';
 export {
   airingLabel,
   formatLabel,

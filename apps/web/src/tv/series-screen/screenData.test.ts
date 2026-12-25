@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chipHint, seriesPaint, situationAt, situationOfChip, stopIndexOf } from './screenData';
-import type { TvChip } from '../tvSeriesScreen';
+import { chipHint, seriesPaint, stopIndexOf } from './screenData';
+import { seriesChips } from '../tvSeriesScreen';
 import type { TvSeriesDetail } from '../tvSeriesApi';
 
 /**
@@ -94,36 +94,16 @@ describe('seriesPaint — one reading of the season', () => {
   });
 });
 
-describe('the chips row', () => {
-  const AUTO: TvChip = {
-    key: 'situation:downloading',
-    label: 'Automático',
-    active: true,
-    description: 'baixa os episódios que faltam',
-  };
-  const PAUSED: TvChip = {
-    key: 'situation:paused',
-    label: 'Pausado',
-    active: false,
-    description: 'não baixa nada',
-  };
-  const chips = [AUTO, PAUSED];
-
-  it('reads the situation a key names', () => {
-    expect(situationOfChip(AUTO)).toBe('downloading');
-    expect(situationOfChip(PAUSED)).toBe('paused');
-  });
-
-  it('answers the situation of a stop, and null for a stop with no chip', () => {
-    expect(situationAt(chips, 1)).toBe('paused');
-    expect(situationAt(chips, 2)).toBeNull();
-    expect(situationAt(chips, -1)).toBeNull();
-  });
+describe('the monitor toggle hint', () => {
+  const ON = seriesChips({ monitored: true, autoDownload: true })[0]!;
+  const OFF = seriesChips({ monitored: false, autoDownload: false })[0]!;
 
   it('explains the removal stop, else the focused chip, else the whole column', () => {
-    expect(chipHint(true, AUTO)).toBe('tira a série da biblioteca; os arquivos ficam no disco');
-    expect(chipHint(false, AUTO)).toBe('baixa os episódios que faltam');
-    expect(chipHint(false, null)).toBe('escolha uma situação para o tracker');
+    expect(chipHint(true, ON)).toBe('tira a série da biblioteca; os arquivos ficam no disco');
+    expect(chipHint(true, null)).toBe('tira a série da biblioteca; os arquivos ficam no disco');
+    expect(chipHint(false, ON)).toBe('para de monitorar os novos episódios');
+    expect(chipHint(false, OFF)).toBe('monitora os novos episódios e baixa sozinho');
+    expect(chipHint(false, null)).toBe('monitora os novos episódios da série');
   });
 });
 

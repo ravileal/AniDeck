@@ -5,7 +5,6 @@ import {
   nextEpisodeLabel,
   scoreBadge,
 } from '../seriesNavigation';
-import type { SeriesSituation } from '../seriesNavigation';
 import type { TvSeriesDetail } from '../tvSeriesApi';
 import type { TvChip } from '../tvSeriesScreen';
 
@@ -17,9 +16,6 @@ import type { TvChip } from '../tvSeriesScreen';
  * the score and the hint in the middle of a 1 051-line component. None of them is state: they are
  * one reading of `series` plus the ring's position, so they live here and are asserted directly.
  */
-
-/** The prefix of a situation chip's key; the rest is the `SeriesSituation` it means. */
-export const SITUATION_PREFIX = 'situation:';
 
 /** What the paint of one season derives from the api's answer, in one object. */
 export interface SeriesPaint {
@@ -65,20 +61,6 @@ export function seriesPaint(series: TvSeriesDetail | null): SeriesPaint {
   };
 }
 
-/** The situation a chip's key names. The chips are built from `SERIES_SITUATIONS`, so it is exact. */
-export function situationOfChip(chip: TvChip): SeriesSituation {
-  return chip.key.slice(SITUATION_PREFIX.length) as SeriesSituation;
-}
-
-/**
- * The situation the ring names when it stands at `index` of the chips row, or `null` when that stop
- * holds no chip (the row is still measured before the season lands).
- */
-export function situationAt(chips: readonly TvChip[], index: number): SeriesSituation | null {
-  const chip = chips[index];
-  return chip === undefined ? null : situationOfChip(chip);
-}
-
 /**
  * Where each row sits in the ring: the map the season is painted from. Built in one pass over the
  * rows, so two rows can never disagree about the index of the same key.
@@ -90,10 +72,10 @@ export function stopIndexOf(rows: readonly { key: string }[]): ReadonlyMap<strin
 }
 
 /**
- * The sentence under the chips: the removal stop explains itself, a focused chip its own situation,
+ * The sentence under the toggle: the removal stop explains itself, a focused toggle its own action,
  * and the untouched column the one instruction left on the screen.
  */
 export function chipHint(removeStopFocused: boolean, focusedChip: TvChip | null): string {
   if (removeStopFocused) return 'tira a série da biblioteca; os arquivos ficam no disco';
-  return focusedChip?.description ?? 'escolha uma situação para o tracker';
+  return focusedChip?.description ?? 'monitora os novos episódios da série';
 }

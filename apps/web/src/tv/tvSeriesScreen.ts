@@ -1,18 +1,17 @@
 import type { EpisodeRemovalBlocker } from '../api/series';
-import type { SeriesSituation } from './seriesNavigation';
-import { SERIES_SITUATIONS, situationOf } from './seriesNavigation';
+import { monitorToggle } from './seriesNavigation';
 import { REMOVAL_MS } from '../components/undo';
 
 /**
  * The series screen's own vocabulary, outside the component (T83 §6).
  *
- * Three things live here, and none of them is a decision the render makes per frame: the situation
- * chips, the explicit stop graph the remote walks (now in `series-screen/stopMap`, re-exported
+ * Three things live here, and none of them is a decision the render makes per frame: the monitor
+ * toggle, the explicit stop graph the remote walks (now in `series-screen/stopMap`, re-exported
  * below) and the one sentence a failed removal shows. They were inside `TvSeriesPage.tsx`, which is
  * the orchestration of the screen — and the reviewed bundle was 1 683 lines of exactly that mixture.
  */
 
-/** One chip of the left column: a situation for the tracker. */
+/** One chip of the left column: the monitor toggle for the tracker. */
 export interface TvChip {
   key: string;
   label: string;
@@ -21,20 +20,15 @@ export interface TvChip {
 }
 
 /**
- * The chips, in ring order: the three situations.
+ * The single monitor toggle, in ring order.
  *
  * There is no subtitle chip: the player derives the track from the file itself (a pt-BR track is
  * played and nothing is translated over it; a file without one gets the automatic rendition while
  * it downloads), so there is no preference left for the viewer to toggle here.
  */
 export function seriesChips(tracking: { monitored: boolean; autoDownload: boolean }): TvChip[] {
-  const active: SeriesSituation = situationOf(tracking);
-  return SERIES_SITUATIONS.map((chip) => ({
-    key: `situation:${chip.id}`,
-    label: chip.label,
-    active: chip.id === active,
-    description: chip.description,
-  }));
+  const { key, label, active, description } = monitorToggle(tracking);
+  return [{ key, label, active, description }];
 }
 
 /**

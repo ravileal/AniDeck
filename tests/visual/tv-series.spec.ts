@@ -3,10 +3,10 @@ import { visualContract } from './screen';
 /**
  * `/tv/series/2` — one series on the television (T37 F5).
  *
- * Two columns: the ficha on the left (title, meta, «próximo», chips) and the season's rows on the
- * right, which open centred on the episode the api says the viewer stopped at. The anchor is a
- * row, because the rows only exist once the season answered; the ficha and the first chip are
- * pinned because the screen is a fixed-height layout that a type-scale change moves as a block.
+ * Two columns: the ficha on the left (title, meta, «próximo», the monitor toggle) and the season's
+ * rows on the right, which open centred on the episode the api says the viewer stopped at. The
+ * anchor is a row, because the rows only exist once the season answered; the ficha and the toggle
+ * are pinned because the screen is a fixed-height layout that a type-scale change moves as a block.
  *
  * The list is scrolled on purpose (the resume episode is centred), so every box below it is
  * measured in that state — the same state a viewer sees when they come back to the series. The
