@@ -107,6 +107,7 @@ mudança é só na tela de adicionar (preview).
 - `apps/web/src/shared/preview/useAddToLibrary.ts`
 - `apps/web/src/api/series/library.ts` (somente comentário, se necessário)
 - `apps/web/src/tv/TvPreviewPage.test.tsx`
+- `apps/web/src/tv/TvShellPage.test.tsx` (1 assert de foco inicial de `all` para `none`, necessário para a expectativa do preview `FINISHED`)
 - `docs/contracts.md`
 - `tests/visual/tv-anilist.spec.ts`
 - `tests/visual/baseline.json` (somente chaves `/tv/anilist/16498@*`, se a gravação rodar)
@@ -145,7 +146,7 @@ mudança é só na tela de adicionar (preview).
 - `apps/web/src/tv/preview-screen/previewActions.ts`: `PreviewActionIcon = 'follow' | 'add' | 'open'`; `ICON_BY_MODE` só `future`/`none`; nenhum stop `all`/`download`.
 - `apps/web/src/tv/preview-screen/previewParts.tsx`: removido o caso de ícone `download`; comentário alinhado a duas escolhas.
 - `apps/web/src/tv/TvPreviewPage.tsx`, `apps/web/src/shared/icons.tsx`, `apps/web/src/api/series/library.ts`: comentários atualizados; `AddMode` e API intactos.
-- `apps/web/src/tv/TvShellPage.test.tsx`: expectativa de foco inicial no preview `FINISHED` atualizada de `all` para `none`.
+- `apps/web/src/tv/TvShellPage.test.tsx`: alteração necessária — 1 assert de foco inicial no preview `FINISHED` atualizado de `all` para `none` (sem isso a suíte web ficava vermelha com o novo anel).
 - `docs/contracts.md`: parágrafo da prévia atualizado (duas escolhas `future`/`none`, rótulo «Adicionar»; API segue aceitando três valores).
 - `tests/visual/tv-anilist.spec.ts`: comentário atualizado para duas ações (Voltar e Adicionar); `baseline.json` não foi tocado.
 
