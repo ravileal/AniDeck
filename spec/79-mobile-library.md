@@ -162,6 +162,7 @@ A validação usa Chromium/Playwright no viewport mobile com os stubs de fixture
   registrados: `pnpm visual` completo tem falhas/timeout pré-existentes fora do escopo;
   `--tv-nav-h: 64px` vs ~72 px, gap da biblioteca 10 px vs 8 px e hero mobile sem `max-height`
   próprio; `quality-baseline.json` agora declarado em owner paths.
+- **Publicação:** release `anideck-release` run 1216 `succeeded` após merge ff-only/push da `main`; `main`, `latest` e `v1.19.0` no commit `5c84a1e1`; container `anime2-anideck` no digest `sha256:5f3abb3d…`, label `1.19.0`, `/health` e `/config` `version: 1.19.0`, bundle `assets/index-CfvDD0a7.js`/`assets/index-Dtqh1ldW.css`.
 - **Limitações:** `pnpm visual` completo não fecha verde no ambiente (falhas/timeout
   pré-existentes em `anilist`, `continue-watching-time`, `episode-states` e `library-layers`);
   a verificação desktop ficou no caso focado 1280×800 e o contrato cobre os dois viewports mobile.
