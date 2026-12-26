@@ -45,9 +45,12 @@ const mediaBlock = (source: string, query: string): string => {
 };
 
 const ruleIn = (source: string, selector: string): string => {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const found = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, 's').exec(source)?.[1];
-  return found ?? '';
+  const wanted = selector.replace(/\s+/g, ' ').trim();
+  for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = (match[1] ?? '').split(',').map((part) => part.replace(/\s+/g, ' ').trim());
+    if (selectors.includes(wanted)) return match[2] ?? '';
+  }
+  return '';
 };
 
 const phoneShelf = (): string => mediaBlock(shelfCss(), 'max-width: 640px');

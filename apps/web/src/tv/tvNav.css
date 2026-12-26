@@ -643,9 +643,46 @@
     height: 22px;
   }
 
-  /* The home shelf on the phone: floating glass bottom pill, three stacked tabs (icon + label),
-     16px from the edges. */
-  .tv-topnav--home .tv-topnav-items {
+  /*
+   * Spec 81 — the phone detail shell (`/series/:id`, `/anilist/:id`): the art reaches the top
+   * pixel and the bar floats over it with no brand. Only the round gear (right) and the floating
+   * bottom pill answer the pointer; the round back arrow belongs to the pane itself. The overlay
+   * is fixed so the detail main box (and its absolute pane) fills the viewport under it.
+   */
+  .tv-topnav--detail {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 55;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .tv-topnav--detail .tv-topnav-left {
+    display: none;
+  }
+
+  .tv-topnav--detail .tv-topnav-tail {
+    grid-column: 3;
+    pointer-events: auto;
+  }
+
+  .tv-topnav--detail .tv-topnav-round {
+    width: 40px;
+    height: 40px;
+    pointer-events: auto;
+  }
+
+  .tv-topnav--detail .tv-topnav-field {
+    grid-column: 2;
+    pointer-events: auto;
+  }
+
+  /* The home shelf and the detail pages on the phone: floating glass bottom pill, three stacked
+     tabs (icon + label), 16px from the edges. */
+  .tv-topnav--home .tv-topnav-items,
+  .tv-topnav--detail .tv-topnav-items {
     position: fixed;
     right: 16px;
     bottom: calc(16px + env(safe-area-inset-bottom));
@@ -658,17 +695,19 @@
     width: auto;
     gap: 6px;
     padding: 8px 10px;
-    border: 1px solid rgb(255 255 255 / 16%);
+    border: 1px solid var(--tv-light-16);
     border-radius: 34px;
-    background: rgb(9 11 16 / 72%);
+    background: var(--tv-charcoal-74);
     -webkit-backdrop-filter: blur(18px) saturate(1.45);
     backdrop-filter: blur(18px) saturate(1.45);
     box-shadow:
-      0 18px 44px rgb(0 0 0 / 48%),
-      inset 0 1px 0 rgb(255 255 255 / 9%);
+      0 18px 44px var(--tv-black-45),
+      inset 0 1px 0 var(--tv-light-10);
+    pointer-events: auto;
   }
 
-  .tv-topnav--home .tv-topnav-item {
+  .tv-topnav--home .tv-topnav-item,
+  .tv-topnav--detail .tv-topnav-item {
     flex: 1 1 0;
     flex-direction: column;
     justify-content: center;
@@ -681,56 +720,69 @@
     letter-spacing: 0;
   }
 
-  .tv-topnav--home .tv-topnav-label {
+  .tv-topnav--home .tv-topnav-label,
+  .tv-topnav--detail .tv-topnav-label {
     display: inline;
     font-size: 12px;
     line-height: 1.1;
   }
 
   .tv-topnav--home .tv-topnav-icon,
-  .tv-topnav--home .tv-topnav-icon svg {
+  .tv-topnav--home .tv-topnav-icon svg,
+  .tv-topnav--detail .tv-topnav-icon,
+  .tv-topnav--detail .tv-topnav-icon svg {
     width: 20px;
     height: 20px;
   }
 
   /* «Where I am» on the phone: a quiet pill-less tab with a gradient glyph, gradient word and
      gradient underline — the focus block of light stays the opposite signal. */
-  .tv-topnav--home .tv-topnav-item[data-current='true'] {
+  .tv-topnav--home .tv-topnav-item[data-current='true'],
+  .tv-topnav--detail .tv-topnav-item[data-current='true'] {
     background: transparent;
     box-shadow: none;
     color: var(--text);
   }
 
-  .tv-topnav--home .tv-topnav-item[data-current='true'] .tv-topnav-icon {
+  .tv-topnav--home .tv-topnav-item[data-current='true'] .tv-topnav-icon,
+  .tv-topnav--detail .tv-topnav-item[data-current='true'] .tv-topnav-icon {
     color: var(--tv-brand-from);
   }
 
-  .tv-topnav--home .tv-topnav-item[data-current='true'] .tv-topnav-label {
+  .tv-topnav--home .tv-topnav-item[data-current='true'] .tv-topnav-label,
+  .tv-topnav--detail .tv-topnav-item[data-current='true'] .tv-topnav-label {
     background: var(--tv-brand-grad);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
   }
 
-  .tv-topnav--home .tv-topnav-item[data-current='true']::after {
+  .tv-topnav--home .tv-topnav-item[data-current='true']::after,
+  .tv-topnav--detail .tv-topnav-item[data-current='true']::after {
     bottom: 5px;
     width: 22px;
   }
 
   /* The ring's block of light still wins on the active tab (and its ink stays readable). */
   .tv-topnav--home .tv-topnav-item:focus,
-  .tv-topnav--home .tv-topnav-item:focus-visible {
+  .tv-topnav--home .tv-topnav-item:focus-visible,
+  .tv-topnav--detail .tv-topnav-item:focus,
+  .tv-topnav--detail .tv-topnav-item:focus-visible {
     background: var(--text);
     color: var(--bg);
   }
 
   .tv-topnav--home .tv-topnav-item:focus .tv-topnav-icon,
-  .tv-topnav--home .tv-topnav-item:focus-visible .tv-topnav-icon {
+  .tv-topnav--home .tv-topnav-item:focus-visible .tv-topnav-icon,
+  .tv-topnav--detail .tv-topnav-item:focus .tv-topnav-icon,
+  .tv-topnav--detail .tv-topnav-item:focus-visible .tv-topnav-icon {
     color: var(--bg);
   }
 
   .tv-topnav--home .tv-topnav-item:focus .tv-topnav-label,
-  .tv-topnav--home .tv-topnav-item:focus-visible .tv-topnav-label {
+  .tv-topnav--home .tv-topnav-item:focus-visible .tv-topnav-label,
+  .tv-topnav--detail .tv-topnav-item:focus .tv-topnav-label,
+  .tv-topnav--detail .tv-topnav-item:focus-visible .tv-topnav-label {
     background: none;
     color: var(--bg);
   }

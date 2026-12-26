@@ -147,6 +147,12 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   const isLogs = pathname === '/logs';
   /** The phone bottom pill belongs to the home shelf; other screens keep the compact top bar. */
   const isHome = pathname === '/' || pathname === '/tv';
+  /**
+   * Spec 81: `/series/:id` and `/anilist/:id` are the detail shell on a phone — its bar becomes an
+   * overlay with the gear corner and the same floating bottom pill as the shelf, while the pane
+   * itself owns the round back arrow over the art.
+   */
+  const isDetail = pathname.startsWith('/series/') || pathname.startsWith('/anilist/');
   /** The item the route of the screen marks; the way in lands here, never on the first item. */
   const currentIndex = Math.max(
     0,
@@ -382,7 +388,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   return (
     <nav
-      className={`tv-topnav${isLogs ? ' tv-topnav--logs' : ''}${isHome ? ' tv-topnav--home' : ''}`}
+      className={`tv-topnav${isLogs ? ' tv-topnav--logs' : ''}${isHome ? ' tv-topnav--home' : ''}${isDetail ? ' tv-topnav--detail' : ''}`}
       aria-label="Seções da TV"
       data-tv-topnav
       onKeyDown={onNavKeyDown}

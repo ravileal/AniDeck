@@ -5214,13 +5214,13 @@
       "statements": 59
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 473,
-      "functionLines": 366,
-      "complexity": 7,
-      "cognitive": 5,
+      "lines": 479,
+      "functionLines": 372,
+      "complexity": 9,
+      "cognitive": 6,
       "depth": 1,
       "params": 2,
-      "statements": 39
+      "statements": 40
     },
     "apps/web/src/tv/components/tv-rail/railItems.tsx": {
       "lines": 90,

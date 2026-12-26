@@ -1570,6 +1570,325 @@
   }
 }
 
+/* --- the phone detail sheet (spec 81, 436 / 390 CSS px) -------------------- */
+/*
+ * The phone reference is a full-bleed art page, not a shrunken television: the anime's own still
+ * sits behind a dark scrim, the top bar is only a round gear (the pane owns the back arrow), the
+ * ficha is compact with the situation row on one line, and the episodes are small glass cards above
+ * the floating bottom pill. Desktop and TV keep the 10-foot two-column rules above untouched.
+ */
+@media (max-width: 640px) {
+  :root {
+    --tv-nav-h: 64px;
+  }
+
+  .tv-series {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto max-content;
+    align-content: start;
+    row-gap: 18px;
+    padding: 68px 16px calc(104px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    /* The whole pane scrolls under the overlay header and the fixed bottom pill: no edge fade. */
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .tv-series-backdrop-image {
+    filter: blur(18px) brightness(0.72);
+  }
+
+  .tv-series-scrim {
+    background: linear-gradient(
+      180deg,
+      var(--tv-ink-30) 0%,
+      var(--tv-ink-52) 30%,
+      var(--tv-ink-88) 74%,
+      var(--tv-ink-92) 100%
+    );
+  }
+
+  .tv-series-back {
+    position: fixed;
+    top: 12px;
+    left: 16px;
+    z-index: 61;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--tv-light-20);
+    border-radius: 50%;
+    background: var(--tv-coal-62);
+  }
+
+  .tv-series-back-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* The ficha is a two-column grid so the monitor chip (col 1) and the removal pill (col 2) share
+     one line while the hint below spans both — the DOM order is unchanged, `order` arranges it. */
+  .tv-series-info {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    padding-top: 0;
+  }
+
+  .tv-series-info > * {
+    grid-column: 1 / -1;
+  }
+
+  .tv-series-eyebrow {
+    order: 1;
+    color: var(--tv-brand-from);
+    font-size: 13px;
+    line-height: 1.2;
+  }
+
+  .tv-series-title {
+    order: 2;
+    font-size: 30px;
+    line-height: 1.06;
+    -webkit-line-clamp: 2;
+  }
+
+  .tv-series-meta {
+    order: 3;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+
+  .tv-series-next {
+    order: 4;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+
+  .tv-series-facts {
+    order: 5;
+    gap: 5px;
+    margin: 2px 0 0;
+  }
+
+  .tv-series-genres {
+    gap: 5px;
+  }
+
+  .tv-series-genre {
+    padding: 4px 8px;
+    border: 1px solid var(--tv-light-20);
+    border-radius: 999px;
+    background: var(--tv-light-8);
+    font-size: 12px;
+  }
+
+  .tv-series-score {
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: var(--tv-brand-grad);
+    font-size: 12px;
+  }
+
+  .tv-series-synopsis {
+    order: 6;
+    max-width: 100%;
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-line-clamp: 3;
+  }
+
+  .tv-series-chips {
+    order: 7;
+    grid-column: 1;
+    gap: 8px;
+    margin-top: 0;
+  }
+
+  .tv-series-removal {
+    order: 8;
+    grid-column: 2;
+    display: flex;
+    align-items: center;
+    justify-self: start;
+    margin: 0;
+  }
+
+  .tv-series-chip-hint {
+    order: 9;
+    min-height: 0;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .tv-series-notice {
+    order: 10;
+    font-size: 12px;
+  }
+
+  .tv-series-flash {
+    order: 11;
+    font-size: 12px;
+  }
+
+  .tv-series-chip {
+    padding: 9px 16px;
+    border-width: 2px;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+
+  .tv-series-chip[data-active='true'] {
+    padding: 11px 18px;
+    border: none;
+    background: var(--tv-brand-grad);
+    color: var(--tv-night);
+  }
+
+  .tv-series-remove {
+    padding: 10px 16px;
+    border: 1px solid var(--tv-light-20);
+    background: var(--tv-light-7);
+    font-size: 14px;
+  }
+
+  .tv-series-episodes {
+    justify-content: flex-start;
+  }
+
+  .tv-series-episodes-head {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px;
+  }
+
+  .tv-series-episodes-heading {
+    font-size: 20px;
+  }
+
+  .tv-series-legend {
+    padding: 4px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .tv-series-list {
+    flex: 0 0 auto;
+    gap: 10px;
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .tv-series-item,
+  .tv-series-item[data-playable='false'] {
+    min-height: 0;
+    gap: 10px;
+    padding: 8px;
+    border: 2px solid transparent;
+    border-radius: 14px;
+    background: linear-gradient(180deg, var(--tv-light-10), var(--tv-light-6));
+  }
+
+  .tv-series-item[data-focused='true'] {
+    border-color: transparent;
+    background: linear-gradient(180deg, var(--tv-light-16), var(--tv-light-10));
+    transform: none;
+  }
+
+  .tv-series-item[data-focused='true']::before {
+    inset: -2px;
+    padding: 2px;
+    border-radius: inherit;
+    background: var(--tv-brand-grad);
+  }
+
+  .tv-series-thumb {
+    flex: 0 0 clamp(92px, 26vw, 110px);
+    width: clamp(92px, 26vw, 110px);
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border-radius: 10px;
+  }
+
+  .tv-series-thumb-fallback {
+    font-size: 20px;
+  }
+
+  .tv-series-item-body {
+    flex: 1 1 auto;
+    gap: 2px;
+  }
+
+  .tv-series-item-code {
+    font-size: 12px;
+  }
+
+  .tv-series-item-title {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .tv-series-status-tag {
+    margin-top: 2px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--tv-charcoal-62);
+    font-size: 12px;
+  }
+
+  .tv-series-orb {
+    width: 44px;
+    height: 44px;
+    margin-left: 0;
+  }
+
+  .tv-series-item[data-focused='true'] .tv-series-orb {
+    transform: none;
+  }
+
+  .tv-series-orb-face {
+    inset: 4px;
+  }
+
+  .tv-series-orb-glyph {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tv-series-orb-minutes {
+    font-size: 16px;
+  }
+
+  .tv-series-orb-unit {
+    font-size: 12px;
+  }
+
+  .tv-series-cancel,
+  .tv-series-delete,
+  .tv-series-download,
+  .tv-series-info-button,
+  .tv-series-monitor {
+    width: 36px;
+    height: 36px;
+  }
+
+  .tv-series-download-glyph,
+  .tv-series-cancel-glyph,
+  .tv-series-delete-glyph,
+  .tv-series-info-glyph,
+  .tv-series-monitor-glyph,
+  .tv-series-retry-glyph {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 /* --- the undo toast, at sofa distance (T54) --------------------------------- */
 
 /*

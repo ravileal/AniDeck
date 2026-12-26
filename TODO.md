@@ -609,3 +609,19 @@ Spec: `spec/79-mobile-library.md`
   - Prova: focados 3 arquivos `73 passed`; `node scripts/gate.sh` → `GATE: PASS` 8/10 (web 1638); Playwright mobile `3 passed (47.6s)`; `quality` PASS (0.26% vs 0.35%); `format:check`/`diff --check` exit 0; prints `mobile-final-*.png`; reviewer read-only PASS A1–A7 sem bloqueantes
 - [done] Step 3: Commit dos docs de revalidação, merge ff-only na `main`, push, release 1.19.0 via pipeline do hub e verificação de produção
   - Prova: merge ff-only `a855003b..5c84a1e1` e push `origin main`; release `anideck-release` run 1216 `succeeded` (checkout/gates/build/publish/smoke/promote/tag/deploy/prune/local-prune); `git ls-remote` = `5c84a1e1` em `main`, `latest` e `v1.19.0`; container `anime2-anideck` na imagem `sha256:5f3abb3de8ac3ed11776ba14247478267889504decfbcac91b560c56f85457ca`, label versão `1.19.0`, revision `5c84a1e18688e9e0191ce01f437d49e5ce9adab3`, `running`/`healthy` restarts 0; `/health` e `/config` `version: 1.19.0`; bundle servido `assets/index-CfvDD0a7.js`/`assets/index-Dtqh1ldW.css`; worktrees/branches temporárias removidas
+
+# Detalhe da série mobile no visual de referência (spec 81)
+
+Spec: `spec/81-detail-mobile-layout.md`
+
+## Plan
+- [done] Step 1: Criar worktree/branch, spec 81 e este plano; capturar prints "antes" (436×780 e 1280×800)
+  - Prova: worktree `/home/ravi/projects/.worktrees/anideck-mobile-detail`, branch `feat/mobile-detail-layout` sobre `3795bac9`; `spec/81-detail-mobile-layout.md`; prints `/tmp/opencode/detail-before-{436x780,1280x800}.png`
+- [done] Step 2: Escrever testes RED (regras CSS mobile em `TvDetailMobileLayout.test.tsx`, classes de rota/nav, contrato Playwright `detail-mobile.spec.ts`) e registrar falhas
+  - Prova: `TvDetailMobileLayout` + `TvSeriesPage` RED (8 falhas por ausência do layout mobile/classe de rota); Playwright RED (`.tv-series` em `y=64`, sem overlay/pill). Ajustes de asserção no GREEN: eyebrow real `TV · em exibição` (uppercase é CSS), helper `ruleIn` do shelf passou a aceitar seletores agrupados.
+- [done] Step 3: Implementar `TvTopNav` (`tv-topnav--detail`) + `tvNav.css` e o bloco `<=640px` em `tvSeries.css` (ficha, ações, cards, orb, fundo/scrim, respiro da pill)
+  - Prova: `apps/web/src/tv/components/TvTopNav.tsx`, `apps/web/src/tv/tvNav.css`, `apps/web/src/tv/tvSeries.css`; focados 5 arquivos/239 testes verdes.
+- [done] Step 4: Rodar focados, `pnpm -s quality`, `format:check`, `git diff --check`, `node scripts/gate.sh` e contrato Playwright mobile/desktop; capturar prints finais
+  - Prova: `format:check` OK; `git diff --check` OK; `pnpm -s quality` PASS (baseline só `TvTopNav.tsx`); `node scripts/gate.sh` = `GATE: PASS` (8/10, player/visual pulados); Playwright `tests/visual/detail-mobile.spec.ts` 3/3 PASS; prints depois `/tmp/opencode/detail-after-{436x780,1280x800}.png`.
+- [done] Step 5: Validar `web-design-guidelines` nos prints, reviewer read-only separado, atualizar Result da spec/TODO e pedir ok do operador antes de merge/push/release
+  - Prova: guidelines validadas (sem hover/transition:all/cores literais no bloco novo, aria-label preservado, foco `data-focused`, safe-area, sem overflow horizontal no Playwright); reviewer read-only `ses_d4dbe5a40ffe5KYKcaw10ilfn7` = PASS (sem blockers; riscos menores: toque no helper do teste shelf justificado, classe `--detail` global mas restrita a media query, z-index fixo intencional). Push/merge/deploy/tag aguardando ok explícito do operador.

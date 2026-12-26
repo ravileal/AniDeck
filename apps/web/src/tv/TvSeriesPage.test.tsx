@@ -1137,6 +1137,32 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(screen.getByLabelText('Gêneros')).toBeTruthy();
   });
 
+  it('spec 81: prints the same anchors the phone contract measures, with no duplicate bar in the pane', async () => {
+    renderPage(detail({ genres: ['Action', 'Drama'], averageScore: 77 }));
+    await screen.findByRole('heading', { level: 1 });
+
+    expect(document.querySelectorAll('.tv-series-back')).toHaveLength(1);
+    expect(document.querySelector('.tv-series-back')?.getAttribute('aria-label')).toBe(
+      'Ir para a biblioteca',
+    );
+    expect(document.querySelector('.tv-series-eyebrow')?.textContent).toBe('TV · em exibição');
+    expect(document.querySelectorAll('.tv-series-info .tv-series-genre')).toHaveLength(2);
+    expect(document.querySelector('.tv-series-info .tv-series-score')?.textContent).toBe('★ 7.7');
+
+    const rows = document.querySelectorAll('.tv-series-item');
+    expect(rows.length).toBe(4);
+    for (const row of rows) {
+      expect(row.querySelector('.tv-series-thumb')).not.toBeNull();
+      expect(row.querySelector('.tv-series-item-body .tv-series-item-code')).not.toBeNull();
+      expect(row.querySelector('.tv-series-item-body .tv-series-item-title')).not.toBeNull();
+      expect(row.querySelector('.tv-series-item-body .tv-series-status-tag')).not.toBeNull();
+      expect(row.querySelector('.tv-series-orb .tv-series-orb-ring')).not.toBeNull();
+      expect(row.querySelector('button[aria-label]')).not.toBeNull();
+    }
+    // Negative: the gear belongs to the shell bar, never to the series pane.
+    expect(document.querySelector('.tv-series .tv-topnav-settings')).toBeNull();
+  });
+
   it('keeps the genre chips out of the ring: only the monitor toggle and the season take focus', async () => {
     renderPage(detail({ genres: ['Action', 'Drama'], averageScore: 77 }));
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
