@@ -1,0 +1,29 @@
+# Minimum GStreamer plugin set bundled into the AniDeck AppImage (spec 75).
+# Single source of truth: build-linux.sh stages exactly these modules plus the scanner,
+# and appimage-hls-smoke.sh checks they are inside the AppImage.
+# Pipeline covered: WebKitGTK MSE over HLS fMP4 (H.264/AAC), plus WebKit's playbin/volume
+# path and audio output on PulseAudio/PipeWire or ALSA. No libgstlibav.so (FFmpeg stack ~35 MB).
+# --- GStreamer core (gstreamer)
+libgstcoreelements.so
+libgstplayback.so
+libgsttypefindfunctions.so
+# --- gst-plugins-base
+libgstapp.so
+libgstaudioconvert.so
+libgstaudioresample.so
+libgstvideoconvertscale.so
+libgstalsa.so
+libgstsubparse.so
+# --- gst-plugins-good
+libgstautodetect.so
+libgstisomp4.so
+libgstaudioparsers.so
+libgstpulseaudio.so
+libgstaudiofx.so
+libgstvolume.so
+# --- gst-plugins-bad
+libgstvideoparsersbad.so
+libgstopenh264.so
+libgstsubenc.so
+# --- gst-plugins-ugly
+libgstfaad.so

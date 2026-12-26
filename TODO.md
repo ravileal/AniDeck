@@ -413,3 +413,19 @@ Spec: `spec/73-tauri-android-client.md`
   - Prova: `adb shell pm list packages | grep com.ravileal.anideck`; `adb shell pidof com.ravileal.anideck` não vazio; `adb exec-out screencap -p` salvo com a tela do AniDeck; log HTTP do servidor AniDeck registra o GET da WebView; `emulator-stop` ao final e nenhum processo `qemu-system` restante
 - [pending] Step E: Validar HLS/player e URL HTTP LAN no WebView Android (cleartext/network security config, clipboard) e registrar achados
   - Prova: achados medidos no emulador (playback HLS e cópia) com correção/limitação documentada na spec 73/74
+
+# AppImage Linux autocontido para HLS/MSE (plugins GStreamer + scanner, spec 75)
+
+Spec: `spec/75-appimage-gstreamer.md`
+
+## Plan
+- [done] Step 1: Investigar empacotamento Tauri 2.13.1, AppRun/AppDir e versões GStreamer; registrar plano/spec
+  - Evidência: `spec/75` criado; `spec 75` + esta seção; host `gst-plugins-good` instalado com registro em `/tmp/opencode/appimage-gst-evidence/host-packages.log`
+- [done] Step 2: Implementar lista mínima de plugins (`client/scripts/gstreamer-plugins.list`), `client/scripts/build-linux.sh` e `bundleMediaFramework` no `tauri.conf.json`
+  - Prova: `bash -n` OK; `npm run build` em 105 s gerou AppImage 120.822.264 B (115,23 MiB; +7,06 MiB vs 113.420.792 B anterior), `.deb` 3.122.896 B, binário 11.275.616 B; AppDir com 19 plugins + `libgsttauriasset.so` (20 `.so`), scanner 19.609 B e ptp-helper 514.057 B; `ldd`/`patchelf` sem lib GStreamer/GLib/codec/Pulse fora do AppDir
+- [done] Step 3: Implementar `client/scripts/appimage-hls-smoke.sh` (probe local + HLS fMP4 ffmpeg + plugins do host neutralizados)
+  - Prova: GREEN no AppImage novo (exit 0; isTypeSupported avc1.42E01E/64001f/mp4a.40.2 true, Hls true, currentTime 0,471952→1,275649, readyState 4, sem erro GStreamer; log/JSON/screenshot); RED no AppImage anterior (exit 1, appsink/autoaudiosink not found); binário cru e `.deb` extraído exit 0 com host e binário cru exit 1 neutralizado; evidências em `/tmp/opencode/appimage-gst-evidence/`
+- [done] Step 4: Atualizar `client/README.md`, Result da spec 75 e evidências
+  - Prova: README com pré-requisito/build/plugins/tamanho/smoke/riscos; Result com números medidos; `client/dist/` atualizado com AppImage, `.deb` e binário (ignorados)
+- [done] Step 5: Validações finais e commits locais explícitos
+  - Prova: `bash -n` OK; `PATH="$HOME/.cargo/bin:$PATH" npm run test:url` 8 passed; `node scripts/gate.sh` `GATE: PASS`; `pnpm -s format:check` OK; `git diff --check` limpo; smoke base no AppImage novo PASS (pixel `#123456`); commits locais com paths explícitos; sem push/merge/deploy/tag
