@@ -26,6 +26,7 @@
   --tv-shelf-poster-w: 210px;
   --tv-shelf-episode-w: 320px;
   --tv-shelf-gutter: 28px;
+  --tv-frame-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   gap: 18px;
   padding: 12px 0 32px;
 }
@@ -116,6 +117,12 @@
 /* The episode's own title is not a third line of a poster: at this size it pushed «Biblioteca» off
    the first screen. It stays in the card's aria label. */
 .tv-shelf .tv-poster-row .tv-tile-meta {
+  display: none;
+}
+
+/* The library tile's second meta line (`score · studio`) belongs to the phone shelf only; the
+   10-foot wall keeps the poster and the title under it. */
+.tv-shelf .tv-tile-submeta {
   display: none;
 }
 
@@ -294,9 +301,7 @@
   padding: 3px;
   border-radius: inherit;
   background: var(--tv-brand-grad);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
+  -webkit-mask: var(--tv-frame-mask);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   content: '';
@@ -489,9 +494,7 @@
   /* 16px of the card + the 3px the band is drawn outside it: the corners stay parallel. */
   border-radius: calc(16px + 3px);
   background: var(--tv-brand-grad);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
+  -webkit-mask: var(--tv-frame-mask);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   content: '';
@@ -664,5 +667,264 @@
 
   .tv-shelf [data-tv-band-step='next'] {
     right: 12px;
+  }
+}
+
+/* --- phone home/library (reference: ~436 CSS px, dark) --------------------- */
+
+/*
+ * The phone is not a small television: the hero gets 16px margins and a 22px radius with the
+ * gradient frame always on, «Lançando recentemente» becomes a touch carousel of two full cards
+ * plus a peek, and «Biblioteca» turns into a horizontal shelf of 112px covers with the title over
+ * a dark scrim and the score · studio line under the art. Only the shelf shifts; desktop and TV
+ * keep every 10-foot rule above.
+ */
+@media (max-width: 640px) {
+  .tv-shelf {
+    --tv-shelf-margin: 16px;
+    --tv-shelf-gutter: 12px;
+    --tv-shelf-poster-w: 112px;
+    --tv-shelf-episode-w: clamp(162px, 42vw, 184px);
+    gap: 12px;
+    /* Room for the fixed bottom navigation pill not to cover the end of the shelf. */
+    padding: 4px 0 112px;
+    scroll-padding-bottom: 112px;
+  }
+
+  .tv-shelf .tv-home-heading {
+    padding: 0 var(--tv-shelf-margin);
+    font-size: 18px;
+  }
+
+  /* --- hero ---------------------------------------------------------------- */
+
+  .tv-shelf .tv-home-band-row {
+    padding: 2px var(--tv-shelf-margin) 10px;
+  }
+
+  .tv-shelf .tv-continue-card {
+    height: auto;
+    aspect-ratio: 4 / 3;
+    max-height: none;
+    border-radius: 22px;
+  }
+
+  /* The pink→orange frame is always visible on the phone, not only while focused. */
+  .tv-shelf .tv-continue-card::before {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    padding: 2px;
+    border-radius: inherit;
+    background: var(--tv-brand-grad);
+    -webkit-mask: var(--tv-frame-mask);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    content: '';
+    pointer-events: none;
+  }
+
+  .tv-shelf .tv-continue-card[data-focused='true']::before {
+    padding: 3px;
+  }
+
+  .tv-shelf .tv-continue-hud {
+    right: 16px;
+    bottom: 14px;
+    left: 16px;
+    gap: 3px;
+    padding-bottom: 18px;
+  }
+
+  .tv-shelf .tv-continue-eyebrow {
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+
+  .tv-shelf .tv-continue-title {
+    display: block;
+    font-size: clamp(22px, 6.4vw, 28px);
+    line-height: 1.15;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    -webkit-box-orient: initial;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  .tv-shelf .tv-continue-episode {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .tv-shelf .tv-continue-foot {
+    margin-top: 2px;
+  }
+
+  .tv-shelf .tv-continue-bar {
+    height: 4px;
+  }
+
+  /* The dots sit inside the card's foot, centred under the bar. */
+  .tv-shelf .tv-continue-dots {
+    bottom: 0;
+    gap: 6px;
+  }
+
+  .tv-shelf .tv-continue-dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .tv-shelf .tv-continue-arrow {
+    width: 36px;
+    height: 36px;
+  }
+
+  .tv-shelf .tv-continue-arrow svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tv-shelf [data-tv-band-step='prev'] {
+    left: 24px;
+  }
+
+  .tv-shelf [data-tv-band-step='next'] {
+    right: 24px;
+  }
+
+  /* --- «Lançando recentemente» -------------------------------------------- */
+
+  .tv-shelf .tv-home-row {
+    gap: var(--tv-shelf-gutter);
+    padding: 36px var(--tv-shelf-margin) 26px;
+  }
+
+  .tv-shelf .tv-home-episodes .tv-row-frame {
+    margin-top: -28px;
+  }
+
+  /* Touch scrolls the row; the arrows stay a desktop/remote affordance. */
+  .tv-shelf .tv-row-arrow {
+    display: none;
+  }
+
+  .tv-shelf .tv-episode-tile {
+    aspect-ratio: auto;
+    height: clamp(134px, 34vw, 148px);
+    border-radius: 14px;
+  }
+
+  .tv-shelf .tv-episode-tile[data-focused='true']::before {
+    border-radius: 17px;
+  }
+
+  .tv-shelf .tv-episode-body {
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
+  }
+
+  .tv-shelf .tv-episode-still .tv-tile-badge {
+    top: 8px;
+    right: 8px;
+    padding: 3px 8px;
+    background: rgb(0 0 0 / 62%);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  .tv-shelf .tv-episode-series {
+    font-size: 13px;
+  }
+
+  .tv-shelf .tv-episode-tile .tv-tile-episode {
+    font-size: 14px;
+  }
+
+  /* Two lines carry the card (series + episode code); the episode title stays only in the label. */
+  .tv-shelf .tv-episode-tile .tv-tile-meta {
+    display: none;
+  }
+
+  /* --- «Biblioteca» -------------------------------------------------------- */
+
+  .tv-shelf #tv-section-library .tv-library-grid {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding: 18px var(--tv-shelf-margin) 16px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .tv-shelf #tv-section-library .tv-library-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tv-shelf #tv-section-library .tv-tile-slot {
+    flex: 0 0 auto;
+    width: var(--tv-shelf-poster-w);
+  }
+
+  .tv-shelf #tv-section-library .tv-tile {
+    gap: 0;
+    /* Reserves the score · studio line's room so the title stays at the cover's foot either way. */
+    padding-bottom: 19px;
+    border-radius: 14px;
+  }
+
+  .tv-shelf #tv-section-library .tv-tile-thumb {
+    border-radius: 14px;
+  }
+
+  .tv-shelf #tv-section-library .tv-tile-thumb::after {
+    height: 62%;
+    background: linear-gradient(
+      to top,
+      rgb(0 0 0 / 94%) 0%,
+      rgb(0 0 0 / 60%) 38%,
+      transparent 100%
+    );
+  }
+
+  .tv-shelf #tv-section-library .tv-tile-badge {
+    display: none;
+  }
+
+  .tv-shelf #tv-section-library .tv-tile-title {
+    position: absolute;
+    right: 8px;
+    bottom: 27px;
+    left: 8px;
+    z-index: 3;
+    min-height: 0;
+    max-height: calc(2 * 1.15em);
+    overflow: hidden;
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.15;
+    text-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .tv-shelf .tv-tile-submeta {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: block;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.25;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }

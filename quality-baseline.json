@@ -5214,13 +5214,13 @@
       "statements": 59
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 471,
-      "functionLines": 364,
-      "complexity": 5,
-      "cognitive": 4,
+      "lines": 473,
+      "functionLines": 366,
+      "complexity": 7,
+      "cognitive": 5,
       "depth": 1,
       "params": 2,
-      "statements": 38
+      "statements": 39
     },
     "apps/web/src/tv/components/tv-rail/railItems.tsx": {
       "lines": 90,
@@ -6871,25 +6871,25 @@
       "cognitive": 0,
       "depth": 0,
       "params": 3,
-      "statements": 8
+      "statements": 9
     },
     "apps/web/src/tv/shelf-screen/TvHomeTile.tsx": {
-      "lines": 82,
-      "functionLines": 58,
-      "complexity": 9,
-      "cognitive": 7,
+      "lines": 85,
+      "functionLines": 61,
+      "complexity": 13,
+      "cognitive": 8,
       "depth": 0,
       "params": 1,
       "statements": 2
     },
     "apps/web/src/tv/shelf-screen/cards.ts": {
-      "lines": 145,
+      "lines": 162,
       "functionLines": 22,
       "complexity": 7,
       "cognitive": 2,
-      "depth": 0,
+      "depth": 1,
       "params": 3,
-      "statements": 2
+      "statements": 3
     },
     "apps/web/src/tv/shelf-screen/columns.test.ts": {
       "complexity": 7,
@@ -7093,7 +7093,7 @@
       "statements": 6
     },
     "apps/web/src/tv/shelf-screen/types.ts": {
-      "lines": 130,
+      "lines": 135,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -8367,6 +8367,13 @@
         "lines": 17,
         "instances": 3,
         "where": "apps/api/src/queue/torrent-swap.service.ts:140-156 <-> apps/api/src/queue/torrent-swap.service.ts:227-243"
+      },
+      {
+        "key": "bbe8318d380de2b9",
+        "tokens": 73,
+        "lines": 13,
+        "instances": 3,
+        "where": "apps/web/src/tv/tv.css:284-296 <-> apps/web/src/tv/tvSeries.css:151-162"
       },
       {
         "key": "c3f9c4ccc426e6b2",

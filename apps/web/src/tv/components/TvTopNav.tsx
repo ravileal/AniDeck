@@ -145,6 +145,8 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   const current = currentFor(pathname);
   const isLogs = pathname === '/logs';
+  /** The phone bottom pill belongs to the home shelf; other screens keep the compact top bar. */
+  const isHome = pathname === '/' || pathname === '/tv';
   /** The item the route of the screen marks; the way in lands here, never on the first item. */
   const currentIndex = Math.max(
     0,
@@ -380,7 +382,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
 
   return (
     <nav
-      className={`tv-topnav${isLogs ? ' tv-topnav--logs' : ''}`}
+      className={`tv-topnav${isLogs ? ' tv-topnav--logs' : ''}${isHome ? ' tv-topnav--home' : ''}`}
       aria-label="Seções da TV"
       data-tv-topnav
       onKeyDown={onNavKeyDown}

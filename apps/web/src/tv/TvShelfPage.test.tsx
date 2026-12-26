@@ -661,6 +661,18 @@ describe('buildSections', () => {
     expect(watching.badge).toBe('faltam 12 min');
     expect(watching.progress).toBe(50);
   });
+
+  it('formats the library submeta as score · main studio and drops missing parts', () => {
+    expect(
+      libraryCard(series({ averageScore: 77, studios: ['LIDENFILMS', 'Pony Canyon'] })).submeta,
+    ).toBe('7.7 · LIDENFILMS');
+    expect(libraryCard(series({ averageScore: null, studios: ['TROYCA'] })).submeta).toBe('TROYCA');
+    expect(libraryCard(series({ averageScore: 83, studios: ['  ', ''] })).submeta).toBe('8.3');
+    // Negative: an unrated entry with no studio paints no placeholder line, and out-of-range
+    // scores are not a rating.
+    expect(libraryCard(series({ averageScore: null, studios: [] })).submeta).toBeNull();
+    expect(libraryCard(series({ averageScore: 140, studios: [' '] })).submeta).toBeNull();
+  });
 });
 
 /** The two live cards' poster, by the same rule — kept next to the assertion that needs them. */

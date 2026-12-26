@@ -29,7 +29,7 @@ export function TvHomeTile({
   register,
   onActivate,
 }: TvHomeTileProps): ReactElement {
-  const label = [card.title, card.episode, card.meta, card.badge]
+  const label = [card.title, card.episode, card.meta, card.submeta ?? null, card.badge]
     .filter((part): part is string => part !== null && part !== '')
     .join(', ');
 
@@ -76,6 +76,9 @@ export function TvHomeTile({
         <span className="tv-tile-title">{card.title}</span>
         {card.episode === null ? null : <span className="tv-tile-episode">{card.episode}</span>}
         {card.episode === null ? null : <span className="tv-tile-meta">{card.meta}</span>}
+        {card.submeta === undefined || card.submeta === null || card.submeta === '' ? null : (
+          <span className="tv-tile-submeta">{card.submeta}</span>
+        )}
       </button>
     </div>
   );

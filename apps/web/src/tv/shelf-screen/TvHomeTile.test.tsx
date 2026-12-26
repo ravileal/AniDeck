@@ -91,8 +91,27 @@ describe('<TvHomeTile />', () => {
 
     expect(document.querySelector('.tv-tile-episode')).toBeNull();
     expect(document.querySelector('.tv-tile-meta')).toBeNull();
+    expect(document.querySelector('.tv-tile-submeta')).toBeNull();
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(document.querySelector('.tv-tile-badge')).toBeNull();
+  });
+
+  it('prints the score and studio line when the library card carries one', () => {
+    renderTile({ submeta: '7.7 · LIDENFILMS' });
+
+    const submeta = document.querySelector('.tv-tile-submeta');
+    expect(submeta?.textContent).toBe('7.7 · LIDENFILMS');
+    expect(screen.getByRole('button').getAttribute('aria-label')).toBe(
+      'Bloom Into You, TV · 2018 · 13 eps, 7.7 · LIDENFILMS',
+    );
+  });
+
+  it('omits the score and studio line for an empty submeta', () => {
+    renderTile({ submeta: '' });
+    expect(document.querySelector('.tv-tile-submeta')).toBeNull();
+    expect(screen.getByRole('button').getAttribute('aria-label')).toBe(
+      'Bloom Into You, TV · 2018 · 13 eps',
+    );
   });
 
   it('marks the focused card and only that one', () => {

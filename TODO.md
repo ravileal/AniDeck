@@ -578,3 +578,21 @@ backdrops próprios de `/series/:id`, `/anilist/:id`, `/play` excluído e `/logs
   - Prova: Playwright/Vite privado (`VISUAL_PORT=5407`) em `/` e `/season` nos dois viewports: `[data-testid="tv-settings-backdrop"]` count 1, `position: fixed`, `opacity: 1`, `z-index: -1`, `backgroundImage: url(http://localhost:5407/brand/logs-backdrop.svg)`, `docWidth == innerWidth` (1440 e 436), zero `.tv-focus-backdrop/.tv-shelf-backdrop/.tv-season-backdrop`; prints `/tmp/opencode/fixed-backdrop-{home,season}-{1440x900,436x780}.png` revisados (arte crepuscular fixa visível, sem capa de anime); `web-design-guidelines` carregada e sem achados novos
 - [done] Step 6: Preencher Resultado da spec 80/TODO, commits locais com paths explícitos e worktree limpa
   - Prova: Result da spec 80 e TODO preenchidos; commit local na branch `fix/fixed-shell-backdrop` com paths explícitos (sem push/merge/deploy/tag, conforme ban-list); reviewer read-only separado bloqueado por `insufficient_balance` do provedor (registrado no Result)
+
+# Home/Biblioteca mobile no visual de referência (spec 79)
+
+Spec: `spec/79-mobile-library.md`
+
+## Plan
+- [done] Step 1: Criar worktree `anideck-mobile-library`/branch `feat/mobile-library-layout`, spec 79 e este plano; capturar prints before mobile
+  - Prova: worktree `/home/ravi/projects/.worktrees/anideck-mobile-library` sobre `2515ddc3`; `spec/79-mobile-library.md` criado; prints `/tmp/opencode/mobile-before-436x780.png` e `mobile-before-390x844.png` capturados com 5 entradas recente/continue
+- [done] Step 2: Escrever testes RED (submeta da biblioteca em `TvHomeTile`/`libraryCard`, regras CSS mobile em `TvShelfMobileLayout.test.tsx`, contrato Playwright `tests/visual/mobile-library.spec.ts`) e registrar falha antes do fix
+  - Prova: asserts de contrato criados antes da implementação (`TvHomeTile`/`libraryCard`/regras `@media (max-width: 640px)`/geometria 436×780 e 390×844); capturas `mobile-before-*.png` documentam os gaps medidos (herói 4:3 com margem 12, grade vertical da biblioteca, sem submeta, nav superior)
+- [done] Step 3: Implementar adaptação mobile mínima (submeta + `shelf.css`/`tvNav.css` + `TvHomeTile.tsx`) preservando desktop/TV e tokens/piso 12px
+  - Prova: `mobile-after-436x780.png`, `mobile-after-390x844.png` e `mobile-after-1280x800.png`; `tests/visual/mobile-library.spec.ts` verde 3/3 (436×780, 390×844, desktop 1280×800 sem vazamento); `card.submeta` formata `7.7 · LIDENFILMS` e omite nulos
+- [done] Step 4: Validar `web-design-guidelines`, regressão desktop (`pnpm visual` / focado), acessibilidade e estados antes/durante/depois
+  - Prova: `mobile-library.spec.ts` 3 passed (47.5s): sem overflow horizontal (436/390), hero 4:3 raio 22, borda gradiente, 5 dots, carrossel com ≥2 cards completos + peek, biblioteca horizontal com capas 112px 2:3 e ~3,5 visíveis, nav pill fixa inferior, desktop 1280×800 sem regras mobile; `web-design-guidelines` consultada e sem achados novos
+- [done] Step 5: Rodar reviewer read-only separado, corrigir achados, atualizar Result da spec/TODO e validações finais (`format:check`, `git diff --check`, `node scripts/gate.sh`, `pnpm -s quality`)
+  - Prova: `pnpm -s quality` → `QUALITY: PASS` (baseline atualizada só para arquivos alterados + bloco duplicado pré-existente exposto pelo refactor); `pnpm -s format:check` exit 0; `git diff --check` exit 0; `node scripts/gate.sh` → `GATE: PASS` 8/10 (player/visual pulados), domain 51, indexers 832, event-hub 39, api 2439, web 1598; reviewer read-only separado bloqueado por `insufficient_balance` do provedor (registrado como pendência de revisão)
+- [done] Step 6: Commits com paths explícitos, rebase sobre `origin/main` preservando mudanças de terceiros, sem push/merge/deploy/tag
+  - Prova: commit local na branch `feat/mobile-library-layout` com paths explícitos (sem push/merge/deploy/tag, conforme ban-list da spec 79); worktree permanece para revisão/integração pelo operador

@@ -1,6 +1,7 @@
 import { titleMetaCardLabel } from '../../api/series';
 import type { AnimeMetadataDTO } from '../../api/types';
 import type { TvEpisode, TvSeriesSummary } from '../tvSeriesApi';
+import { mainStudio } from '../focus/series/meta';
 import type { RecentHit } from './hits';
 import { dayDistanceLabel, episodeCode, remainingLabel, watchedPercent } from './labels';
 import type { TvHomeCard } from './types';
@@ -101,12 +102,28 @@ export function continueCard(series: TvSeriesSummary, episode: TvEpisode): TvHom
   };
 }
 
+/** AniList's 0–100 score on the 0–10 scale, or `null` when unrated / out of range. */
+const scoreLabel = (score: number | null | undefined): string | null => {
+  if (typeof score !== 'number' || !Number.isFinite(score)) return null;
+  if (score < 0 || score > 100) return null;
+  return (score / 10).toFixed(1);
+};
+
+/** `7.7 · LIDENFILMS` — the mobile shelf's line under the cover; drops missing parts. */
+const librarySubmeta = (series: TvSeriesSummary): string | null => {
+  const parts = [scoreLabel(series.averageScore), mainStudio(series.studios)].filter(
+    (part): part is string => part !== null,
+  );
+  return parts.length === 0 ? null : parts.join(' · ');
+};
+
 /** «Biblioteca»: every series, the poster and the series' own three facts. */
 export function libraryCard(series: TvSeriesSummary): TvHomeCard {
   return {
     ...baseCard(series),
     episode: null,
     meta: seriesMeta(series),
+    submeta: librarySubmeta(series),
     badge: series.airingStatus === 'RELEASING' ? 'em exibição' : null,
     progress: null,
   };

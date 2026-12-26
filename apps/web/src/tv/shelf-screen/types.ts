@@ -42,6 +42,11 @@ export interface TvHomeCard {
    * the small card prints no third line of series facts wearing the episode's clothes.
    */
   meta: string;
+  /**
+   * The library tile's second line under the cover: `7.7 · LIDENFILMS` on the mobile shelf. `null`
+   * everywhere else and whenever neither score nor studio is known.
+   */
+  submeta?: string | null;
   /** `em exibição`, `há 5 dias`, `faltam 12 min`, `Adicionar`… */
   badge: string | null;
   /** 0–100 while the card is a half-watched episode; `null` everywhere else. */
