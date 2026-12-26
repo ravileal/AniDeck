@@ -849,10 +849,13 @@
     display: none;
   }
 
-  /* Search results wall: distribute like season (3 equal columns). */
-  .tv-shelf .tv-library-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px var(--tv-shelf-gutter);
+  /* Search/season walls: 3 fixed columns, centered container, space-between. */
+  .tv-shelf .tv-library-grid,
+  .tv-shelf .tv-season-grid,
+  [data-tv-season] .tv-home-grid {
+    grid-template-columns: repeat(3, var(--tv-shelf-poster-w));
+    justify-content: space-between;
+    gap: 16px 0;
     padding: 14px var(--tv-shelf-margin) 12px;
   }
 
