@@ -852,7 +852,8 @@
   /* Search/season walls: 3 fixed columns, centered container, space-between. */
   .tv-shelf .tv-library-grid,
   .tv-shelf .tv-season-grid,
-  [data-tv-season] .tv-home-grid {
+  [data-tv-season] .tv-home-grid,
+  [data-tv-season-grid] {
     grid-template-columns: repeat(3, var(--tv-shelf-poster-w));
     justify-content: space-between;
     gap: 16px 0;
