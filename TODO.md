@@ -596,3 +596,16 @@ Spec: `spec/79-mobile-library.md`
   - Prova: `pnpm -s quality` → `QUALITY: PASS` (baseline atualizada só para arquivos alterados + bloco duplicado pré-existente exposto pelo refactor); `pnpm -s format:check` exit 0; `git diff --check` exit 0; `node scripts/gate.sh` → `GATE: PASS` 8/10 (player/visual pulados), domain 51, indexers 832, event-hub 39, api 2439, web 1598; reviewer read-only separado bloqueado por `insufficient_balance` do provedor (registrado como pendência de revisão)
 - [done] Step 6: Commits com paths explícitos, rebase sobre `origin/main` preservando mudanças de terceiros, sem push/merge/deploy/tag
   - Prova: commit local na branch `feat/mobile-library-layout` com paths explícitos (sem push/merge/deploy/tag, conforme ban-list da spec 79); worktree permanece para revisão/integração pelo operador
+
+
+# Integração do mobile sobre a spec 80 e publicação (spec 79)
+
+Spec: `spec/79-mobile-library.md`
+
+## Plan
+- [done] Step 1: Rebase da branch `feat/mobile-library-layout` sobre `main` `a855003b` preservando spec 76/80 e o TODO
+  - Prova: conflito apenas em `TODO.md` resolvido mantendo spec 76/80 e spec 79; `git log --oneline -3` = `a240c1cd` sobre `a855003b`; `quality-baseline.json` manteve base 974 e só métricas dos arquivos alterados + clone `tv.css ↔ tvSeries.css`
+- [done] Step 2: Revalidar testes, qualidade, gate e contrato visual pós-rebase; capturar prints finais e rodar reviewer read-only
+  - Prova: focados 3 arquivos `73 passed`; `node scripts/gate.sh` → `GATE: PASS` 8/10 (web 1638); Playwright mobile `3 passed (47.6s)`; `quality` PASS (0.26% vs 0.35%); `format:check`/`diff --check` exit 0; prints `mobile-final-*.png`; reviewer read-only PASS A1–A7 sem bloqueantes
+- [pending] Step 3: Commit dos docs de revalidação, merge ff-only na `main`, push, release 1.19.0 via pipeline do hub e verificação de produção
+  - Prova: pendente

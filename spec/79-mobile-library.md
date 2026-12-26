@@ -75,6 +75,7 @@ A validação usa Chromium/Playwright no viewport mobile com os stubs de fixture
   `apps/web/src/tv/shelf-screen/TvShelfMobileLayout.test.tsx` (novo, se necessário),
   `tests/visual/mobile-library.spec.ts` (novo contrato Playwright mobile)
 - `apps/web/src/tv/TvShelfPage.test.tsx` (apenas se regressão exigir)
+- `quality-baseline.json` (métricas dos arquivos alterados e clone pré-existente exposto pelo refactor)
 
 ## Ban-list (não tocar)
 
@@ -150,7 +151,17 @@ A validação usa Chromium/Playwright no viewport mobile com os stubs de fixture
   novos (botão nativo com `aria-label` já existente ampliado com `submeta`; nenhum div clicável,
   animação nova, `transition: all`, placeholder sem label ou overflow horizontal; foco/teclado
   preservados; tokens existentes e piso 12 px mantidos).
-- **Limitações:** `pnpm visual` completo não rodou; o contrato focado cobre os dois viewports
-  mobile e um caso desktop 1280×800. Reviewer read-only separado não executou por
-  `insufficient_balance` do provedor; revisão humana/operador permanece recomendada antes do
-  merge/push (ban-list da spec).
+- **Revalidação pós-rebase (sobre `main` `a855003b`, spec 80 incluída):** foco 3 arquivos
+  `73 passed`; `node scripts/gate.sh` → `GATE: PASS` 8/10 (player/visual pulados; domain 51,
+  indexers 832 com 1 skip, event-hub 39, api 2439 com 1 skip, web 1638); contrato Playwright
+  `tests/visual/mobile-library.spec.ts` → **3 passed (47.6s)** em 436×780, 390×844 e 1280×800;
+  `pnpm -s quality` → `QUALITY: PASS` (0.26% vs 0.35%); `format:check` e `git diff --check`
+  exit 0. Prints finais `mobile-final-{home,season}-{436x780,390x844,1280x800}.png` mostram o
+  backdrop fixo crepuscular sem capa de anime; o rebase preservou as remoções da spec 80.
+- **Reviewer read-only separado:** PASS em A1–A7 sem achados bloqueantes; não bloqueantes
+  registrados: `pnpm visual` completo tem falhas/timeout pré-existentes fora do escopo;
+  `--tv-nav-h: 64px` vs ~72 px, gap da biblioteca 10 px vs 8 px e hero mobile sem `max-height`
+  próprio; `quality-baseline.json` agora declarado em owner paths.
+- **Limitações:** `pnpm visual` completo não fecha verde no ambiente (falhas/timeout
+  pré-existentes em `anilist`, `continue-watching-time`, `episode-states` e `library-layers`);
+  a verificação desktop ficou no caso focado 1280×800 e o contrato cobre os dois viewports mobile.
