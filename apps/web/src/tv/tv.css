@@ -1444,7 +1444,7 @@
 .tv-splash-loader-ring::after {
   content: '';
   position: absolute;
-  inset: 38%;
+  inset: 8%;
   border-radius: 50%;
   background: #000;
 }
