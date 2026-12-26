@@ -139,9 +139,9 @@ describe('mobile navigation sheet (max-width: 640px)', () => {
 
     const items = ruleIn(nav, '.tv-topnav--home .tv-topnav-items');
     expect(items).toMatch(/position:\s*fixed/);
-    expect(items).toMatch(/left:\s*16px/);
-    expect(items).toMatch(/right:\s*16px/);
-    expect(items).toMatch(/bottom:\s*calc\(16px \+ env\(safe-area-inset-bottom\)\)/);
+    expect(items).toMatch(/left:\s*var\(--tv-layout-mobile-page-padding-x\)/);
+    expect(items).toMatch(/right:\s*var\(--tv-layout-mobile-page-padding-x\)/);
+    expect(items).toMatch(/bottom:\s*var\(--tv-layout-mobile-pill-bottom\)/);
     expect(items).toMatch(/border-radius:\s*34px/);
     expect(items).toContain('backdrop-filter:');
     expect(items).toMatch(/justify-self:\s*stretch/);

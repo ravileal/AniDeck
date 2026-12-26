@@ -727,7 +727,7 @@
     gap: 12px;
     height: auto;
     min-height: 100%;
-    padding: 12px 16px calc(148px + env(safe-area-inset-bottom));
+    padding: 12px var(--tv-layout-mobile-page-padding-x) calc(148px + env(safe-area-inset-bottom));
     overflow-x: hidden;
     overflow-y: auto;
   }

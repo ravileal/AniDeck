@@ -1,0 +1,15 @@
+/*
+ * TV layout modes (source of truth). Breakpoints: see layout.ts.
+ * - desktop: default (> 640px)
+ * - mobile:  <= 640px
+ *
+ * Media queries must use (max-width: 640px) for mobile until a build-time custom-media is added.
+ * Shared layout values live here so screens don't invent their own.
+ */
+:root {
+  --tv-layout-mobile-max: 640px;
+  --tv-layout-mobile-pill-bottom: calc(16px + env(safe-area-inset-bottom));
+  --tv-layout-mobile-content-bottom: calc(104px + env(safe-area-inset-bottom));
+  --tv-layout-mobile-page-padding-x: 16px;
+  --tv-layout-mobile-nav-height: 64px;
+}

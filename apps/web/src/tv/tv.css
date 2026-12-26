@@ -1775,7 +1775,7 @@
 /* Phone add-anime preview (anilist detail): compact stack above the fixed bottom pill. */
 @media (max-width: 640px) {
   .tv-preview {
-    padding: 68px 16px calc(104px + env(safe-area-inset-bottom));
+    padding: 68px var(--tv-layout-mobile-page-padding-x) var(--tv-layout-mobile-content-bottom);
   }
 
   .tv-preview-voltar-pill {

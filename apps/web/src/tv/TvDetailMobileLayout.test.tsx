@@ -254,9 +254,9 @@ describe('mobile detail navigation (max-width: 640px)', () => {
     for (const home of ['.tv-topnav--home', '.tv-topnav--detail']) {
       const items = ruleBody(nav, `${home} .tv-topnav-items`);
       expect(items, home).toMatch(/position:\s*fixed/);
-      expect(items, home).toMatch(/left:\s*16px/);
-      expect(items, home).toMatch(/right:\s*16px/);
-      expect(items, home).toMatch(/bottom:\s*calc\(16px \+ env\(safe-area-inset-bottom\)\)/);
+      expect(items, home).toMatch(/left:\s*var\(--tv-layout-mobile-page-padding-x\)/);
+      expect(items, home).toMatch(/right:\s*var\(--tv-layout-mobile-page-padding-x\)/);
+      expect(items, home).toMatch(/bottom:\s*var\(--tv-layout-mobile-pill-bottom\)/);
       expect(items, home).toMatch(/border-radius:\s*34px/);
       expect(items, home).toMatch(/pointer-events:\s*auto/);
       const item = ruleBody(nav, `${home} .tv-topnav-item`);

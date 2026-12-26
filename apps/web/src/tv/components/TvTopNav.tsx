@@ -17,6 +17,7 @@ import { TvRailSearch } from './TvRailSearch';
 import { GearIcon } from '../logs/LogsIcons';
 import { TvBackButton } from './TvBackButton';
 import { useTopNavRemote } from './useTopNavRemote';
+import '../tvLayout.css';
 import '../tvNav.css';
 
 type DestinationId = 'library' | 'season';

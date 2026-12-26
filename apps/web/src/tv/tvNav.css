@@ -562,7 +562,7 @@
    gear, while the home shelf turns the destinations into a floating glass pill at the bottom. */
 @media (max-width: 640px) {
   :root {
-    --tv-nav-h: 64px;
+    --tv-nav-h: var(--tv-layout-mobile-nav-height);
   }
 
   .tv-topnav {
@@ -707,9 +707,9 @@
   .tv-topnav--detail .tv-topnav-items,
   .tv-topnav--logs .tv-topnav-items {
     position: fixed;
-    right: 16px;
-    bottom: calc(16px + env(safe-area-inset-bottom));
-    left: 16px;
+    right: var(--tv-layout-mobile-page-padding-x);
+    bottom: var(--tv-layout-mobile-pill-bottom);
+    left: var(--tv-layout-mobile-page-padding-x);
     z-index: 60;
     display: flex;
     align-items: stretch;
