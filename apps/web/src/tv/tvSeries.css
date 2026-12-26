@@ -126,6 +126,12 @@
   height: 28px;
 }
 
+.tv-series-back-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 /*
  * The round way out wears the brand ring of the screen (run anime-tracker-ui-v6, defeito 1): the
  * same 3 px `--tv-brand-grad` band the focused episode uses, plus the pink/amber glow. The accent

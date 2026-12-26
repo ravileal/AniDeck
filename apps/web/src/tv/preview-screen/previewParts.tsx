@@ -3,7 +3,7 @@ import type { AnimePreviewDTO } from '../../api/types';
 import { BookmarkPlusIcon, EyeIcon } from '../../shared/icons';
 import type { PreviewActionIcon } from './previewActions';
 import { LibraryIcon } from '../components/TvRailIcons';
-import { ArrowLeftIcon } from '../logs/LogsIcons';
+import { TvBackButton } from '../components/TvBackButton';
 import { TvLoading } from '../TvLoading';
 import type { TvFocusApi, TvStopMap } from '../useTvFocus';
 
@@ -146,24 +146,22 @@ export function PreviewBackPill({
   onLeave: () => void;
 }): ReactElement {
   return (
-    <button
-      type="button"
+    <TvBackButton
       className="tv-preview-voltar-pill"
       data-tv-preview-voltar
       data-focused={ring.isFocused(0, 0) ? 'true' : 'false'}
       tabIndex={-1}
-      ref={ring.registerCard(0, 0)}
+      buttonRef={ring.registerCard(0, 0)}
       onClick={() => {
         ring.focusOn(0, 0);
         onLeave();
       }}
       aria-label="Voltar"
-    >
-      <span className="tv-preview-voltar-glyph" data-tv-preview-voltar-glyph aria-hidden="true">
-        <ArrowLeftIcon />
-      </span>
-      <span className="tv-preview-voltar-label">Voltar</span>
-    </button>
+      iconClassName="tv-preview-voltar-glyph"
+      iconProps={{ 'data-tv-preview-voltar-glyph': true }}
+      label="Voltar"
+      labelClassName="tv-preview-voltar-label"
+    />
   );
 }
 

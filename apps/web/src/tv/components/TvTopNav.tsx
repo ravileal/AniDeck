@@ -14,7 +14,8 @@ import { useTvSearch } from '../tvSearch';
 import { useTvPageHistory } from '../tvPageHistory';
 import { LaunchIcon, LibraryIcon, SearchIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
-import { ArrowLeftIcon, GearIcon } from '../logs/LogsIcons';
+import { GearIcon } from '../logs/LogsIcons';
+import { TvBackButton } from './TvBackButton';
 import { useTopNavRemote } from './useTopNavRemote';
 import '../tvNav.css';
 
@@ -398,15 +399,11 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
     >
       <div className="tv-topnav-left">
         {isLogs ? (
-          <button
-            type="button"
+          <TvBackButton
             className="tv-topnav-round"
-            aria-label="Voltar"
             data-tv-topnav-back
             onClick={() => navigate('/')}
-          >
-            <ArrowLeftIcon />
-          </button>
+          />
         ) : null}
         <span className="tv-topnav-brand" aria-hidden="true">
           {/* Responsive brand (operator): the full wordmark paints above phone widths; near

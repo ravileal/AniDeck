@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { TvBackButton } from '../components/TvBackButton';
 
 /**
  * The art and the way out (T37 F5, T40 §1, S2 pedido 2).
@@ -41,29 +42,18 @@ export function SeriesBackdrop({
 
       {/* The screen's only written instruction is gone (S2, pedido 2): a round arrow in the top-left
           corner is what a remote user reads as "back", and it is a stop of the ring like any other. */}
-      <button
-        type="button"
+      <TvBackButton
         className="tv-series-back"
         data-tv-card
         data-tv-back
         data-card-id="back"
         data-focused={backFocused ? 'true' : 'false'}
         tabIndex={-1}
-        ref={backRef}
+        buttonRef={backRef}
         onClick={onBack}
         aria-label="Ir para a biblioteca"
-      >
-        <svg className="tv-series-back-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M14.5 4.5 7 12l7.5 7.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
+        iconClassName="tv-series-back-icon"
+      />
     </>
   );
 }
