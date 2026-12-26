@@ -1205,7 +1205,7 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     expect(ruleIn(shelfCss(), '.tv-shelf')).toMatch(/gap: 18px/);
   });
 
-  it('paints the focused card art as the page background and follows the ring', async () => {
+  it('does not paint a per-anime backdrop: the shell fixed layer is the only background', async () => {
     stubApi({
       series: [
         series({
@@ -1226,22 +1226,15 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     await settled(['Biblioteca']);
     await waitFor(() => expect(cardId()).toBe('library:series:1'));
 
-    const backdrop = screen.getByTestId('tv-focus-backdrop');
-    // The scroller wears the edge-fade mask: a backdrop inside it is clipped to the scroller's
-    // box and faded at its edges, so the transparent bar ends up over plain document background
-    // — a dark header. The backdrop is the scroller's sibling, fixed full-bleed behind the bar
-    // (the series screen's arrangement), and the fade dissolves content into its art.
-    const scroller = document.querySelector('section.tv-shelf')!;
-    expect(scroller.contains(backdrop)).toBe(false);
-    expect(backdrop.parentElement).toBe(scroller.parentElement);
-    // DURANTE: o fundo é a arte larga do card focado.
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('b1.jpg');
+    // Spec 80: the focused card's banner/cover never becomes a page-background layer.
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
+    expect(screen.queryByTestId('tv-focus-backdrop')).toBeNull();
+    expect(document.querySelector('[style*="b1.jpg"], [style*="c1.jpg"]')).toBeNull();
 
-    // DEPOIS: o anel anda e o fundo acompanha o novo card.
+    // DEPOIS: o anel anda e o foco acompanha o novo card, sem criar backdrop dinâmico.
     press('ArrowRight', 'library:series:2');
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('b2.jpg');
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
+    expect(document.querySelector('[style*="b2.jpg"], [style*="c2.jpg"]')).toBeNull();
   });
 
   it('starts the ring on the presented banner entry, not on the remembered stop', async () => {
@@ -1252,11 +1245,9 @@ describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
     await settled(['Continue assistindo', 'Lançando recentemente', 'Biblioteca']);
 
     // …but the initial stop follows the banner on screen (continue:series:4) until the
-    // viewer's next selection, and the backdrop paints that same entry.
+    // viewer's next selection; the dynamic backdrop was removed (spec 80).
     await waitFor(() => expect(cardId()).toBe('continue:series:4'));
-    const backdrop = screen.getByTestId('tv-focus-backdrop');
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('b4.jpg');
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
   });
 
   it('acende a fileira do foco e apaga as irmãs dela — antes, durante e depois', async () => {

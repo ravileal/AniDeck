@@ -5,7 +5,6 @@ import { useTvStage } from '../tvStage';
 import type { TvFocusApi } from '../useTvFocus';
 import { SeasonFoot } from './SeasonFoot';
 import { SeasonGrid } from './SeasonGrid';
-import { usePosterBackdrop } from './usePosterBackdrop';
 import { SeasonHeader } from './SeasonHeader';
 import type { SeasonWindowState } from './seasonWindowState';
 import type { SeasonWindow, TvSeasonTab } from './seasonWindows';
@@ -52,86 +51,64 @@ export function SeasonView(props: SeasonViewProps): ReactElement {
    */
   const painted = useTvStage().ringOwner === 'grid';
 
-  // The focused poster's art becomes the page background; `painted` still gates the wall's paint.
-  const focusedAnime =
-    ring.focused !== null && ring.focused.row === gridRow
-      ? (visible[ring.focused.index] ?? null)
-      : null;
-  const backdropArt = usePosterBackdrop(focusedAnime);
-
+  // Spec 80: the shell's fixed settings backdrop is the effective background; the focused poster's
+  // art never becomes a page-background layer on this screen. `painted` still gates the wall's paint.
   return (
-    <>
-      {/* Sibling of the scroller, not a child — same rule as the shelf: `.tv-home`'s edge-fade
-          mask would clip a fixed child to the scroller's box and leave the top bar over plain
-          document background. */}
-      <div
-        className="tv-focus-backdrop tv-season-backdrop"
-        data-testid="tv-season-focus-backdrop"
-        data-visible={backdropArt !== null}
-        aria-hidden="true"
-        style={{ backgroundImage: backdropArt !== null ? `url("${backdropArt}")` : undefined }}
+    <section className="tv-home tv-season" aria-label="Lançamentos" data-tv-season ref={sectionRef}>
+      <SeasonHeader
+        tab={props.tab}
+        pasts={props.pasts}
+        selected={props.selected}
+        ring={ring}
+        painted={painted}
+        onFocus={props.onFocus}
+        onSelectTab={props.onSelectTab}
+        onSelectWindow={props.onSelectWindow}
       />
-      <section
-        className="tv-home tv-season"
-        aria-label="Lançamentos"
-        data-tv-season
-        ref={sectionRef}
-      >
-        <SeasonHeader
-          tab={props.tab}
-          pasts={props.pasts}
-          selected={props.selected}
+
+      {active.error !== null && hasEntries ? (
+        <p className="tv-home-status" role="alert">
+          Não foi possível carregar mais lançamentos: {active.error}
+        </p>
+      ) : null}
+
+      {hasEntries ? null : props.loading ? (
+        <TvLoading label="Carregando a temporada…" />
+      ) : (
+        <p className="tv-home-status" role="status">
+          {props.emptyLabel}
+        </p>
+      )}
+
+      {hasEntries ? (
+        <SeasonGrid
+          visible={visible}
           ring={ring}
+          gridRow={gridRow}
+          gridRef={gridRef}
           painted={painted}
+          isOwned={props.isOwned}
           onFocus={props.onFocus}
-          onSelectTab={props.onSelectTab}
-          onSelectWindow={props.onSelectWindow}
+          onOpen={props.onOpen}
         />
+      ) : null}
 
-        {active.error !== null && hasEntries ? (
-          <p className="tv-home-status" role="alert">
-            Não foi possível carregar mais lançamentos: {active.error}
-          </p>
-        ) : null}
-
-        {hasEntries ? null : props.loading ? (
-          <TvLoading label="Carregando a temporada…" />
-        ) : (
-          <p className="tv-home-status" role="status">
-            {props.emptyLabel}
-          </p>
-        )}
-
-        {hasEntries ? (
-          <SeasonGrid
-            visible={visible}
-            ring={ring}
-            gridRow={gridRow}
-            gridRef={gridRef}
-            painted={painted}
-            isOwned={props.isOwned}
-            onFocus={props.onFocus}
-            onOpen={props.onOpen}
-          />
-        ) : null}
-
-        {hasEntries ? (
-          <SeasonFoot
-            loading={active.loading}
-            hasNext={active.hasNext}
-            error={active.error}
-            count={visible.length}
-            onRetry={props.onRetry}
-          />
-        ) : null}
-
-        <div
-          ref={sentinelRef}
-          className="tv-season-sentinel"
-          aria-hidden="true"
-          data-tv-season-sentinel
+      {hasEntries ? (
+        <SeasonFoot
+          loading={active.loading}
+          hasNext={active.hasNext}
+          error={active.error}
+          count={visible.length}
+          onRetry={props.onRetry}
         />
-      </section>
-    </>
+      ) : null}
+
+      <div
+        ref={sentinelRef}
+        className="tv-season-sentinel"
+        aria-hidden="true"
+        data-tv-season-sentinel
+      />
+    </section>
   );
 }

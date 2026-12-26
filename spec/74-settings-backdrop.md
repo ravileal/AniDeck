@@ -2,6 +2,13 @@ Leia `/home/ravi/AGENTS-DEVELOPMENT.md` inteiro antes de começar.
 
 # 74 — Backdrop das Configurações nas telas da TV (com blur/distorção)
 
+> **Emenda explícita — spec 80 (`spec/80-fixed-shell-backdrop.md`)**: decisão posterior do operador
+> (2026-12-26) muda o contrato de composição. A camada fixa `tv-settings-backdrop` passa a ser o
+> fundo efetivamente visível em `/`, `/season` e 404, e os backdrops dinâmicos por anime do shelf e
+> da temporada foram removidos dessas telas (não ficam mais por cima). As telas excluídas
+> (`/series/:id`, `/anilist/:id`, `/play`) e `/logs` canonico permanecem como aqui definido. O
+> «Resultado medido» abaixo registra o estado original da spec 74 antes da emenda.
+
 ## Problema / pedido do operador
 O backdrop de `/logs` (`/brand/logs-backdrop.svg`, arte crepuscular azul/roxo usada como fundo da tela de
 Configurações, spec 57) deve aparecer também nas demais telas do shell da TV, com blur/distorção, **exceto
@@ -12,8 +19,8 @@ dinâmicos já existentes.
 ## Escopo de rotas (decisão por contrato)
 | Rota | Shell | Decisão | Motivo |
 |---|---|---|---|
-| `/` (estante) | `TvShellPage` | **Coberta** | Recebe a camada base atrás do `tv-focus-backdrop` dinâmico; aparece em loading, vazio, erro e enquanto não há arte de card focado. |
-| `/season` (lançamentos) | `TvShellPage` | **Coberta** | Idem; camada base atrás do `tv-season-backdrop` dinâmico. |
+| `/` (estante) | `TvShellPage` | **Coberta** | Recebe a camada base como fundo efetivo (emenda 80: sem backdrop dinâmico por cima); aparece em loading, vazio, erro e com dados/foco. |
+| `/season` (lançamentos) | `TvShellPage` | **Coberta** | Idem; fundo efetivo (emenda 80: sem `tv-season-backdrop` dinâmico). |
 | `/logs` (Configurações) | `TvShellPage` | **Mantida como está** | É a tela canônica da arte: `.tv-shell.tv-shell--logs` já pinta a arte em `center / cover` sem blur. Não duplicar camada. |
 | 404 / catch-all | `TvShellPage` | **Coberta** | `NotFoundPage` fica dentro do shell; a camada base dá o fundo da marca ao vazio. |
 | `/anilist/:anilistId` (prévia) | `TvDetailShell` | **Excluída** | Contrato S61-A: a prévia pinta a arte do próprio anime (banner > capa) em blur full-bleed e **nada** quando não há arte; `.tv-preview` tem fundo opaco próprio. Injetar o backdrop das Configurações violaria “nada quando não há arte”. |
@@ -39,11 +46,11 @@ dinâmicos já existentes.
      próprio sem blur). Negativo testado.
    - Vale para `/`, `/season` e 404, inclusive loading/erro/vazio.
 3. **Regressão zero nos backdrops dinâmicos e telas excluídas**
-   - `.tv-shelf-backdrop` (`tv-focus-backdrop`) e `.tv-season-backdrop` continuam por cima (mesmo
-     `z-index: -1`, vêm depois no DOM, `opacity` 1 quando há arte); `data-visible`, `backgroundImage` e
-     persistência com a barra/busca inalterados.
+   - ~~`.tv-shelf-backdrop` (`tv-focus-backdrop`) e `.tv-season-backdrop` continuam por cima…~~
+     **Substituído pela spec 80**: os backdrops dinâmicos do shelf e da temporada saem do DOM/CSS;
+     a camada fixa é o fundo efetivo. Foco, anel e persistência de foco permanecem.
    - `TvDetailShell`, `TvPreviewPage`, `TvSeriesPage`, `TvPlayPage`, CSS de série/prévia/player e
-     `tvLogs.css` não mudam.
+     `tvLogs.css` não mudam (o backdrop próprio do anime em série/prévia continua preservado).
    - Nenhuma alteração de layout/geometria: camada `position: fixed`, `pointer-events: none`, sem fluxo.
 4. **Testes (RED → GREEN, antes/durante/depois, positivo e negativo)**
    - Novo `apps/web/src/tv/TvSettingsBackdrop.test.tsx` cobrindo:

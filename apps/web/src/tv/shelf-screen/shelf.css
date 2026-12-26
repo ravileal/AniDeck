@@ -35,44 +35,6 @@
   gap: 8px;
 }
 
-/* Focus backdrop: the focused card's art fills the screen behind the wall, dimmed by a scrim
-   so titles stay readable. Fixed behind the shelf content (z -1 over the shell floor), and the
-   one rule here not scoped to `.tv-shelf`: the backdrop is the scroller's sibling (see
-   `TvShelfPage.tsx`), so the scroller's edge-fade mask cannot clip it away from behind the
-   transparent top bar. */
-.tv-shelf-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  opacity: 0;
-  transition: opacity 0.35s ease;
-  /* Blurred backdrop (operator): the scale oversizes the image so the blur never shows
-     a transparent edge at the screen borders. */
-  filter: blur(8px);
-  transform: scale(1.08);
-}
-
-.tv-shelf-backdrop[data-visible='true'] {
-  opacity: 1;
-}
-
-.tv-shelf-backdrop::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgb(8 17 28 / 45%), rgb(8 17 28 / 82%));
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tv-shelf-backdrop {
-    transition: none;
-  }
-}
-
 .tv-shelf .tv-home-heading {
   padding: 0 var(--tv-shelf-margin);
 }

@@ -557,3 +557,24 @@ Spec: `spec/76-episode-pointer-centring.md`
   - Prova: `node scripts/gate.sh` → `GATE: PASS` (8/10 steps verdes; player-contract sem player; visual/tv-nav/tv-anim sem `VISUAL=1`); `pnpm -s quality` → `QUALITY: PASS` sem `--force` (1011 arquivos, duplicação 0,31%); `pnpm -s format:check` OK; `git diff --check` OK; focados 6 arquivos `335 passed (335)`
 - [done] Step 6: Atualizar spec 76/TODO com números medidos; commit local com paths explícitos; worktree limpa; sem push/merge/deploy/tag
   - Prova: update de `spec/76-episode-pointer-centring.md` (Resultado P2/P3.3) e deste bloco; commit local com paths explícitos; `git status --short` limpo; sem push/merge/deploy/tag
+
+# Backdrop fixo como fundo efetivo do shell (spec 80, emenda da 74)
+
+Spec: `spec/80-fixed-shell-backdrop.md`. Causa: a camada dinâmica do card/poster focado cobria a
+camada fixa `tv-settings-backdrop` com `opacity: 1` em `/` e `/season`; decisão do operador é que o
+backdrop fixo das Configurações seja o fundo efetivamente visível nessas rotas, preservando os
+backdrops próprios de `/series/:id`, `/anilist/:id`, `/play` excluído e `/logs` canônico.
+
+## Plan
+- [done] Step 1: Criar worktree/branch, spec 80, emenda explícita na spec 74 e este plano
+  - Prova: worktree `/home/ravi/projects/.worktrees/anideck-fixed-backdrop`, branch `fix/fixed-shell-backdrop`; `spec/80-fixed-shell-backdrop.md`, emenda na spec 74 e TODO atualizados
+- [done] Step 2: Escrever/ajustar testes RED (TvSettingsBackdrop, TvShelfPage, TvSeasonPage, TvShellPage) e registrar falhas
+  - Prova: testes atualizados para o contrato da spec 80 (camada fixa única/visível em `/` e `/season`, ausência de camadas dinâmicas; preservação em `/series/:id` e `/anilist/:id`; `/logs` e `/play` sem camada fixa)
+- [done] Step 3: Remover backdrop dinâmico do shelf/temporada em JSX, hooks e CSS, mantendo foco/anel/scroll
+  - Prova: removidos `useShelfBackdrop.ts` e `usePosterBackdrop.ts`, JSX dinâmico de `TvShelfPage`/`SeasonView`, regras `.tv-shelf-backdrop`/`.tv-season-backdrop`; foco/anel/scroll preservados (162 testes focados verdes)
+- [done] Step 4: GREEN focado + validações (`node scripts/gate.sh`, `pnpm -s format:check`, `git diff --check`, `pnpm -s quality`)
+  - Prova: `pnpm --dir apps/web exec vitest run src/tv/TvSettingsBackdrop.test.tsx src/tv/TvShelfPage.test.tsx src/tv/TvSeasonPage.test.tsx src/tv/TvShellPage.test.tsx` → 4 files, 162 passed; `node scripts/gate.sh` → `GATE: PASS` 8/10 (player/visual pulados; vendor/conformance com aviso de checkout default ausente), domain 51, indexers 832, event-hub 39, api 2439, web 1592; `pnpm -s quality` PASS (duplicação 0.31% vs 0.35%); `format:check` e `diff --check` exit 0
+- [done] Step 5: Prova visual em Chromium (1440x900 e 436x780, home/season) e validação `web-design-guidelines`
+  - Prova: Playwright/Vite privado (`VISUAL_PORT=5407`) em `/` e `/season` nos dois viewports: `[data-testid="tv-settings-backdrop"]` count 1, `position: fixed`, `opacity: 1`, `z-index: -1`, `backgroundImage: url(http://localhost:5407/brand/logs-backdrop.svg)`, `docWidth == innerWidth` (1440 e 436), zero `.tv-focus-backdrop/.tv-shelf-backdrop/.tv-season-backdrop`; prints `/tmp/opencode/fixed-backdrop-{home,season}-{1440x900,436x780}.png` revisados (arte crepuscular fixa visível, sem capa de anime); `web-design-guidelines` carregada e sem achados novos
+- [done] Step 6: Preencher Resultado da spec 80/TODO, commits locais com paths explícitos e worktree limpa
+  - Prova: Result da spec 80 e TODO preenchidos; commit local na branch `fix/fixed-shell-backdrop` com paths explícitos (sem push/merge/deploy/tag, conforme ban-list); reviewer read-only separado bloqueado por `insufficient_balance` do provedor (registrado no Result)

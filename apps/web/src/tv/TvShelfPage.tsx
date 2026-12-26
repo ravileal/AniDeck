@@ -14,7 +14,6 @@ import { flatStops } from './shelf-screen/stops';
 import type { ShelfId, TvHomeSection } from './shelf-screen/types';
 import type { TvEpisode, TvSeriesSummary } from './tvSeriesApi';
 import { useRailReturn } from './shelf-screen/useRailReturn';
-import { useShelfBackdrop } from './shelf-screen/useShelfBackdrop';
 import { useShelfBand } from './shelf-screen/useShelfBand';
 import { useShelfCards } from './shelf-screen/useShelfCards';
 import { useShelfScrollPasses } from './shelf-screen/useShelfScrollPasses';
@@ -287,50 +286,28 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
    */
   const paintedId = stage.ringOwner === 'grid' ? focusedId : null;
 
-  // The focused card's art becomes the page background (the TV twin of the desktop library
-  // hover backdrop): the wide/banner art when there is one, the poster otherwise.
-  // The backdrop follows the ring's stop even with the bar owning the ring (never dark behind it).
-  const backdropCard =
-    view.flatMap((section) => section.cards).find((card) => card.id === (paintedId ?? focusedId)) ??
-    null;
-  // Persisted (item 1): while the search owns the wall the lookup above misses — the ring's stop
-  // is a shelf card and the view is the answers — and the art must not clear behind the bar.
-  const backdropArt = useShelfBackdrop(backdropCard?.wide ?? backdropCard?.cover ?? null);
-
+  // Spec 80: the shell's fixed settings backdrop is the effective background; the focused card's
+  // art never becomes a page-background layer on this screen.
   return (
-    <>
-      {/* The backdrop is the scroller's sibling, not its child: `.tv-home` wears the edge-fade
-          mask, and a fixed child inside a masked scroller is clipped to the scroller's box and
-          faded at its edges — the art would vanish from behind the transparent top bar and the
-          header would read as a dark strip. As a sibling it stays full-bleed behind the bar
-          (the series screen's arrangement) and the scroller's fade dissolves rows into it. */}
-      <div
-        className="tv-focus-backdrop tv-shelf-backdrop"
-        data-testid="tv-focus-backdrop"
-        data-visible={backdropArt !== null}
-        aria-hidden="true"
-        style={{ backgroundImage: backdropArt !== null ? `url("${backdropArt}")` : undefined }}
-      />
-      <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
-        {/* The library's status lines belong to the library: a query — or the cour the field opens on
+    <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
+      {/* The library's status lines belong to the library: a query — or the cour the field opens on
           — owns the wall (T66 §2; operator's v5 correction 8). */}
-        <ShelfStatus
-          error={library.error}
-          loading={loading}
-          empty={empty}
-          hidden={tvSearch.active || tvSearch.browse}
-        />
-        <ShelfWall
-          view={view}
-          paintedId={paintedId}
-          registerGrid={registerGrid}
-          registerCard={registerCard}
-          onActivate={activateAt}
-          columnsFor={columnsForSection}
-          band={{ entries: band.entries, index: band.index, onCycle: cycleBand }}
-        />
-        <ShelfPlayPending pending={pendingPlay} />
-      </section>
-    </>
+      <ShelfStatus
+        error={library.error}
+        loading={loading}
+        empty={empty}
+        hidden={tvSearch.active || tvSearch.browse}
+      />
+      <ShelfWall
+        view={view}
+        paintedId={paintedId}
+        registerGrid={registerGrid}
+        registerCard={registerCard}
+        onActivate={activateAt}
+        columnsFor={columnsForSection}
+        band={{ entries: band.entries, index: band.index, onCycle: cycleBand }}
+      />
+      <ShelfPlayPending pending={pendingPlay} />
+    </section>
   );
 }

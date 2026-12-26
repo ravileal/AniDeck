@@ -6,9 +6,10 @@ import './tvBackdrop.css';
  *
  * One decorative, non-interactive layer that reuses the `/logs` art (`/brand/logs-backdrop.svg`)
  * with blur and scale so the same brand field carries every shell screen. It sits fixed behind the
- * shell content (z-index -1), outside the masked scroller, and the dynamic focus backdrops of the
- * shelf/season stay above it when their art is visible. `/logs` itself keeps its own unblurred
- * shell background and never mounts this layer.
+ * shell content (z-index -1), outside the masked scroller, and is the effective background on the
+ * shelf and season screens (spec 80 removed their per-anime dynamic backdrops). `/series/:id` and
+ * `/anilist/:id` keep their own anime backdrops; `/logs` keeps its own unblurred shell background
+ * and never mounts this layer.
  */
 export function TvBackdrop(): ReactElement {
   return (

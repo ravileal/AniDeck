@@ -874,27 +874,29 @@ describe('the top bar replaces the rail', () => {
     }
   });
 
-  it('keeps the blurred backdrop art behind the bar when focus moves up to the menu', async () => {
+  it('keeps the fixed settings backdrop behind the bar when focus moves up to the menu', async () => {
     stubApi();
     renderShell();
     await waitFor(() => expect(cards()).toHaveLength(7));
     await waitFor(() => expect(cardId()).toBe('library:series:1'));
 
-    const backdrop = screen.getByTestId('tv-focus-backdrop');
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('cover-1.jpg');
+    // Spec 80: the fixed art is the effective background; no anime card backdrop is mounted.
+    const backdrop = screen.getByTestId('tv-settings-backdrop');
+    expect(screen.getAllByTestId('tv-settings-backdrop')).toHaveLength(1);
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
+    expect(backdrop.style.backgroundImage).toBe('');
 
-    // ↑ hands the ring to the bar — and the menu must never sit on plain dark background:
-    // the blurred art of the last painted card stays behind it.
+    // ↑ hands the ring to the bar — the fixed backdrop stays and no dynamic layer appears.
     fireEvent.keyDown(cards()[0] as HTMLElement, { key: 'ArrowUp' });
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' })),
     );
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('cover-1.jpg');
+    expect(screen.getAllByTestId('tv-settings-backdrop')).toHaveLength(1);
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
+    expect(backdrop.style.backgroundImage).toBe('');
   });
 
-  it('keeps the blurred backdrop behind the bar while the search field owns the ring', async () => {
+  it('keeps the fixed settings backdrop behind the bar while the search field owns the ring', async () => {
     const answer = {
       anilistId: 101,
       malId: null,
@@ -920,30 +922,35 @@ describe('the top bar replaces the rail', () => {
     await waitFor(() => expect(cards()).toHaveLength(7));
     await waitFor(() => expect(cardId()).toBe('library:series:1'));
 
-    const backdrop = screen.getByTestId('tv-focus-backdrop');
-    // ANTES: ring on the wall, the blurred art of the focused card is the page background.
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('cover-1.jpg');
+    const backdrop = screen.getByTestId('tv-settings-backdrop');
+    // ANTES: ring on the wall, the fixed settings art is the page background (no dynamic layer).
+    expect(screen.getAllByTestId('tv-settings-backdrop')).toHaveLength(1);
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
+    expect(backdrop.style.backgroundImage).toBe('');
 
-    // DURANTE: opening the search hands the ring to the field in the bar — the menu must never
-    // sit on plain dark background, so the last painted art stays behind it.
+    // DURANTE: opening the search hands the ring to the field in the bar — the fixed art stays
+    // and no anime art becomes a backdrop layer.
     fireEvent.keyDown(window, { key: 's' });
     await waitFor(() => expect(screen.getByRole('searchbox')).toBeTruthy());
-    await waitFor(() => expect(backdrop.getAttribute('data-visible')).toBe('true'));
-    expect(backdrop.style.backgroundImage).toContain('.jpg');
+    expect(screen.getAllByTestId('tv-settings-backdrop')).toHaveLength(1);
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
 
-    // DURANTE (com resultados): the wall is now the answers, still with the field owning the
-    // ring — the backdrop does not clear either.
+    // DURANTE (com resultados): the wall is now the answers, still with the fixed backdrop only.
     fireEvent.change(field(), { target: { value: 'ble' } });
     await waitFor(() => expect(cards()).toHaveLength(1));
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('.jpg');
+    expect(screen.getAllByTestId('tv-settings-backdrop')).toHaveLength(1);
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
 
-    // DEPOIS: ↓ hands the ring back to the wall, and the backdrop follows the answer card.
+    // DEPOIS: ↓ hands the ring back to the wall; focus behavior is untouched and the backdrop is
+    // still the fixed art — never the answer card's cover.
     fireEvent.keyDown(field(), { key: 'ArrowDown' });
     await waitFor(() => expect(document.activeElement).toBe(cards()[0]));
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('search-cover.jpg');
+    expect(
+      document.querySelector('[data-tv-card][data-focused="true"]')?.getAttribute('data-card-id'),
+    ).toBeTruthy();
+    expect(screen.getAllByTestId('tv-settings-backdrop')).toHaveLength(1);
+    expect(document.querySelector('.tv-focus-backdrop, .tv-shelf-backdrop')).toBeNull();
+    expect(backdrop.style.backgroundImage).toBe('');
   });
 });
 

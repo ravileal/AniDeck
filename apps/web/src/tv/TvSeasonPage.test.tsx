@@ -804,7 +804,7 @@ describe('<TvSeasonPage /> — the remote', () => {
     expect(screen.getByTestId('tv-location').textContent).toBe('/anilist/1001?tv=1');
   });
 
-  it('paints the focused poster art as the page background and follows the ring', async () => {
+  it('does not paint a per-anime backdrop: focus follows the ring without a dynamic layer', async () => {
     stubApi({
       pages: {
         'FALL:2026': () => ({
@@ -829,32 +829,21 @@ describe('<TvSeasonPage /> — the remote', () => {
     renderSeason({ gridColumns: 2 });
 
     await waitFor(() => expect(focusedId()).toBe('season:1001'));
-    const backdrop = screen.getByTestId('tv-season-focus-backdrop');
-    // Same rule as the shelf: the scroller wears the edge-fade mask, so the fixed backdrop is
-    // its sibling — inside the scroller it would be clipped/faded and the bar would read dark.
-    const scroller = document.querySelector('[data-tv-season]')!;
-    expect(scroller.contains(backdrop)).toBe(false);
-    expect(backdrop.parentElement).toBe(scroller.parentElement);
-    // DURANTE: o fundo é a arte do poster focado.
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('season-b1.jpg');
+    // Spec 80: the focused poster's banner never becomes a page-background layer.
+    expect(document.querySelector('.tv-focus-backdrop, .tv-season-backdrop')).toBeNull();
+    expect(screen.queryByTestId('tv-season-focus-backdrop')).toBeNull();
+    expect(document.querySelector('[style*="season-b1.jpg"], [style*="season-c1.jpg"]')).toBeNull();
 
-    // DEPOIS: o anel anda e o fundo acompanha o novo poster.
+    // DEPOIS: o anel anda e o foco acompanha o novo poster, sem backdrop dinâmico.
     press('ArrowRight');
     await waitFor(() => expect(focusedId()).toBe('season:1002'));
-    expect(backdrop.getAttribute('data-visible')).toBe('true');
-    expect(backdrop.style.backgroundImage).toContain('season-b2.jpg');
+    expect(document.querySelector('.tv-focus-backdrop, .tv-season-backdrop')).toBeNull();
+    expect(document.querySelector('[style*="season-b2.jpg"], [style*="season-c2.jpg"]')).toBeNull();
 
-    // O anel sobe para a barra: o fundo não apaga — a arte desfocada continua atrás do menu.
+    // O anel sobe para a barra: foco transferido normalmente, nenhuma camada dinâmica entra.
     press('ArrowUp');
-    await waitFor(() =>
-      expect(screen.getByTestId('tv-season-focus-backdrop').getAttribute('data-visible')).toBe(
-        'true',
-      ),
-    );
-    expect(screen.getByTestId('tv-season-focus-backdrop').style.backgroundImage).toContain(
-      'season-b2.jpg',
-    );
+    await waitFor(() => expect(document.activeElement).not.toBeNull());
+    expect(document.querySelector('.tv-focus-backdrop, .tv-season-backdrop')).toBeNull();
   });
 
   it('with the bar owning the ring, the wall and the tabs paint no control at all', async () => {
