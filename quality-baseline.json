@@ -5403,13 +5403,13 @@
       "statements": 28
     },
     "apps/web/src/tv/TvShellPage.tsx": {
-      "lines": 144,
-      "functionLines": 53,
-      "complexity": 4,
-      "cognitive": 1,
+      "lines": 146,
+      "functionLines": 55,
+      "complexity": 5,
+      "cognitive": 2,
       "depth": 1,
       "params": 1,
-      "statements": 7
+      "statements": 8
     },
     "apps/web/src/tv/TvSplash.tsx": {
       "lines": 211,
@@ -5421,8 +5421,8 @@
       "statements": 7
     },
     "apps/web/src/tv/TvSplashLoader.test.tsx": {
-      "complexity": 5,
-      "cognitive": 2,
+      "complexity": 4,
+      "cognitive": 1,
       "depth": 1,
       "params": 1,
       "statements": 12
@@ -6488,7 +6488,7 @@
       "statements": 14
     },
     "apps/web/src/tv/layout.ts": {
-      "lines": 86,
+      "lines": 92,
       "functionLines": 21,
       "complexity": 11,
       "cognitive": 8,
@@ -6592,7 +6592,7 @@
       "statements": 5
     },
     "apps/web/src/tv/preview-screen/previewParts.tsx": {
-      "lines": 216,
+      "lines": 214,
       "functionLines": 48,
       "complexity": 5,
       "cognitive": 5,
@@ -8577,8 +8577,8 @@
     "keyVersion": 2,
     "percentage": 0.262,
     "clones": 18,
-    "lines": 85161,
-    "tokens": 487227,
+    "lines": 85224,
+    "tokens": 487743,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

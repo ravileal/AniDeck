@@ -8,7 +8,7 @@ import { TvSplash } from './TvSplash';
 import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './components/TvRail';
 import { TvSearchProvider } from './tvSearch';
 import { TvStageProvider } from './tvStageProvider';
-import { TvLayoutProvider, useTvLayoutValue } from './layout';
+import { TvLayoutProvider, isAppRuntime, useTvLayoutValue } from './layout';
 
 /**
  * The television shell (T46 §4 and §5; the rail rebuilt by T51): a splash that opens the mode once,
@@ -95,6 +95,7 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const layout = useTvLayoutValue();
+  const appRuntime = isAppRuntime();
   const pickSection = useCallback(
     (_id: string): void => {
       /* On `/` the pick is the screen itself: no navigation, no scroll (S54 items 3/5). */
@@ -109,6 +110,7 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
         className={`tv-shell${pathname === '/logs' ? ' tv-shell--logs' : ''}`}
         data-tv-shell
         data-tv-layout={layout}
+        data-tv-runtime={appRuntime ? 'app' : 'browser'}
       >
         {/*
           The splash is the **first** node of the shell: before the rail, before the shelf, and
