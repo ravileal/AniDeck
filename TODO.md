@@ -387,8 +387,8 @@ Spec: `spec/73-tauri-android-client.md`
   - Prova: README com pré-requisitos, subcomandos, URL/IP do AniDeck, `adb install -r`, aviso cleartext/clipboard/HLS; `.gitignore` com `client/src-tauri/target/`, saídas Gradle, `local.properties`, `*.apk`/`*.aab`/`*.keystore`
 - [done] Step 5: Validar `bash -n`, `git diff --check`, `pnpm -s format:check` e `node scripts/gate.sh` (`GATE: PASS`)
   - Prova: `bash -n` exit 0 nos 3 scripts; `git diff --check` limpo; `pnpm -s format:check` exit 0 (`All matched files use Prettier code style!`); `node scripts/gate.sh` exit 0 `GATE: PASS` 8/10 steps (domain 7 files/51 tests, event-hub 6/39, indexers 29+1 skipped/832+1, api 199+1 skipped/2439+1, web 105/1578); `pgrep -af qemu-system` vazio; install/avd/emulator não executados por esta frente
-- [in progress] Step 6: Commits locais com paths explícitos na branch `feat/tauri-android-setup`, preencher Result da spec
-  - Prova: `git log --oneline 55682092..HEAD`; `git status --short` limpo; sem push/merge/deploy/tag; nenhum emulador deixado rodando
+- [done] Step 6: Commits locais com paths explícitos na branch `feat/tauri-android-setup`, preencher Result da spec
+  - Prova: commit `999334c9 feat(client): add reproducible Android setup scripts and spec` (7 arquivos explícitos); `git status --short` limpo; sem push/merge/deploy/tag; `pgrep -af qemu-system` vazio; Result da spec 73 preenchido com números medidos
 
 ## Próximo passo — gerar/rodar APK debug (bloqueado até o client da spec 72 estar na branch)
 

@@ -206,6 +206,8 @@ nesta branch (`client/package.json`/`client/src-tauri/` não existem em `5568209
   build/instalação do APK — o toolchain estava sendo instalado em paralelo por outro subagente e a
   frente não podia conflitar; `pgrep -af qemu-system` vazio ao final, nenhum emulador/processo
   deixado rodando por esta frente.
+- **Commit local:** `999334c9 feat(client): add reproducible Android setup scripts and spec`
+  (7 caminhos explícitos, branch `feat/tauri-android-setup`; sem push/merge/deploy/tag).
 - **Pendente (TODO seção "Próximo passo"):** integrar o client Tauri da spec 72 (`npm ci`,
   `android-build.sh init`), decidir a fonte de URL no Android, rodar `install`/`avd-create`/
   `emulator-start`, buildar APK debug universal `arm64-v8a`+`x86_64`, `adb install -r`, abrir e
