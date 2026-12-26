@@ -1,6 +1,6 @@
 {
   "name": "anideck-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "AniDeck Linux desktop shell (Tauri 2) loading the remote AniDeck web app",
   "scripts": {

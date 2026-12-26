@@ -48,6 +48,8 @@ continua `http://192.168.1.12:8482/`; o APK debug da release `client-v0.1.0` foi
 `ANIDECK_URL=http://192.168.1.12/` embutido nas duas ABIs. O APK debug da release `client-v0.1.1`
 (spec 77) foi compilado com `ANIDECK_URL=http://anideck.ravipc-cachy.local/` (nome avahi da LAN que
 resolve para `192.168.1.12`; `/health` 200) e embute os ícones oficiais do AniDeck (seção Android).
+O APK debug da release `client-v0.1.2` (spec 78) mantém a URL DNS local e corrige o ícone adaptativo
+(fundo `#0B1422` + `roundIcon`) e a permissão de rede local em runtime (`ACCESS_LOCAL_NETWORK`).
 
 ```bash
 # rodar apontando para outro servidor sem recompilar
@@ -244,8 +246,10 @@ bash client/scripts/android-setup.sh emulator-start  # sobe headless e espera bo
 bash client/scripts/android-setup.sh emulator-stop   # derruba só o AVD iniciado pelo script
 
 cd client && npm ci                                   # instala @tauri-apps/cli
-bash client/scripts/android-build.sh init            # tauri android init + ícones oficiais (idempotente)
+bash client/scripts/android-build.sh init            # tauri android init + ícones + MainActivity/manifest (idempotente)
 bash client/scripts/android-icons.sh                 # regera ícones desktop + launcher de app-icon-512.png
+bash client/scripts/android-patch.sh --android       # reaplica MainActivity.kt/manifest em gen/android (idempotente)
+bash client/scripts/android-verify.sh                # verifica gen/android ou um APK (spec 78; falha no 0.1.1)
 bash client/scripts/android-build.sh build           # debug APK universal arm64-v8a + x86_64
 bash client/scripts/android-build.sh apk             # lista APK(s) gerado(s) e tamanho
 bash client/scripts/android-build.sh install         # adb -s <serial> install -r <último APK>
@@ -257,21 +261,42 @@ com `lib/arm64-v8a` (celular) e `lib/x86_64` (emulador). Flags/versões de cada 
 `~/.cache/anideck-android/build-env.log` (sem segredo). Log e pid do emulador ficam no mesmo
 diretório; `gen/android/app/build/` e `target/` não são commitados.
 
-### Ícone oficial (spec 77)
+### Ícone oficial (spec 77, corrigido na 0.1.2 pela spec 78)
 
 A fonte única é `apps/web/public/brand/app-icon-512.png`. `client/scripts/android-icons.sh` roda
 `tauri icon` nessa arte e sincroniza (1) os ícones desktop versionados
 `client/src-tauri/icons/{32x32,128x128,128x128@2x,icon}.png` e (2) o launcher Android em
 `client/src-tauri/gen/android/app/src/main/res`: `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher{,_round,_foreground}.png`,
-`mipmap-anydpi-v26/ic_launcher.xml` e `values/ic_launcher_background.xml` (`#0B1422`). O
-`tauri android init` gera `gen/android` com o logo default do Tauri; por isso `android-build.sh`
-chama o script depois do `init` e antes de todo `build` (e também quando `init` pula por
+`mipmap-anydpi-v26/ic_launcher.xml` e `ic_launcher_round.xml` adaptativos e
+`values/ic_launcher_background.xml` com a cor derivada do canto da arte (`#0B1422`), nunca o
+branco default do `tauri icon` (que a 0.1.1 embutiu por engano). O `tauri android init` gera
+`gen/android` com o logo default do Tauri; por isso `android-build.sh` chama ícones **e**
+`android-patch.sh` depois do `init` e antes de todo `build` (e também quando `init` pula por
 `gen/android` já existir). O foreground adaptativo é reduzido para 62% no centro do canvas 108dp
 (`ANIDECK_ADAPTIVE_FG_SCALE` sobrescreve) sobre o azul-marinho da própria arte, porque o mask
 Android corta a camada para os ~66dp internos; sem isso o logo ficaria cortado nas bordas. O
-script é idempotente (dois runs geram os mesmos hashes) e `tauri icon` cobre os 15 PNGs de
-mipmap + XMLs do adaptive icon. `gen/android/` é ignorado pelo git; a reprodução vem da fonte, do
-script e dos ícones desktop commitados.
+manifesto ganha `android:roundIcon="@mipmap/ic_launcher_round"`; `android-verify.sh` confere
+fundo `#0B1422`, os dois XMLs adaptativos e os 15 PNGs. O script é idempotente e `gen/android/` é
+ignorado pelo git; a reprodução vem da fonte, dos scripts e dos ícones desktop commitados.
+Se o launcher ainda mostrar o ícone antigo/robô após instalar por cima, desinstale a versão
+anterior (`adb uninstall com.ravileal.anideck`) e instale de novo, ou reinicie o launcher/limpe o
+cache; gerenciadores de arquivos podem mostrar um ícone genérico para qualquer APK, independente
+do ícone embutido.
+
+### Permissão de rede local em runtime (spec 78)
+
+No Android 17 (API 37) o acesso à rede local é protegido pela permissão perigosa
+`android.permission.ACCESS_LOCAL_NETWORK` (grupo Dispositivos próximos); o Android 16 atualizado
+com app `targetSdk 37` pode expor a mesma regra. A WebView herda o estado do app, então sem a
+permissão a URL local falha com `ERR_LOCAL_NETWORK_PERMISSION_MISSING` mesmo sendo IP privado
+(`192.168.1.12`) ou `.local`. `client/android/MainActivity.kt.template` (instalado por
+`android-patch.sh` e declarado no manifesto) detecta suporte via `SDK_INT >= 37` ou
+`PackageManager`, pede a permissão na abertura, recarrega a URL ao conceder (inclusive ao voltar
+de Configurações) e, se negada, mostra um diálogo com **Abrir configurações**, **Tentar
+novamente** e **Fechar**. Em APIs antigas o acesso local segue implícito via `INTERNET` e nada é
+pedido. Se negar, conceda manualmente em **Configurações > Apps > AniDeck > Permissões >
+Dispositivos próximos (rede local)**; com USB/depuração também funciona
+`adb shell pm grant com.ravileal.anideck android.permission.ACCESS_LOCAL_NETWORK`.
 
 ## Android — emulador e rede
 
@@ -306,16 +331,19 @@ adb shell am start -n com.ravileal.anideck/.MainActivity   # ou: android-build.s
 
 # celular Android arm64 com depuração USB ligada
 adb devices
-adb install -r AniDeck-0.1.1-android-debug.apk   # asset da release client-v0.1.1
+adb uninstall com.ravileal.anideck              # se tinha 0.1.1/0.1.0 e o ícone ficou em cache
+adb install -r AniDeck-0.1.2-android-debug.apk   # asset da release client-v0.1.2
 ```
 
-O asset atual é `AniDeck-0.1.1-android-debug.apk` (APK universal debug `arm64-v8a` + `x86_64`,
-256.691.225 B, sha256 `e499db323f1f1ae9224a9517ebec231c96520f4d8822298e8a1cc7c4caf72308`, ícone
-oficial do AniDeck, URL `http://anideck.ravipc-cachy.local/` embutida; exige o DNS local da LAN e
-HTTP cleartext habilitado só no build debug) e `AniDeck-0.1.1-android-debug.apk.sha256`; a release
-é `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.1` (prerelease). A release
-anterior `client-v0.1.0` continua com `AniDeck-0.1.0-android-debug.apk` (URL
-`http://192.168.1.12/`, ícone default do Tauri).
+O asset atual é `AniDeck-0.1.2-android-debug.apk` (APK universal debug `arm64-v8a` + `x86_64`,
+256.671.062 B, sha256 `ffaa875141833bd18fea9c3d7748e57d35188381f04c4a70897d510cfe11df40`, ícone
+adaptativo oficial com fundo `#0B1422` + `roundIcon`, permissão `ACCESS_LOCAL_NETWORK` pedida em
+runtime, URL `http://anideck.ravipc-cachy.local/` embutida; exige o DNS local da LAN e HTTP
+cleartext habilitado só no build debug) e `AniDeck-0.1.2-android-debug.apk.sha256`; a release é
+`https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.2` (prerelease). A release
+`client-v0.1.1` continua com `AniDeck-0.1.1-android-debug.apk` (mesma URL DNS local, ícone com
+fundo branco e sem pedido de permissão em runtime); `client-v0.1.0` continua com
+`AniDeck-0.1.0-android-debug.apk` (URL `http://192.168.1.12/`, ícone default do Tauri).
 
 Ao terminar os testes: `bash client/scripts/android-setup.sh emulator-stop` e confira
 `pgrep -af qemu-system` vazio. Não deixe emulador rodando.
@@ -339,8 +367,11 @@ Ao terminar os testes: `bash client/scripts/android-setup.sh emulator-stop` e co
   prova visual/HLS precisa de emulador com KVM ou celular real. Detalhes e logs na spec 73.
 - **Assinatura:** debug usa a keystore de debug do Gradle (`~/.android/debug.keystore`); release
   exige keystore própria fora do repo (fora do escopo).
-- **Validação no aparelho (0.1.1):** a release `client-v0.1.1` foi provada por conteúdo do APK
-  (ícone e URL embutidos, ABIs, manifest); HLS/player, clipboard e screenshot visual não foram
-  validados em celular real nem em emulador nesta frente (limitação TCG/WebView da spec 73). O
-  nome `anideck.ravipc-cachy.local` precisa resolver para o host na rede do aparelho; sem esse
-  DNS o shell cai na tela de erro/reload da WebView.
+- **Validação no aparelho (0.1.2):** a release `client-v0.1.2` foi provada por conteúdo do APK
+  (manifest com `ACCESS_LOCAL_NETWORK` e `roundIcon`, dex com o fluxo runtime de request/reload,
+  fundo adaptativo `#0B1422`, XMLs round/launcher, URL embutida nas duas ABIs, ABIs/versão) e
+  `android-verify.sh` falha no APK 0.1.1 e passa no 0.1.2; o diálogo de permissão, o reload em
+  tela e o ícone no launcher real ainda dependem de validação no celular do operador (limitação
+  TCG/WebView da spec 73; emulador não foi iniciado). O nome `anideck.ravipc-cachy.local` precisa
+  resolver para o host na rede do aparelho; sem esse DNS o shell cai na tela de erro/reload da
+  WebView. HLS/player, clipboard e screenshot visual seguem não validados em aparelho real.

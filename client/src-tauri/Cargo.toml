@@ -1,6 +1,6 @@
 [package]
 name = "anideck-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "AniDeck Linux desktop shell"
 edition = "2021"
 

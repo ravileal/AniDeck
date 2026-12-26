@@ -483,3 +483,23 @@ Spec: `spec/77-android-icon-dns.md`
   - Prova: `bash -n` nos 5 scripts Android exit 0; `npm run test:url` 12 passed (novo `accepts_lan_dns_hostname_with_hyphens`); `git diff --check` limpo; `pnpm -s format:check` exit 0; `node scripts/gate.sh` exit 0 `GATE: PASS` 8/10 steps; README, spec 73 e spec 77 atualizados com números medidos
 - [done] Step 7: Commits explícitos, merge ff-only na `main`, push `main`, tag `client-v0.1.1`, release com APK+sha256, limpar worktree/branch
   - Prova: commit `b4ecf3ae feat(client): add AniDeck Android icons and DNS-local 0.1.1 release` (17 caminhos explícitos); merge ff-only `main` `c399c920..b4ecf3ae`, push `origin main`; `git ls-remote origin refs/heads/main 'refs/tags/client-v0.1.1*'` = `b4ecf3aeb13d6492c112e14561766e3b7cebba66` em ambos; `gh release view client-v0.1.1` = prerelease `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.1`, `targetCommitish b4ecf3ae`, assets `AniDeck-0.1.1-android-debug.apk` (256.691.225 B, digest `sha256:e499db32...`) e `.sha256`; `client-v0.1.0` e `latest` intocadas; worktree/branch local removidas; `pgrep -af qemu-system` vazio
+
+# APK Android 0.1.2: permissão de rede local em runtime + ícone adaptativo corrigido (spec 78)
+
+Spec: `spec/78-android-local-network-icon.md`
+
+## Plan
+- [done] Step 1: Criar worktree `anideck-android-local-network`/branch `fix/android-local-network`, spec 78 e este plano
+  - Prova: worktree em `/home/ravi/projects/.worktrees/anideck-android-local-network` sobre `2e61d1fd`; `spec/78-android-local-network-icon.md` criado
+- [done] Step 2: Corrigir `android-icons.sh` (background do canto da arte `#0B1422`, `ic_launcher_round.xml` adaptativo) e adicionar `android-verify.sh` com regressão medida no APK 0.1.1
+  - Prova: `android-verify.sh` no APK 0.1.1 exit 1 com 9 falhas (fundo `#ffffffff`, sem round/roundIcon, dex sem ACCESS_LOCAL_NETWORK/retryWebViewLoad/métodos únicos do fluxo/diálogo, versão); `gen/android` PASS; `bash -n` exit 0
+- [done] Step 3: Criar template `client/android/MainActivity.kt.template` + `android-patch.sh` (permissão runtime API 37/Android 16 com fallback, diálogo de negação, reload após concessão) e manifest (ACCESS_LOCAL_NETWORK + roundIcon), integrando em `android-build.sh init`/`build`
+  - Prova: `gen/android` apagado + `init` + `build` (25 s) compilou o Kotlin e preservou patch/ícones; `android-verify.sh` PASS; hash agregado `09cc8e6a...` igual antes/depois de `init` repetido; patch idempotente
+- [done] Step 4: Subir versão do client para 0.1.2 (`package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`)
+  - Prova: `0.1.2` nos cinco arquivos; `npm run test:url` 12 passed
+- [done] Step 5: Buildar APK debug universal com `ANIDECK_URL=http://anideck.ravipc-cachy.local/` e provar APK (manifesto, dex com request/reload, background `#0B1422`, roundIcon, URL embutida, ABIs, versão, tamanho, sha256)
+  - Prova: `android-verify.sh` no APK PASS; APK 256.671.062 B, sha256 `ffaa875141833bd18fea9c3d7748e57d35188381f04c4a70897d510cfe11df40`, versionCode 1002/versionName 0.1.2, ABIs arm64-v8a+x86_64, URL 1× em cada lib; cópia `client/dist/` + `.sha256` conferida
+- [done] Step 6: Atualizar docs/spec 73/spec 78/TODO, rodar `bash -n`, `node scripts/gate.sh`, `pnpm -s format:check`, `git diff --check`, `npm run test:url`
+  - Prova: `bash -n`/`git diff --check`/`format:check` exit 0, `GATE: PASS` (8/10, player/visual pulados), `test:url` 12 passed; Result com números medidos e limitação de aparelho explícita
+- [pending] Step 7: Commits explícitos, reviewer read-only, merge ff-only na `main`, push `main`, tag/release `client-v0.1.2` (prerelease com APK+sha256), limpar worktree/branch e conferir `qemu-system` vazio
+  - Prova: `gh release view client-v0.1.2`, `git ls-remote`, hashes conferidos, releases antigas intactas

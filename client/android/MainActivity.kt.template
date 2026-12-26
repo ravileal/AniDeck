@@ -1,0 +1,169 @@
+package {{PACKAGE}}
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.webkit.WebView
+import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AlertDialog
+
+// Android 17 (API 37) gates local network access behind the ACCESS_LOCAL_NETWORK runtime
+// permission (NEARBY_DEVICES group). Some updated Android 16 builds also expose/enforce it, so
+// detect platform support via PackageManager instead of gating only on SDK_INT; on older
+// platforms local access stays implicit through INTERNET and no prompt is shown.
+private const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+private const val LOCAL_NETWORK_MIN_API = 37
+
+class MainActivity : TauriActivity() {
+  private var appWebView: WebView? = null
+  private var localNetworkSupported = false
+  private var hadLocalNetworkPermission = true
+  private var permissionRequestInFlight = false
+  private var permissionRequestedThisRun = false
+  private var openedSettingsForPermission = false
+  private var permissionDialog: AlertDialog? = null
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+    localNetworkSupported = isLocalNetworkPermissionSupported()
+    hadLocalNetworkPermission = hasLocalNetworkPermission()
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    appWebView = webView
+    if (localNetworkSupported && hasLocalNetworkPermission() && !hadLocalNetworkPermission) {
+      hadLocalNetworkPermission = true
+      retryWebViewLoad()
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    if (!localNetworkSupported) return
+    if (hasLocalNetworkPermission()) {
+      if (!hadLocalNetworkPermission) {
+        hadLocalNetworkPermission = true
+        dismissPermissionDialog()
+        retryWebViewLoad()
+      }
+      openedSettingsForPermission = false
+      return
+    }
+    hadLocalNetworkPermission = false
+    if (openedSettingsForPermission) {
+      openedSettingsForPermission = false
+      showLocalNetworkPermissionDialog()
+      return
+    }
+    if (!permissionRequestedThisRun) {
+      window.decorView.post { requestLocalNetworkPermissionIfNeeded() }
+    } else if (!permissionRequestInFlight && permissionDialog?.isShowing != true) {
+      window.decorView.post { showLocalNetworkPermissionDialog() }
+    }
+  }
+
+  private fun isLocalNetworkPermissionSupported(): Boolean {
+    if (Build.VERSION.SDK_INT >= LOCAL_NETWORK_MIN_API) return true
+    return try {
+      packageManager.getPermissionInfo(LOCAL_NETWORK_PERMISSION, 0)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  private fun hasLocalNetworkPermission(): Boolean {
+    if (!localNetworkSupported) return true
+    return checkSelfPermission(LOCAL_NETWORK_PERMISSION) == PackageManager.PERMISSION_GRANTED
+  }
+
+  private fun requestLocalNetworkPermissionIfNeeded() {
+    if (!localNetworkSupported || hasLocalNetworkPermission() || permissionRequestInFlight) return
+    if (isFinishing || isDestroyed) return
+    permissionRequestedThisRun = true
+    permissionRequestInFlight = true
+    try {
+      requestPermissions(arrayOf(LOCAL_NETWORK_PERMISSION)) { granted ->
+        permissionRequestInFlight = false
+        if (granted == true) {
+          hadLocalNetworkPermission = true
+          dismissPermissionDialog()
+          retryWebViewLoad()
+        } else {
+          hadLocalNetworkPermission = false
+          showLocalNetworkPermissionDialog()
+        }
+      }
+    } catch (_: Exception) {
+      permissionRequestInFlight = false
+      showLocalNetworkPermissionDialog()
+    }
+  }
+
+  private fun retryWebViewLoad() {
+    val view = appWebView ?: return
+    view.post {
+      val target = view.url
+      if (!target.isNullOrBlank() &&
+        (target.startsWith("http://") || target.startsWith("https://"))
+      ) {
+        view.loadUrl(target)
+      } else {
+        view.reload()
+      }
+    }
+  }
+
+  private fun showLocalNetworkPermissionDialog() {
+    if (isFinishing || isDestroyed) return
+    if (permissionDialog?.isShowing == true) return
+    permissionDialog = AlertDialog.Builder(this)
+      .setTitle("Permissão de rede local necessária")
+      .setMessage(
+        "O AniDeck precisa acessar a rede local (Wi-Fi) para conectar ao servidor " +
+          "http://anideck.ravipc-cachy.local/. Sem essa permissão não é possível carregar a " +
+          "biblioteca. No Android 17+, conceda em Configurações > Apps > AniDeck > " +
+          "Permissões > Dispositivos próximos (rede local)."
+      )
+      .setPositiveButton("Abrir configurações") { _, _ ->
+        openedSettingsForPermission = true
+        val intent = Intent(
+          Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+          Uri.fromParts("package", packageName, null)
+        )
+        if (runCatching { startActivity(intent) }.isFailure) {
+          openedSettingsForPermission = false
+          Toast.makeText(
+            this,
+            "Abra Configurações > Apps > AniDeck > Permissões > Dispositivos próximos.",
+            Toast.LENGTH_LONG
+          ).show()
+        }
+      }
+      .setNeutralButton("Tentar novamente") { _, _ ->
+        permissionRequestedThisRun = false
+        window.decorView.post { requestLocalNetworkPermissionIfNeeded() }
+      }
+      .setNegativeButton("Fechar") { _, _ ->
+        Toast.makeText(
+          this,
+          "Sem permissão de rede local, o AniDeck não consegue conectar.",
+          Toast.LENGTH_LONG
+        ).show()
+      }
+      .setCancelable(false)
+      .create()
+    permissionDialog?.show()
+  }
+
+  private fun dismissPermissionDialog() {
+    permissionDialog?.dismiss()
+    permissionDialog = null
+  }
+}

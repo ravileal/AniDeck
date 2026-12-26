@@ -326,3 +326,33 @@ Executado na worktree `anideck-android-icon-dns`, branch `feat/android-icon-dns`
 - **Release:** tag `client-v0.1.1` e prerelease
   `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.1` com
   `AniDeck-0.1.1-android-debug.apk` + `.sha256`; `client-v0.1.0`, `latest` e v1.x intocadas.
+
+## Result — follow-up 0.1.2: permissão de rede local em runtime + ícone adaptativo (2026-12-26)
+
+Branch `fix/android-local-network` (worktree `anideck-android-local-network`), spec completa em
+`spec/78-android-local-network-icon.md`.
+
+- **Permissão runtime:** `client/android/MainActivity.kt.template` + `client/scripts/android-patch.sh`
+  instalam um `MainActivity` próprio em `gen/android` (antes só `enableEdgeToEdge(); super.onCreate()`),
+  que detecta suporte a `ACCESS_LOCAL_NETWORK` (`SDK_INT >= 37` ou `getPermissionInfo`), chama o
+  pedido em runtime via `WryActivity.requestPermissions` após `onResume`, recarrega a URL ao
+  conceder (direto ou ao voltar de Configurações) e mostra diálogo de negação com Abrir
+  configurações/Tentar novamente/Fechar; manifest ganha `uses-permission ACCESS_LOCAL_NETWORK` e
+  `android:roundIcon`. O patch roda em `android-build.sh init` (inclusive ramo existente) e
+  `build`. Causa do erro: APK 0.1.1 `targetSdk 37` sem pedido em runtime, dex sem o fluxo.
+- **Ícone:** `android-icons.sh` agora grava o fundo derivado do canto da arte (`#0B1422`), gera
+  `ic_launcher.xml` **e** `ic_launcher_round.xml` adaptativos; 0.1.1 tinha `#ffffffff` e nenhum
+  `roundIcon`/XML round. `android-verify.sh` falha no 0.1.1 (9 itens) e passa no novo APK e em
+  `gen/android`; hash dos assets patcheados estável antes/depois de `init` repetido.
+- **APK 0.1.2:** `client/dist/AniDeck-0.1.2-android-debug.apk` **256.671.062 B**, sha256
+  **`ffaa875141833bd18fea9c3d7748e57d35188381f04c4a70897d510cfe11df40`**, versionCode `1002`,
+  versionName `0.1.2`, `com.ravileal.anideck`, ABIs `arm64-v8a`/`x86_64`, targetSdk 37, manifest
+  com `ACCESS_LOCAL_NETWORK` e `roundIcon`, dex com `retryWebViewLoad`/texto do diálogo, recursos
+  com `#ff0b1422` e XMLs adaptativos round/launcher, URL
+  `ANIDECK_URLhttp://anideck.ravipc-cachy.local/` 1× em cada lib. Build fresco a partir de
+  `gen/android` apagado: `init` + `build` 25 s.
+- **Validações:** `bash -n` exit 0, `git diff --check` limpo, `pnpm -s format:check` exit 0,
+  `node scripts/gate.sh` `GATE: PASS`, `npm run test:url` 12 passed. Emulador não iniciado
+  (`pgrep` sem qemu); diálogo/reload/ícone no launcher real ficam para o celular do operador.
+- **Release:** prerelease `client-v0.1.2` com `AniDeck-0.1.2-android-debug.apk` + `.sha256`;
+  `client-v0.1.0`, `client-v0.1.1`, `latest` e v1.x intocadas.
