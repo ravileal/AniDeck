@@ -26,6 +26,10 @@ playwright-report/
 # Runtime / sandbox data (never committed)
 /infra/sandbox/data/
 
+# Tauri client generated/build output
+/client/src-tauri/gen/
+/client/src-tauri/target/
+
 # Logs and OS noise
 *.log
 .DS_Store

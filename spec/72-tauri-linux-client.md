@@ -70,4 +70,34 @@ offline, sem reescrever UI. Alvo único: Linux desktop (`.deb` e/ou AppImage). A
 
 ## Result (executor, 2026-12-25)
 
-_(preenchido ao final)_
+- **A1 build:** `cd client && npm run build` → exit 0 em **86 s** (57,67 s de compilação Rust
+  release, Tauri CLI 2.13.1, Rust 1.101.0). Artefatos em `/var/tmp/cargo-target/release/` (o
+  `~/.cargo/config.toml` do host aponta `target-dir` para lá): binário `anideck-desktop`
+  11.329.264 bytes; `.deb` `AniDeck_0.1.0_amd64.deb` 3.137.414 bytes (2,99 MiB); AppImage
+  `AniDeck_0.1.0_amd64.AppImage` 113.441.272 bytes (108,19 MiB). Cópias ignoradas pelo git em
+  `client/dist/`. `target/` (3,2 GB) limpo ao final com `cargo clean`.
+- **A2 config:** `cd client && npm run test:url` → `7 passed (7)`: default
+  `http://192.168.1.12:8482/` (rota `/`), precedência `ANIDECK_URL` > `desktop.json` > default,
+  env vazia cai no arquivo, env inválida cai no default (não no arquivo), rejeita esquema não
+  http/https, URL sem host e userinfo `user:pass@`; avisos não ecoam a URL crua.
+- **A3 smoke:** `client/scripts/smoke.sh` → exit 0 para o binário release: servidor local recebeu
+  `GET /smoke.html UA=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 ...`, screenshot
+  `1400x900` com pixel de fundo `#123456` e texto `ANIDECK SMOKE OK` visível. AppImage passou o
+  mesmo smoke com `APPIMAGE_EXTRACT_AND_RUN=1` (exit 0, mesmo UA/pixel).
+- **A4 gate:** `node scripts/gate.sh` na worktree → exit 0 em 93 s, `GATE: PASS`, 8/10 passos
+  verdes (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test:
+  105 arquivos / 1578 testes); player-contract pulado (player down) e visual pulado (`VISUAL` não
+  definido). `.prettierignore` ganhou `client/package-lock.json` e `client/src-tauri/gen/`;
+  `.gitignore` ganhou `client/src-tauri/gen/` e `client/src-tauri/target/`.
+- **Toolchain/libs:** rustup minimal em `~/.cargo`/`~/.rustup` (custo: `~/.rustup` 1,2 GB,
+  `~/.cargo/bin` 24 MB; `~/.cargo/registry` já tinha ~1,2 GB antes do build e foi a 1,4 GB com os
+  crates do Tauri); `@tauri-apps/cli@2.13.1` em `client/node_modules` (21 MB). Nenhum pacote de
+  sistema instalado: host CachyOS (Arch) já tinha `webkit2gtk-4.1` 2.54.3, `libsoup3` 3.8.1,
+  `gtk3` 3.24.52, `librsvg` 2.63.4, `openssl` 4.1.0 e `base-devel`; `patchelf`/`dpkg` não foram
+  necessários.
+- **A5 commits:** commits locais com paths explícitos na branch `feat/tauri-linux-client`; sem
+  push, merge, deploy ou tag; `webos/`, `scripts/events.json`, `provision.yaml`, `VERSION`,
+  workflows, nginx e serviços intocados.
+- **A6 não coberto:** HLS/liveplay e a página real do AniDeck não foram validados (servidor de
+  produção `192.168.1.12:8482` inacessível daqui e sandbox parado); instalação do `.deb`,
+  assinatura, auto-update e reprodução de codecs no WebKitGTK ficam de fora.

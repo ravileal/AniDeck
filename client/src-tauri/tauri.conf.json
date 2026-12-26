@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AniDeck",
+  "version": "0.1.0",
+  "identifier": "com.ravileal.anideck",
+  "build": {
+    "frontendDist": "../web"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "category": "Video",
+    "shortDescription": "AniDeck desktop shell",
+    "longDescription": "Thin Tauri 2 shell that loads the remote AniDeck web app and its bundled liveplay player.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"]
+  }
+}

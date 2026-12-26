@@ -3,6 +3,8 @@ dist
 coverage
 .nx
 pnpm-lock.yaml
+client/package-lock.json
+client/src-tauri/gen/
 *.md
 LICENSE
 CHANGELOG.md

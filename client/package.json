@@ -1,0 +1,15 @@
+{
+  "name": "anideck-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AniDeck Linux desktop shell (Tauri 2) loading the remote AniDeck web app",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build",
+    "build:deb": "tauri build --bundles deb",
+    "test:url": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}
