@@ -722,10 +722,12 @@
 @media (max-width: 640px) {
   .tv-logs {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-content: start;
     gap: 12px;
     height: auto;
     min-height: 100%;
-    padding: 8px 16px calc(24px + env(safe-area-inset-bottom));
+    padding: 12px 16px calc(148px + env(safe-area-inset-bottom));
     overflow-x: hidden;
     overflow-y: auto;
   }
@@ -738,6 +740,8 @@
     gap: 12px;
     padding: 16px;
     overflow: visible;
+    height: auto;
+    min-height: 0;
   }
 
   .tv-logs-title {
@@ -784,14 +788,16 @@
   .tv-logs-field--search {
     width: 100%;
     max-width: none;
+    flex: 0 0 auto;
   }
 
   .tv-logs-panel {
-    min-height: 45vh;
+    min-height: 0;
   }
 
   .tv-logs-list {
-    min-height: 45vh;
+    min-height: 180px;
+    max-height: 36vh;
     padding: 10px 12px;
     font-size: 13px;
   }

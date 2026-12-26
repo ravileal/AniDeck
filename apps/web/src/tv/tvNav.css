@@ -635,6 +635,19 @@
     grid-column: 1 / span 2;
   }
 
+  /* Logs/config on phone: no search field in the top bar; bottom pill handles navigation. */
+  .tv-topnav--logs .tv-topnav-field {
+    display: none;
+  }
+
+  .tv-topnav--logs .tv-topnav-left {
+    gap: 8px;
+  }
+
+  .tv-topnav--logs .tv-topnav-brand {
+    display: none;
+  }
+
   /* Non-home screens keep the compact top bar's icon-only destinations. */
   .tv-topnav-item {
     height: 44px;
@@ -688,10 +701,11 @@
     pointer-events: auto;
   }
 
-  /* The home shelf and the detail pages on the phone: floating glass bottom pill, three stacked
+  /* The home shelf, detail pages and logs on the phone: floating glass bottom pill, three stacked
      tabs (icon + label), 16px from the edges. */
   .tv-topnav--home .tv-topnav-items,
-  .tv-topnav--detail .tv-topnav-items {
+  .tv-topnav--detail .tv-topnav-items,
+  .tv-topnav--logs .tv-topnav-items {
     position: fixed;
     right: 16px;
     bottom: calc(16px + env(safe-area-inset-bottom));
@@ -716,7 +730,8 @@
   }
 
   .tv-topnav--home .tv-topnav-item,
-  .tv-topnav--detail .tv-topnav-item {
+  .tv-topnav--detail .tv-topnav-item,
+  .tv-topnav--logs .tv-topnav-item {
     flex: 1 1 0;
     flex-direction: column;
     justify-content: center;
@@ -730,7 +745,8 @@
   }
 
   .tv-topnav--home .tv-topnav-label,
-  .tv-topnav--detail .tv-topnav-label {
+  .tv-topnav--detail .tv-topnav-label,
+  .tv-topnav--logs .tv-topnav-label {
     display: inline;
     font-size: 12px;
     line-height: 1.1;
@@ -739,7 +755,9 @@
   .tv-topnav--home .tv-topnav-icon,
   .tv-topnav--home .tv-topnav-icon svg,
   .tv-topnav--detail .tv-topnav-icon,
-  .tv-topnav--detail .tv-topnav-icon svg {
+  .tv-topnav--detail .tv-topnav-icon svg,
+  .tv-topnav--logs .tv-topnav-icon,
+  .tv-topnav--logs .tv-topnav-icon svg {
     width: 20px;
     height: 20px;
   }
@@ -747,19 +765,22 @@
   /* «Where I am» on the phone: a quiet pill-less tab with a gradient glyph, gradient word and
      gradient underline — the focus block of light stays the opposite signal. */
   .tv-topnav--home .tv-topnav-item[data-current='true'],
-  .tv-topnav--detail .tv-topnav-item[data-current='true'] {
+  .tv-topnav--detail .tv-topnav-item[data-current='true'],
+  .tv-topnav--logs .tv-topnav-item[data-current='true'] {
     background: transparent;
     box-shadow: none;
     color: var(--text);
   }
 
   .tv-topnav--home .tv-topnav-item[data-current='true'] .tv-topnav-icon,
-  .tv-topnav--detail .tv-topnav-item[data-current='true'] .tv-topnav-icon {
+  .tv-topnav--detail .tv-topnav-item[data-current='true'] .tv-topnav-icon,
+  .tv-topnav--logs .tv-topnav-item[data-current='true'] .tv-topnav-icon {
     color: var(--tv-brand-from);
   }
 
   .tv-topnav--home .tv-topnav-item[data-current='true'] .tv-topnav-label,
-  .tv-topnav--detail .tv-topnav-item[data-current='true'] .tv-topnav-label {
+  .tv-topnav--detail .tv-topnav-item[data-current='true'] .tv-topnav-label,
+  .tv-topnav--logs .tv-topnav-item[data-current='true'] .tv-topnav-label {
     background: var(--tv-brand-grad);
     -webkit-background-clip: text;
     background-clip: text;
@@ -767,7 +788,8 @@
   }
 
   .tv-topnav--home .tv-topnav-item[data-current='true']::after,
-  .tv-topnav--detail .tv-topnav-item[data-current='true']::after {
+  .tv-topnav--detail .tv-topnav-item[data-current='true']::after,
+  .tv-topnav--logs .tv-topnav-item[data-current='true']::after {
     bottom: 5px;
     width: 22px;
   }
@@ -776,7 +798,9 @@
   .tv-topnav--home .tv-topnav-item:focus,
   .tv-topnav--home .tv-topnav-item:focus-visible,
   .tv-topnav--detail .tv-topnav-item:focus,
-  .tv-topnav--detail .tv-topnav-item:focus-visible {
+  .tv-topnav--detail .tv-topnav-item:focus-visible,
+  .tv-topnav--logs .tv-topnav-item:focus,
+  .tv-topnav--logs .tv-topnav-item:focus-visible {
     background: var(--text);
     color: var(--bg);
   }
@@ -784,14 +808,18 @@
   .tv-topnav--home .tv-topnav-item:focus .tv-topnav-icon,
   .tv-topnav--home .tv-topnav-item:focus-visible .tv-topnav-icon,
   .tv-topnav--detail .tv-topnav-item:focus .tv-topnav-icon,
-  .tv-topnav--detail .tv-topnav-item:focus-visible .tv-topnav-icon {
+  .tv-topnav--detail .tv-topnav-item:focus-visible .tv-topnav-icon,
+  .tv-topnav--logs .tv-topnav-item:focus .tv-topnav-icon,
+  .tv-topnav--logs .tv-topnav-item:focus-visible .tv-topnav-icon {
     color: var(--bg);
   }
 
   .tv-topnav--home .tv-topnav-item:focus .tv-topnav-label,
   .tv-topnav--home .tv-topnav-item:focus-visible .tv-topnav-label,
   .tv-topnav--detail .tv-topnav-item:focus .tv-topnav-label,
-  .tv-topnav--detail .tv-topnav-item:focus-visible .tv-topnav-label {
+  .tv-topnav--detail .tv-topnav-item:focus-visible .tv-topnav-label,
+  .tv-topnav--logs .tv-topnav-item:focus .tv-topnav-label,
+  .tv-topnav--logs .tv-topnav-item:focus-visible .tv-topnav-label {
     background: none;
     color: var(--bg);
   }

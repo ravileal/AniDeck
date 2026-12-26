@@ -3,6 +3,7 @@ import type { AnimePreviewDTO } from '../../api/types';
 import { BookmarkPlusIcon, EyeIcon } from '../../shared/icons';
 import type { PreviewActionIcon } from './previewActions';
 import { LibraryIcon } from '../components/TvRailIcons';
+import { ArrowLeftIcon } from '../logs/LogsIcons';
 import { TvLoading } from '../TvLoading';
 import type { TvFocusApi, TvStopMap } from '../useTvFocus';
 
@@ -159,9 +160,9 @@ export function PreviewBackPill({
       aria-label="Voltar"
     >
       <span className="tv-preview-voltar-glyph" data-tv-preview-voltar-glyph aria-hidden="true">
-        ←
+        <ArrowLeftIcon />
       </span>
-      Voltar
+      <span className="tv-preview-voltar-label">Voltar</span>
     </button>
   );
 }

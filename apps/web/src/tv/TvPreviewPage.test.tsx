@@ -824,7 +824,7 @@ describe('S64 Voltar pill', () => {
 
     // POSITIVO: a pill existe com glifo e texto, antes do grupo de ações no documento.
     const pill = screen.getByRole('button', { name: 'Voltar' });
-    expect(pill.textContent).toContain('←');
+    expect(pill.querySelector('.tv-preview-voltar-glyph svg')).not.toBeNull();
     expect(pill.textContent).toContain('Voltar');
     const actions = document.querySelector('.tv-preview-actions');
     expect(actions).not.toBeNull();
