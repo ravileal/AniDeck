@@ -5,7 +5,8 @@
   "description": "AniDeck Linux desktop shell (Tauri 2) loading the remote AniDeck web app",
   "scripts": {
     "tauri": "tauri",
-    "build": "tauri build",
+    "build": "bash scripts/build-linux.sh",
+    "build:appimage": "bash scripts/build-linux.sh --bundles appimage",
     "build:deb": "tauri build --bundles deb",
     "test:url": "cargo test --manifest-path src-tauri/Cargo.toml"
   },

@@ -15,6 +15,9 @@ client/
     icons/                  # PNGs RGBA derivados do ícone do webos
   web/index.html            # página de fallback embutida (não é o app)
   scripts/smoke.sh          # smoke real sob xvfb-run (HTTP + screenshot)
+  scripts/build-linux.sh    # build Linux (deb + AppImage com GStreamer mínimo)
+  scripts/gstreamer-plugins.list  # lista única dos plugins embutidos no AppImage
+  scripts/appimage-hls-smoke.sh   # prova HLS/MSE no AppImage sem plugins do host
 ```
 
 ## URL do servidor (runtime, sem segredo)
@@ -43,39 +46,90 @@ ANIDECK_URL=http://192.168.1.12:8482/ /var/tmp/cargo-target/release/anideck-desk
 ## Pré-requisitos (Linux)
 
 Ambiente medido: CachyOS (Arch-based), Node 26.13.1, Rust 1.101.0 (rustup minimal em `~/.cargo` e
-`~/.rustup`), Tauri CLI 2.13.1 via npm. Bibliotecas de sistema já presentes (pacotes Arch):
-`webkit2gtk-4.1`, `libsoup3`, `gtk3`, `librsvg`, `openssl`, `base-devel` (gcc/make/pkg-config).
-Nenhum pacote extra foi instalado; `patchelf`/`dpkg` não foram necessários porque o bundler do
-Tauri gerou o `.deb` e baixou as ferramentas do AppImage sozinho.
+`~/.rustup`), Tauri CLI 2.13.1 via npm. Bibliotecas de sistema: `webkit2gtk-4.1`, `libsoup3`,
+`gtk3`, `librsvg`, `openssl`, `base-devel` (gcc/make/pkg-config).
 
-Em Debian/Ubuntu os nomes equivalentes são `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`,
-`libsoup-3.0-dev`, `librsvg2-dev`, `libssl-dev`, `build-essential`.
+Para o build do AppImage com GStreamer embutido (spec 75) o host precisa dos **plugins** GStreamer
+e de `patchelf` (o bundler do Tauri usa o plugin `linuxdeploy-plugin-gstreamer`). Pacotes usados
+neste host (Arch/CachyOS, GStreamer 1.28.10-2, `patchelf` 0.19.3-1.1):
+
+```bash
+sudo pacman -S gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad \
+  gst-plugins-ugly patchelf
+# Debian/Ubuntu equivalentes:
+# sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+#   gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly patchelf
+```
+
+O AppImage final **não** depende desses plugins no host de destino: o build copia o subconjunto
+de `scripts/gstreamer-plugins.list` + `gst-plugin-scanner` para dentro do AppDir. O `.deb` e o
+binário cru continuam usando o GStreamer do sistema (o `.deb` não declara os plugins além de
+`libwebkit2gtk-4.1-0`/`libgtk-3-0`).
 
 ## Build
 
 ```bash
 cd client
-npm install              # instala @tauri-apps/cli 2.13.1 em client/node_modules
-npm run build            # tauri build -> binário release + .deb + AppImage
-npm run build:deb        # só o .deb
+npm ci                   # instala @tauri-apps/cli 2.13.1 em client/node_modules
+npm run build            # scripts/build-linux.sh -> binário release + .deb + AppImage
+npm run build:appimage   # só o AppImage (mesmo staging GStreamer)
+npm run build:deb        # só o .deb (usa GStreamer do host em runtime)
 npm run test:url         # cargo test do resolvedor de URL (8 testes)
 ```
 
+`npm run build` chama `scripts/build-linux.sh`, que lê `scripts/gstreamer-plugins.list`, valida
+`patchelf` e os plugins/scanner do host, monta o staging em
+`${XDG_CACHE_HOME:-$HOME/.cache}/anideck-gstreamer-bundle` (fora do repo), exporta
+`GSTREAMER_PLUGINS_DIR`/`GSTREAMER_HELPERS_DIR` e roda `tauri build` com
+`bundle.linux.appimage.bundleMediaFramework: true`. Overrides: `ANIDECK_GST_STAGE`,
+`ANIDECK_GST_PLUGINS_DIR`, `ANIDECK_GST_HELPERS_DIR`. Se faltar plugin, o script falha indicando o
+pacote do host.
+
 O `~/.cargo/config.toml` deste host redireciona o `target-dir` para `/var/tmp/cargo-target`; por
-isso os artefatos aparecem lá, não em `client/src-tauri/target/`. Saída medida:
+isso os artefatos aparecem lá, não em `client/src-tauri/target/`. Saída medida (spec 75):
 
 | artefato | caminho | tamanho |
 | --- | --- | --- |
-| binário release | `/var/tmp/cargo-target/release/anideck-desktop` | 11 MB |
-| `.deb` | `/var/tmp/cargo-target/release/bundle/deb/AniDeck_0.1.0_amd64.deb` | 3.0 MiB |
-| AppImage | `/var/tmp/cargo-target/release/bundle/appimage/AniDeck_0.1.0_amd64.AppImage` | 109 MiB |
+| binário release | `/var/tmp/cargo-target/release/anideck-desktop` | 10,75 MiB (11.275.616 B) |
+| `.deb` | `/var/tmp/cargo-target/release/bundle/deb/AniDeck_0.1.0_amd64.deb` | 2,98 MiB (3.122.896 B) |
+| AppImage | `/var/tmp/cargo-target/release/bundle/appimage/AniDeck_0.1.0_amd64.AppImage` | 115,23 MiB (120.822.264 B) |
 
-Build completo medido: 86 s (57,7 s de compilação Rust release; o resto é empacotamento e
-download das ferramentas do AppImage na primeira vez). O `.deb` instala
-`/usr/bin/anideck-desktop`, ícones hicolor e `AniDeck.desktop`, e declara
+O AppImage anterior (sem plugins) tinha 108,17 MiB (113.420.792 B); o custo medido do GStreamer
+mínimo é **+7,06 MiB** (7.401.472 B). Build completo medido: 105 s (58,42 s de compilação Rust
+release). O `.deb` instala `/usr/bin/anideck-desktop`, ícones hicolor, `AniDeck.desktop` e
+`/usr/lib/AniDeck/gstreamer-1.0/libgsttauriasset.so`, e declara
 `Depends: libwebkit2gtk-4.1-0, libgtk-3-0`. O pacote não foi instalado no sistema. Uma cópia
-ignorada pelo git do binário e dos dois pacotes do último build fica em `client/dist/` (o
-`target/` do Cargo foi limpo depois da medição).
+ignorada pelo git do binário e dos dois pacotes do último build fica em `client/dist/`.
+
+### GStreamer embutido no AppImage
+
+São **19 plugins** da lista `scripts/gstreamer-plugins.list`: no staging antes do
+`linuxdeploy`/`patchelf` somam **3.193.320 B**; no AppDir final, após `patchelf`, somam
+**3.638.803 B**. Com o `libgsttauriasset.so` (208.129 B) que o Tauri adiciona são **20 `.so`
+= 3.846.932 B** em `usr/lib/gstreamer-1.0/`. Em `usr/lib/gstreamer1.0/gstreamer-1.0/` ficam
+`gst-plugin-scanner` (19.609 B) + `gst-ptp-helper` (514.057 B) = **533.666 B** (no staging os
+2 helpers somam 521.928 B antes do `patchelf`):
+
+- **gstreamer (core):** `coreelements` (`appsink`/`appsrc`/`fakesink`/`typefind`), `playback`
+  (`playbin`/`uridecodebin`), `typefindfunctions`.
+- **gst-plugins-base:** `app`, `audioconvert`, `audioresample`, `videoconvertscale`, `alsa`,
+  `subparse`.
+- **gst-plugins-good:** `autodetect` (`autoaudiosink`/`autovideosink`), `isomp4` (`qtdemux`),
+  `audioparsers` (`aacparse`), `pulseaudio`, `audiofx` (`scaletempo`), `volume`.
+- **gst-plugins-bad:** `videoparsersbad` (`h264parse`), `openh264` (`openh264dec`), `subenc`
+  (`webvttenc`).
+- **gst-plugins-ugly:** `faad` (`faad`, decoder AAC).
+
+Fora da lista ficam `libgstlibav.so` (stack FFmpeg ~35 MB) e o resto do diretório do host (200
+arquivos); o decode H.264/AAC usa `openh264dec`/`faad`. O `linuxdeploy` embute também as libs de
+suporte novas (`libgstcodecparsers`, `libgstriff`, `libgstrtp`, `libopenh264`, `libfaad`,
+`libpulse`/`libpulsecommon`, `libopus`, `libsndfile`, `libFLAC`, etc.). Libs base do sistema
+seguem o excludelist do `linuxdeploy` e continuam no host (glibc, `libX11`/xcb, `libdrm`,
+`libasound`, `libstdc++`), como no AppImage anterior. O hook
+`apprun-hooks/linuxdeploy-plugin-gstreamer.sh` aponta `GST_PLUGIN_SYSTEM_PATH_1_0`,
+`GST_PLUGIN_PATH_1_0`, `GST_PLUGIN_SCANNER_1_0`, `GST_PTP_HELPER_1_0` e
+`GST_REGISTRY_REUSE_PLUGIN_SCANNER=no` para dentro do AppDir; o `AppRun` do linuxdeploy os
+sourceia antes do `AppRun.wrapped`.
 
 ## Smoke real
 
@@ -91,14 +145,52 @@ tira screenshot do X virtual (`import`) e confere o pixel de fundo (`magick`). D
 `/smoke.html` com UA `AppleWebKit/605.1.15`, screenshot `1400x900`, pixel `#123456`. O AppImage
 também passou o mesmo smoke com `APPIMAGE_EXTRACT_AND_RUN=1` (sem FUSE neste host).
 
+### Smoke HLS/MSE do AppImage (spec 75)
+
+```bash
+cd client
+ANIDECK_APPIMAGE=dist/AniDeck_0.1.0_amd64.AppImage \
+  HLS_SMOKE_OUT=/tmp/opencode/anideck-hls-smoke bash scripts/appimage-hls-smoke.sh
+# binário cru / .deb: usa os plugins do host (precisa de gst-plugins-good etc.)
+ANIDECK_BIN=dist/anideck-desktop ANIDECK_HLS_NEUTRALIZE=0 \
+  HLS_SMOKE_OUT=/tmp/opencode/anideck-hls-raw bash scripts/appimage-hls-smoke.sh
+```
+
+`appimage-hls-smoke.sh` gera um HLS fMP4 local com `ffmpeg` (H.264 High/AAC 48 kHz, 4 s,
+`testsrc2`), serve uma página de probe e roda o alvo sob `xvfb-run` com
+`GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent`, `GST_PLUGIN_PATH=/nonexistent`,
+`GST_PLUGIN_SCANNER_1_0=/nonexistent` etc. Quando `unshare -rm true` funciona (default
+`ANIDECK_HLS_NEUTRALIZE=1`), monta um `tmpfs` vazio sobre cada diretório de plugins existente do
+host dentro do namespace do filho (inclui multiarch `/usr/lib/*-linux-gnu*/gstreamer-1.0` e
+`gstreamer1.0`), então os plugins do host ficam invisíveis. O log/relatório diferencia
+`hide_host=1 (unshare -rm ativo)` de `hide_host=0 (unshare -rm indisponível; somente env)`.
+Exige:
+`MediaSource.isTypeSupported('video/mp4;codecs="avc1.42E01E"')` / `avc1.64001f` /
+`audio/mp4;codecs="mp4a.40.2"` = true, `Hls.isSupported()` = true (mesmo predicado do hls.js
+1.7.4 do liveplay), append real de `init.mp4` + segmentos `.m4s` em `SourceBuffer`, `play()`
+resolvido, `currentTime` avançando, `readyState >= 2`, sem `GStreamer element ... not found` nem
+crash/assertion no log. Artefatos em `HLS_SMOKE_OUT`: `result.json` (POST da página), `app.log`,
+`access.log`, `isolation.log` e `screenshot.png`. Depende de `xvfb-run`, `python3`, `ffmpeg` com `libx264`+`aac`,
+ImageMagick (`import`/`magick`) e, opcionalmente, `unshare` de user namespace. O AppImage
+com FUSE bloqueado usa `APPIMAGE_EXTRACT_AND_RUN=1` por padrão. A prova medida do AppImage novo
+com plugins do host neutralizados passou (exit 0); o AppImage anterior falha com
+`GStreamer element appsink not found`; binário cru e `.deb` extraído passam no host com
+`gst-plugins-good` instalado e falham quando os plugins do host são escondidos. Rodar o binário
+cru com `ANIDECK_HLS_NEUTRALIZE=1` falha (depende dos plugins do host).
+
 ## Linux — não coberto / riscos
 
-- **HLS/player não validado**: não havia servidor AniDeck acessível daqui
-  (`http://192.168.1.12:8482/health` recusou conexão e o sandbox estava parado), então só a
-  página local foi carregada. A reprodução H.264/AAC no WebKitGTK depende dos plugins GStreamer
-  do sistema; o `.deb` não os declara além de `libwebkit2gtk-4.1-0`/`libgtk-3-0`.
+- **HLS/player validado por probe local, não pelo player de produção**: a prova de HLS/MSE usa
+  HLS fMP4 gerado por ffmpeg, `MediaSource` do WebKitGTK e o mesmo predicado `Hls.isSupported()`
+  do hls.js 1.7.4; o player real (`/player`) não foi acionado contra produção para não gravar
+  progresso nem baixar torrents. Fluxos de UI do liveplay, tradução e legendas não foram
+  exercitados ponta a ponta.
+- **GStreamer no `.deb`/binário cru**: dependem dos plugins do host (o `.deb` não os declara além
+  de `libwebkit2gtk-4.1-0`/`libgtk-3-0`; em host sem `gst-plugins-good` o HLS falha). O AppImage
+  embute o conjunto mínimo de 19 plugins + scanner e não usa plugins do host; libs base do sistema
+  (`glibc`, X11/xcb, `libdrm`, `libasound`, etc.) continuam vindo do host.
 - **Assinatura/empacotamento**: sem assinatura, sem repositório apt, sem auto-update; AppImage
-  grande (~109 MiB) por embutir bibliotecas; em sistemas sem FUSE pode exigir
+  grande (~115 MiB) por embutir bibliotecas; em sistemas sem FUSE pode exigir
   `APPIMAGE_EXTRACT_AND_RUN=1`.
 - **Escopo**: sem IPC/Tauri JS API exposta à página remota, sem front offline, sem Android.
 

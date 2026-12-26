@@ -433,3 +433,29 @@ Spec: `spec/74-settings-backdrop.md`
   - Prova: `tv.spec.ts` 4/4 viewports PASS; `logs.spec.ts@1920` 3/3 PASS; `tv-season@1920` boxes idênticos (só contagem offToken branco +1 pré-existente, camada com border 0/token bg); falhas pré-existentes nomeadas em `/tv/anilist`, `/tv/series` e `/nao-existe`; baseline e tolerâncias intocados
 - [done] Step 7: Validar contra `web-design-guidelines` e commitar com paths explícitos
   - Prova: camada `aria-hidden`, sem foco/handlers/texto, `pointer-events: none`, sem animação/overflow; prints 1920 revisados; commit local com paths explícitos (sem push/merge/deploy)
+
+# AppImage Linux autocontido para HLS/MSE (plugins GStreamer + scanner, spec 75)
+
+Spec: `spec/75-appimage-gstreamer.md`
+
+## Plan
+- [done] Step 1: Investigar empacotamento Tauri 2.13.1, AppRun/AppDir e versões GStreamer; registrar plano/spec
+  - Evidência: `spec/75` criado; `spec 75` + esta seção; host `gst-plugins-good` instalado com registro em `/tmp/opencode/appimage-gst-evidence/host-packages.log`
+- [done] Step 2: Implementar lista mínima de plugins (`client/scripts/gstreamer-plugins.list`), `client/scripts/build-linux.sh` e `bundleMediaFramework` no `tauri.conf.json`
+  - Prova: `bash -n` OK; `npm run build` em 105 s gerou AppImage 120.822.264 B (115,23 MiB; +7,06 MiB vs 113.420.792 B anterior), `.deb` 3.122.896 B, binário 11.275.616 B; staging 19 plugins 3.193.320 B + helpers 521.928 B; AppDir final 19 plugins 3.638.803 B + `libgsttauriasset.so` 208.129 B (20 `.so` = 3.846.932 B), scanner 19.609 B + ptp-helper 514.057 B (533.666 B); `ldd`/`patchelf` sem lib GStreamer/GLib/codec/Pulse fora do AppDir
+- [done] Step 3: Implementar `client/scripts/appimage-hls-smoke.sh` (probe local + HLS fMP4 ffmpeg + plugins do host neutralizados)
+  - Prova: GREEN no AppImage novo (exit 0; isTypeSupported avc1.42E01E/64001f/mp4a.40.2 true, Hls true, currentTime 0,471952→1,275649, readyState 4, sem erro GStreamer; log/JSON/screenshot); RED no AppImage anterior (exit 1, appsink/autoaudiosink not found); binário cru e `.deb` extraído exit 0 com host e binário cru exit 1 neutralizado; evidências em `/tmp/opencode/appimage-gst-evidence/`
+- [done] Step 4: Atualizar `client/README.md`, Result da spec 75 e evidências
+  - Prova: README com pré-requisito/build/plugins/tamanho/smoke/riscos; Result com números medidos; `client/dist/` atualizado com AppImage, `.deb` e binário (ignorados)
+- [done] Step 5: Validações finais e commits locais explícitos
+  - Prova: `bash -n` OK; `PATH="$HOME/.cargo/bin:$PATH" npm run test:url` 8 passed; `node scripts/gate.sh` `GATE: PASS`; `pnpm -s format:check` OK; `git diff --check` limpo; smoke base no AppImage novo PASS (pixel `#123456`); commits locais com paths explícitos; sem push/merge/deploy/tag
+
+
+## Follow-up reviewer (spec 75, HEAD ae622620)
+
+- [done] Step 6 (P2): Corrigir detecção de `hide_host` em `client/scripts/appimage-hls-smoke.sh` para testar `unshare -rm true` (sem caminho fixo), filtrar diretórios existentes no `isolate.sh` (globs multiarch) e diferenciar no log/relatório `hide_host=1` ativo vs `hide_host=0` indisponível
+  - Prova: `bash -n` OK; smoke no AppImage existente com unshare real exit 0, `hide_host=1 (unshare -rm ativo)`, `isTypeSupported` true, `currentTime` 0,470586→1,274257, `readyState=4`, screenshot 1400x900; PATH simulado com `unshare` fake (aceita `-rm true`, falha no probe antigo `sh -c mount /usr/lib/gstreamer-1.0`): exit 0 `hide_host=1`; `unshare` fake fail: exit 0 `hide_host=0 (unshare -rm indisponível; somente env)`; `isolation.log` salvo em `HLS_SMOKE_OUT`; evidências `p2-real-unshare`, `p2-fake-unshare-ok`, `p2-fake-unshare-fail` em `/tmp/opencode/appimage-gst-evidence/`
+- [done] Step 7 (P3): Separar números de staging vs AppDir após `patchelf` em `spec/75-appimage-gstreamer.md`, `client/README.md` e `TODO.md` (staging 19 plugins 3.193.320 B / helpers 521.928 B; AppDir 19 plugins 3.638.803 B / 20 `.so` 3.846.932 B / helpers 533.666 B)
+  - Prova: medição `stat` no staging (`~/.cache/anideck-gstreamer-bundle`) e no AppDir (`/var/tmp/cargo-target/release/bundle/appimage/AniDeck.AppDir`): staging 19 `.so` 3.193.320 B / helpers 521.928 B; AppDir 19 `.so` 3.638.803 B / 20 `.so` 3.846.932 B / helpers 533.666 B; valores corrigidos em `spec/75`, `client/README.md` e `TODO.md`
+- [done] Step 8: Validações finais e commit local explícito sem push/merge/tag
+  - Prova: `bash -n` OK; `git diff --check` limpo; `pnpm -s format:check` OK; `PATH="$HOME/.cargo/bin:$PATH" npm run test:url` 8 passed; código do app não mudou (gate dispensado conforme pedido); novo commit local com paths explícitos; sem push/merge/tag
