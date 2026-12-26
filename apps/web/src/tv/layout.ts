@@ -1,3 +1,5 @@
+import { createContext, useContext, useEffect, useState } from 'react';
+
 /** Layout modes for TV/web screens. */
 export const TV_LAYOUTS = {
   /** Desktop/TV base layout (default). */
@@ -18,6 +20,35 @@ export const TV_BREAKPOINTS = {
   wideMax: 1280,
 } as const;
 
-export function isMobileLayout(width: number): boolean {
-  return width <= TV_BREAKPOINTS.mobileMax;
+export function resolveTvLayout(width: number): TvLayout {
+  return width <= TV_BREAKPOINTS.mobileMax ? TV_LAYOUTS.mobile : TV_LAYOUTS.desktop;
 }
+
+export function isMobileLayout(width: number): boolean {
+  return resolveTvLayout(width) === TV_LAYOUTS.mobile;
+}
+
+const TvLayoutContext = createContext<TvLayout>(TV_LAYOUTS.desktop);
+
+export function useTvLayout(): TvLayout {
+  return useContext(TvLayoutContext);
+}
+
+export function useTvLayoutValue(): TvLayout {
+  const [layout, setLayout] = useState<TvLayout>(() => {
+    if (typeof window === 'undefined') return TV_LAYOUTS.desktop;
+    return resolveTvLayout(window.innerWidth);
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onChange = () => setLayout(resolveTvLayout(window.innerWidth));
+    onChange();
+    window.addEventListener('resize', onChange);
+    return () => window.removeEventListener('resize', onChange);
+  }, []);
+
+  return layout;
+}
+
+export const TvLayoutProvider = TvLayoutContext.Provider;
