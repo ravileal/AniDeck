@@ -371,3 +371,34 @@ Spec: `spec/72-tauri-linux-client.md`
   - Prova: `GATE: PASS`; `format:check` exit 0; Result com números medidos
 - [pending] Step 7: Commits locais com paths explícitos e limpeza de `target/`
   - Prova: `git log --oneline main..HEAD`; `git status --short` limpo; sem push/merge/deploy/tag
+
+# Tauri 2 Android client — setup reproduzível do host e scripts (spec 73)
+
+Spec: `spec/73-tauri-android-client.md`
+
+## Plan
+- [done] Step 1: Criar worktree/branch `feat/tauri-android-setup` a partir de `55682092` e registrar este plano
+  - Prova: worktree `/home/ravi/projects/.worktrees/anideck-tauri-android` na branch `feat/tauri-android-setup` (`git log --oneline -1` = `55682092`); seção adicionada ao `TODO.md`
+- [done] Step 2: Escrever `spec/73-tauri-android-client.md` (objetivo arm64, escopo, owner paths, decisão do emulador x86_64 sem KVM, aceite verificável, riscos)
+  - Prova: `spec/73-tauri-android-client.md` criado com decisão ABI `arm64-v8a` + `x86_64`, AVD x86_64 API 35 sem KVM (`-no-accel`/`swiftshader_indirect`), critérios A1–A5/B1–B5 e riscos
+- [done] Step 3: Implementar `client/scripts/android-env.sh`, `client/scripts/android-setup.sh` (status/install/jdk/rust/avd-create/emulator-start/emulator-stop) e `client/scripts/android-build.sh` (init/build/apk/install/launch), idempotentes e sem segredo
+  - Prova: `bash -n` exit 0 nos três scripts; `client/scripts/android-setup.sh status` local exit 0; `android-setup.sh rust`/`jdk` exit 0 só lendo estado existente; `android-build.sh build`/`init` sem client falham exit 1 com mensagem clara
+- [done] Step 4: Criar `client/README.md` com seção Android e adicionar entradas de artefatos Android ao `.gitignore`
+  - Prova: README com pré-requisitos, subcomandos, URL/IP do AniDeck, `adb install -r`, aviso cleartext/clipboard/HLS; `.gitignore` com `client/src-tauri/target/`, saídas Gradle, `local.properties`, `*.apk`/`*.aab`/`*.keystore`
+- [done] Step 5: Validar `bash -n`, `git diff --check`, `pnpm -s format:check` e `node scripts/gate.sh` (`GATE: PASS`)
+  - Prova: `bash -n` exit 0 nos 3 scripts; `git diff --check` limpo; `pnpm -s format:check` exit 0 (`All matched files use Prettier code style!`); `node scripts/gate.sh` exit 0 `GATE: PASS` 8/10 steps (domain 7 files/51 tests, event-hub 6/39, indexers 29+1 skipped/832+1, api 199+1 skipped/2439+1, web 105/1578); `pgrep -af qemu-system` vazio; install/avd/emulator não executados por esta frente
+- [in progress] Step 6: Commits locais com paths explícitos na branch `feat/tauri-android-setup`, preencher Result da spec
+  - Prova: `git log --oneline 55682092..HEAD`; `git status --short` limpo; sem push/merge/deploy/tag; nenhum emulador deixado rodando
+
+## Próximo passo — gerar/rodar APK debug (bloqueado até o client da spec 72 estar na branch)
+
+- [pending] Step A: Integrar o client Tauri (`client/package.json`, `client/src-tauri/`) da branch `feat/tauri-linux-client` e resolver a fonte de URL no Android (default `http://192.168.1.12:8482/` ou override de build)
+  - Prova: `client/src-tauri/tauri.conf.json` e `client/package.json` presentes; `client/scripts/android-build.sh init` exit 0 com `gen/android` criado
+- [pending] Step B: Rodar `client/scripts/android-setup.sh install` no host (toolchain do outro subagente) e conferir `status` sem `not installed`
+  - Prova: `status` mostra cmdline-tools, plataforma, build-tools, NDK, emulator, system image, JDK 17–21 e alvos Rust Android
+- [pending] Step C: Buildar APK debug universal com `arm64-v8a` + `x86_64` via `client/scripts/android-build.sh build`
+  - Prova: APK encontrado em `client/src-tauri/gen/android/app/build/outputs/apk/`; `unzip -l` contém `lib/arm64-v8a/libanideck_lib.so` e `lib/x86_64/libanideck_lib.so`; tamanho e tempo medidos
+- [pending] Step D: Subir AVD headless (`android-setup.sh avd-create` + `emulator-start`), instalar com `adb install -r` e abrir (`android-build.sh launch`)
+  - Prova: `adb shell pm list packages | grep com.ravileal.anideck`; `adb shell pidof com.ravileal.anideck` não vazio; `adb exec-out screencap -p` salvo com a tela do AniDeck; log HTTP do servidor AniDeck registra o GET da WebView; `emulator-stop` ao final e nenhum processo `qemu-system` restante
+- [pending] Step E: Validar HLS/player e URL HTTP LAN no WebView Android (cleartext/network security config, clipboard) e registrar achados
+  - Prova: achados medidos no emulador (playback HLS e cópia) com correção/limitação documentada na spec 73/74
