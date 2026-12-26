@@ -1,6 +1,7 @@
 //! Runtime URL resolution for the thin desktop shell.
 //!
-//! Precedence: `ANIDECK_URL` > `~/.config/anideck/desktop.json` (`{"url": "..."}`) > default.
+//! Precedence: `ANIDECK_URL` > `~/.config/anideck/desktop.json` (`{"url": "..."}`) > build-time
+//! `ANIDECK_URL` (Android) > default.
 //! Only `http`/`https` URLs with a host and no userinfo are accepted; anything else warns and
 //! falls back to the default.
 
@@ -35,10 +36,14 @@ fn url_from_config(config_text: &str) -> Result<String, String> {
 }
 
 /// Pure resolver used by the binary and by unit tests.
-/// `env_url` is `Some` when the variable exists (even if empty); `config_text` is the file body
-/// and `config_label` is the resolved config path shown in warnings.
-pub fn resolve(
+/// Precedence: runtime `ANIDECK_URL` env > `~/.config/anideck/desktop.json` >
+/// build-time `ANIDECK_URL` (`option_env!`, used on Android where runtime env/config are absent)
+/// > default. `env_url`/`build_url` are `Some` when the variable exists (even if empty);
+/// `config_text` is the file body and `config_label` is the resolved config path shown in
+/// warnings.
+pub fn resolve_sources(
     env_url: Option<&str>,
+    build_url: Option<&str>,
     config_text: Option<&str>,
     config_label: &str,
 ) -> (String, Vec<String>) {
@@ -67,8 +72,32 @@ pub fn resolve(
         };
     }
 
+    if let Some(raw) = build_url.filter(|v| !v.trim().is_empty()) {
+        return match validate_url(raw) {
+            Ok(url) => (url.to_string(), warnings),
+            Err(reason) => {
+                warnings.push(format!(
+                    "ANIDECK_URL de build rejeitada ({reason}); usando default"
+                ));
+                (default(), warnings)
+            }
+        };
+    }
+
     (default(), warnings)
 }
+
+/// Resolver without a build-time URL (Linux desktop path and legacy tests).
+pub fn resolve(
+    env_url: Option<&str>,
+    config_text: Option<&str>,
+    config_label: &str,
+) -> (String, Vec<String>) {
+    resolve_sources(env_url, None, config_text, config_label)
+}
+
+/// Value of `ANIDECK_URL` captured when the Rust crate was compiled, if any.
+pub const BUILD_URL: Option<&str> = option_env!("ANIDECK_URL");
 
 #[cfg(test)]
 mod tests {
@@ -157,5 +186,52 @@ mod tests {
         assert!(validate_url("http://host:8482/").is_ok());
         assert!(validate_url("javascript:alert(1)").is_err());
         assert!(validate_url("http://").is_err());
+    }
+
+    #[test]
+    fn build_url_is_used_on_android_when_runtime_sources_absent() {
+        let (url, warnings) = resolve_sources(
+            None,
+            Some("http://10.0.2.2/"),
+            None,
+            DEFAULT_LABEL,
+        );
+        assert_eq!(url, "http://10.0.2.2/");
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn runtime_env_and_config_take_precedence_over_build_url() {
+        let (url, _) = resolve_sources(
+            Some("http://127.0.0.1:8481"),
+            Some("http://10.0.2.2/"),
+            Some(r#"{"url":"http://other:9000"}"#),
+            DEFAULT_LABEL,
+        );
+        assert_eq!(url, "http://127.0.0.1:8481/");
+        let (url, _) = resolve_sources(
+            None,
+            Some("http://10.0.2.2/"),
+            Some(r#"{"url":"http://other:9000"}"#),
+            DEFAULT_LABEL,
+        );
+        assert_eq!(url, "http://other:9000/");
+    }
+
+    #[test]
+    fn invalid_build_url_warns_and_falls_back_to_default() {
+        let (url, warnings) = resolve_sources(
+            None,
+            Some("ftp://host"),
+            None,
+            DEFAULT_LABEL,
+        );
+        assert_eq!(url, DEFAULT_URL);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("ANIDECK_URL"));
+        assert!(!warnings[0].contains("ftp://"));
+        let (url, warnings) = resolve_sources(None, Some("   "), None, DEFAULT_LABEL);
+        assert_eq!(url, DEFAULT_URL);
+        assert!(warnings.is_empty());
     }
 }

@@ -157,7 +157,7 @@ cmd_status() {
   if android_is_kvm_available; then
     echo "kvm:         available (/dev/kvm)"
   else
-    echo "kvm:         unavailable (emulator will use -no-accel)"
+    echo "kvm:         unavailable (emulator will use TCG, -accel off)"
   fi
   echo "ANDROID_HOME: $ANDROID_HOME"
   if [ -x "$sdkman" ]; then
@@ -287,8 +287,10 @@ cmd_emulator_start() {
   if android_is_kvm_available; then
     echo "emulator: KVM disponível; usando aceleração"
   else
-    args+=(-no-accel)
-    echo "emulator: KVM ausente; usando -no-accel (boot lento)"
+    args+=(-accel off)
+    # Emulator 37+ refuses software TCG unless this opt-in is set (no KVM on this host).
+    export ANDROID_I_WANT_MY_TCG=yes
+    echo "emulator: KVM ausente; usando TCG (-accel off, ANDROID_I_WANT_MY_TCG=yes; boot lento)"
   fi
   echo "emulator: iniciando $ANIDECK_ANDROID_AVD headless (log=$log)"
   nohup "$emulator" "${args[@]}" >"$log" 2>&1 &

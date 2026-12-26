@@ -15,7 +15,8 @@
 #   ANIDECK_ANDROID_BOOT_TIMEOUT        seconds to wait for boot (default: 900, no-KVM is slow)
 #   ANIDECK_ANDROID_TOOLCHAIN           local JDK/tool dir (default: ~/.local/share/anideck-android)
 #   ANIDECK_ANDROID_STATE               pid/log dir (default: ~/.cache/anideck-android)
-#   JAVA_HOME                           preferred JDK (must be 17..21 to be used)
+#   JAVA_HOME                           preferred JDK (must be 17..21 with javac to be used)
+#   ANIDECK_ANDROID_AVD                 override the AVD name (e.g. anideck_nodev_api35)
 
 ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 export ANDROID_HOME
@@ -80,24 +81,28 @@ android_java_major() {
   echo "$major"
 }
 
-# Echoes the first JDK 17..21 found (Tauri Gradle supports 17-21; host default here is 27).
+# Echoes the first full JDK (javac present) 17..21 found; Tauri Gradle needs a JDK, not a JRE.
+# Host default java is 27; /usr/lib/jvm/java-21-openjdk is JRE-only on this host, so the local
+# Temurin 21 at ~/.local/share/jdk21 is checked too (see android-env.sh header).
 android_find_jdk() {
   local candidate major
   for candidate in \
     "${JAVA_HOME:-}" \
+    "$HOME/.local/share/jdk21" \
     "$ANIDECK_ANDROID_TOOLCHAIN/jdk-17" \
     "/usr/lib/jvm/java-21-openjdk" \
     "/usr/lib/jvm/java-17-openjdk" \
     "/usr/lib/jvm/java-21-openjdk-amd64" \
     "/usr/lib/jvm/java-17-openjdk-amd64"; do
     [ -n "$candidate" ] || continue
+    [ -x "$candidate/bin/javac" ] || continue
     major="$(android_java_major "$candidate/bin/java" 2>/dev/null || true)"
     case "$major" in
       17|18|19|20|21) echo "$candidate"; return 0 ;;
     esac
   done
-  if command -v java >/dev/null 2>&1; then
-    candidate="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+  if command -v javac >/dev/null 2>&1; then
+    candidate="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
     major="$(android_java_major "$candidate/bin/java" 2>/dev/null || true)"
     case "$major" in
       17|18|19|20|21) echo "$candidate"; return 0 ;;

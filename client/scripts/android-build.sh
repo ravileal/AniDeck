@@ -168,7 +168,7 @@ cmd_init() {
   check_toolchain
   record_env init
   if [ -d "$CLIENT_DIR/src-tauri/gen/android" ] && [ "${ANIDECK_ANDROID_REINIT:-0}" != "1" ]; then
-    echo "android init: $CLIENT_DIR/src-tauri/gen/android já existe; pulando (use ANDIDECK_ANDROID_REINIT=1 para recriar)"
+    echo "android init: $CLIENT_DIR/src-tauri/gen/android já existe; pulando (use ANIDECK_ANDROID_REINIT=1 para recriar)"
     return 0
   fi
   (cd "$CLIENT_DIR" && CI=1 "$TAURI_BIN" android init --ci --skip-targets-install)

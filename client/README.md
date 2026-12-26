@@ -10,7 +10,8 @@ client/
   src-tauri/
     Cargo.toml              # tauri 2.13.1, tauri-build 2.8.1
     tauri.conf.json         # bundle deb + appimage, ícones, frontendDist de fallback
-    src/main.rs             # cria a janela com WebviewUrl::External(url)
+    src/lib.rs              # run() da janela + mobile_entry_point (Android)
+    src/main.rs             # chama anideck_lib::run()
     src/url_config.rs       # resolução/validação da URL (com testes)
     icons/                  # PNGs RGBA derivados do ícone do webos
   web/index.html            # página de fallback embutida (não é o app)
@@ -31,12 +32,20 @@ Precedência:
    { "url": "http://192.168.1.12:8482/" }
    ```
 
-3. default `http://192.168.1.12:8482/` (mesmo host do `webos/config.js`).
+3. `ANIDECK_URL` de build (capturada na compilação via `option_env!`, para Android, onde env de
+   runtime e `desktop.json` não existem; ex.: `ANIDECK_URL=http://192.168.1.12/ bash
+   client/scripts/android-build.sh build`);
+4. default `http://192.168.1.12:8482/` (mesmo host do `webos/config.js`).
 
 A rota default é `/`, que hoje é a shelf do modo TV (spec 55); `/tv` redireciona para `/`. A URL
 aceita path/query (ex.: `http://host:8482/play`). Só `http`/`https` com host e sem credenciais
 embutidas (`user:pass@`) são aceitos; valor inválido emite aviso no stderr e cai no default (se
 `ANIDECK_URL` existir e for inválida, não cai no arquivo). Nenhum token/segredo é embutido.
+
+No host atual, o AniDeck de produção responde em `http://192.168.1.12/` (nginx na porta 80; `/health`
+ok, `/` serve o app web), enquanto `http://192.168.1.12:8482/` recusa conexão. O default do shell
+continua `http://192.168.1.12:8482/`; o APK debug da release `client-v0.1.0` foi compilado com
+`ANIDECK_URL=http://192.168.1.12/` embutido nas duas ABIs.
 
 ```bash
 # rodar apontando para outro servidor sem recompilar
@@ -202,13 +211,15 @@ Shell Tauri 2 fino que carrega a URL do servidor AniDeck na WebView; o servidor 
 
 ## Pré-requisitos (Android)
 
-- Host x86_64 (este host roda sem KVM: emulador usa `-no-accel` + `swiftshader_indirect`).
+- Host x86_64 (este host roda sem KVM: emulador usa TCG `-accel off` + `ANDROID_I_WANT_MY_TCG=yes` e GPU `swiftshader_indirect`/`swangle`).
 - `client/` com `npm ci` feito (instala `@tauri-apps/cli` pinada na spec 72).
 - Rust/rustup em `~/.cargo`/`~/.rustup` (os scripts colocam `~/.cargo/bin` no `PATH`).
 - SDK Android, NDK, JDK 17–21, licenças e alvos Rust Android: `android-setup.sh install` resolve
   em `$HOME/Android/Sdk` (ou `ANDROID_HOME`/`ANDROID_SDK_ROOT` se definidos), sem `sudo`.
-- Se o host só tiver JDK incompatível (aqui o default é 27), o script baixa Temurin 17 local em
-  `~/.local/share/anideck-android/jdk-17` ou usa o JDK 21 de `/usr/lib/jvm`.
+- Se o host só tiver JDK incompatível (aqui o default é 27 e o `java-21-openjdk` do sistema é só
+  JRE, sem `javac`), o script aceita um JDK 17–21 completo em `JAVA_HOME`,
+  `~/.local/share/jdk21` (Temurin local deste host), `/usr/lib/jvm` ou baixa Temurin 17 local em
+  `~/.local/share/anideck-android/jdk-17`.
 
 Versões padrão (override por env, ver `android-env.sh`): API 35, build-tools 35.0.1, NDK
 27.3.13750724, system image `system-images;android-35;default;x86_64`, alvos Rust
@@ -241,17 +252,21 @@ diretório; `gen/android/app/build/` e `target/` não são commitados.
 ## Android — emulador e rede
 
 - O AVD é headless (`-no-window -no-audio -no-boot-anim -no-snapshot -gpu
-  swiftshader_indirect`); sem KVM grava `-no-accel` e o boot pode levar vários minutos.
+  swiftshader_indirect`); sem KVM grava `-accel off` com `ANDROID_I_WANT_MY_TCG=yes` (exigido
+  pelo emulator 37+) e o boot pode levar vários minutos. Para usar um AVD já existente:
+  `ANIDECK_ANDROID_AVD=anideck_nodev_api35 bash client/scripts/android-setup.sh emulator-start`.
 - O emulador enxerga o host em `10.0.2.2`; alternativamente `adb reverse tcp:8482 tcp:8482`
   mapeia `127.0.0.1:8482` do emulador para o host.
 - Descubra o IP do host na LAN sem gravar nada no repo:
   `ip -4 route get 1.1.1.1 | awk '{print $7; exit}'` (ou `hostname -I`).
-  O AniDeck de produção responde em `http://<ip-do-host>:8482/` (mesmo host do
-  `webos/config.js`, `192.168.1.12:8482`); o sandbox de dev/teste usa a porta `8481` do loopback.
-- O shell da spec 72 resolve `ANIDECK_URL` > `~/.config/anideck/desktop.json` > default
-  `http://192.168.1.12:8482/`. No Android essas fontes de desktop não existem; enquanto a fonte
-  Android não for definida (spec 73/74), o app cai no default de LAN. Use o IP do host ou, no
-  emulador, `adb reverse`/`10.0.2.2`.
+  O AniDeck de produção neste host responde em `http://192.168.1.12/` (nginx na porta 80); a
+  porta `8482` referida pelo `webos/config.js` e pelo default do shell não está ouvindo aqui. O
+  sandbox de dev/teste usa a porta `8481` do loopback.
+- O shell resolve `ANIDECK_URL` (runtime) > `~/.config/anideck/desktop.json` > `ANIDECK_URL` de
+  build (`option_env!`) > default `http://192.168.1.12:8482/`. No Android o override de build é a
+  fonte de URL: compile com `ANIDECK_URL=http://192.168.1.12/` (produção neste host),
+  `ANIDECK_URL=http://10.0.2.2/` (host pelo emulador) ou omita para o default de LAN. A URL fica
+  embutida no APK; para trocar, recompile.
 - **Nunca** grave token, senha ou segredo no repo, no `desktop.json` versionado ou no APK; se o
   servidor exigir credencial, injete em runtime fora do repositório.
 
@@ -260,27 +275,38 @@ diretório; `gen/android/app/build/` e `target/` não são commitados.
 ```bash
 # emulador (depois de emulator-start)
 adb devices                       # deve listar emulator-5554 device
-adb install -r client/src-tauri/gen/android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r client/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 # ou: bash client/scripts/android-build.sh install
 adb shell am start -n com.ravileal.anideck/.MainActivity   # ou: android-build.sh launch
 
 # celular Android arm64 com depuração USB ligada
 adb devices
-adb install -r <caminho-do-apk-debug>
+adb install -r AniDeck-0.1.0-android-debug.apk   # asset da release client-v0.1.0
 ```
+
+O asset da release é `AniDeck-0.1.0-android-debug.apk` (APK universal debug com URL de produção
+`http://192.168.1.12/` embutida) e `AniDeck-0.1.0-android-debug.apk.sha256`; a release é
+`https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.0` (prerelease).
 
 Ao terminar os testes: `bash client/scripts/android-setup.sh emulator-stop` e confira
 `pgrep -af qemu-system` vazio. Não deixe emulador rodando.
 
 ## Android — avisos (HTTP LAN, clipboard, HLS)
 
-- **HTTP cleartext:** Android 9+ bloqueia HTTP por padrão. Para URL LAN em `http://`, o
-  `AndroidManifest.xml` gerado em `client/src-tauri/gen/android/app/src/main/` precisa de
-  `android:usesCleartextTraffic="true"` (debug/teste) ou de um `network_security_config` restrito
-  ao IP do AniDeck. Prefira `https` quando houver; nunca deixe cleartext em release.
+- **HTTP cleartext:** Android 9+ bloqueia HTTP por padrão. O template gerado pelo Tauri 2.13.1
+  já traz `android:usesCleartextTraffic="${usesCleartextTraffic}"` com placeholder `true` só no
+  build `debug` e `false` no `release` (`gen/android/app/build.gradle.kts`). Para release, use
+  `https` ou um `network_security_config` restrito; nunca deixe cleartext em release.
 - **Clipboard:** `navigator.clipboard` só existe em contexto seguro (`https` ou `localhost`);
   em `http://<ip-lan>` a WebView nega e o fallback de cópia do app web (spec 59) é o caminho.
 - **HLS/codecs:** o WebView Android (Chromium) usa MSE; H.264/AAC tendem a funcionar, HEVC e
   legendas/live cues variam por aparelho/imagem. Validar playback e cópia no emulador/celular.
+- **Emulador sem KVM (TCG):** o WebView 124 do AVD x86_64 API 35 crasha o renderer com `SIGTRAP`
+  em `libwebviewchromium.so+0x17971cc` (verificação de checksum do snapshot V8 sob TCG), de forma
+  determinística em `swiftshader_indirect`/`swangle`, 2/4 cores e com `--no-sandbox`,
+  `--disable-features=AndroidSurfaceControl,WebViewSurfaceControl` ou
+  `--js-flags=--no-verify-snapshot-checksum`. O app instala, abre (`pid`/`topResumed`) e a WebView
+  faz o GET HTTP na URL (200), mas a tela fica branca e o renderer/app morrem ~40–60 s depois;
+  prova visual/HLS precisa de emulador com KVM ou celular real. Detalhes e logs na spec 73.
 - **Assinatura:** debug usa a keystore de debug do Gradle (`~/.android/debug.keystore`); release
   exige keystore própria fora do repo (fora do escopo).
