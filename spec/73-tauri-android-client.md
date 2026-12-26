@@ -212,3 +212,81 @@ nesta branch (`client/package.json`/`client/src-tauri/` não existem em `5568209
   `android-build.sh init`), decidir a fonte de URL no Android, rodar `install`/`avd-create`/
   `emulator-start`, buildar APK debug universal `arm64-v8a`+`x86_64`, `adb install -r`, abrir e
   capturar screenshot/log HTTP (B1–B5).
+
+## Result — follow-up APK debug, emulador e release (2026-12-26)
+
+Operador autorizou explicitamente, para esta frente, merge ff-only dos commits na `main`, push
+`origin main`, tag `client-v0.1.0` e prerelease GitHub com o APK debug (sobrescreve o
+"sem push/merge/deploy/tag" das frentes anteriores). A branch `feat/tauri-android-build` foi
+rebaseada sobre a `main` atual (`d91b2b68`, preservando `f32a9f70` e o merge do AppImage) antes
+do push; sem force push e sem mover a tag `latest` ou releases v1.x.
+
+- **Código/scripts:** `client/src-tauri/Cargo.toml` ganhou `[lib] anideck_lib` com
+  `staticlib/cdylib/rlib`; novo `client/src-tauri/src/lib.rs` com `run()` e
+  `#[cfg_attr(mobile, tauri::mobile_entry_point)]`; `main.rs` só chama `anideck_lib::run()`.
+  `url_config.rs` resolve `ANIDECK_URL` runtime > `desktop.json` > `ANIDECK_URL` de build
+  (`option_env!("ANIDECK_URL")`) > default `http://192.168.1.12:8482/`; `npm run test:url`
+  passou 11 testes. `android-env.sh` exige JDK 17–21 com `javac` e acha o Temurin local
+  `~/.local/share/jdk21` (o Java 21 do sistema é JRE-only e o default é 27);
+  `android-setup.sh emulator-start` usa TCG `-accel off` + `ANDROID_I_WANT_MY_TCG=yes` (emulator
+  37+ recusa TCG sem o opt-in); typo `ANDIDECK_ANDROID_REINIT` corrigido em `android-build.sh`.
+- **Cleartext debug:** o template gerado pelo Tauri 2.13.1 já traz
+  `android:usesCleartextTraffic="${usesCleartextTraffic}"` com placeholder `true` no build debug
+  e `false` no release (`gen/android/app/build.gradle.kts`); nenhuma edição de manifesto foi
+  necessária. Para release futuro, usar https ou network security config restrito.
+- **APK final (URL de produção):** compilado com
+  `ANIDECK_URL=http://192.168.1.12/ bash client/scripts/android-build.sh build`;
+  `client/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`,
+  **256.546.677 B**, sha256
+  **`51d9779bb64de7c5fdb5103d60c1b7ae903f3f517024ce1443f1edd06b4fbe7c`**. Build inicial frio
+  (primeiro APK, URL marcadora `10.0.2.2:8765`) levou **155 s**; rebuild final com URL de
+  produção levou **7 s** incremental (Cargo/Gradle aquecidos) após limpar `outputs/apk`.
+  Gotcha: rebuild incremental com a APK antiga presente gerou 381.377.949 B com um bloco órfão
+  de ~124,8 MB; apagar `gen/android/app/build/outputs/apk` antes do build final restaurou o
+  tamanho normal.
+- **Conteúdo/ABIs:** `lib/arm64-v8a/libanideck_lib.so` 124.457.448 B e
+  `lib/x86_64/libanideck_lib.so` 124.828.096 B; `aapt2 dump badging`:
+  `com.ravileal.anideck`, versionCode `1000`, versionName `0.1.0`, minSdk `24`, targetSdk `37`,
+  `native-code: arm64-v8a x86_64`, launchable `.MainActivity`. Strings das duas libs contêm
+  `ANIDECK_URLhttp://192.168.1.12/` (1 ocorrência cada), provando a URL embutida.
+- **Emulador (sem KVM):** AVD existente `anideck_nodev_api35` (Android 15 x86_64; só há imagem
+  `system-images;android-35;default;x86_64`, então não foi criado outro AVD); boot headless
+  **158 s** com `-gpu swangle -cores 2 -memory 3072 -accel off -no-snapshot` e
+  `ANDROID_I_WANT_MY_TCG=yes` (boot anterior com `swiftshader_indirect` e 4 cores: 247 s).
+  `adb install -r` final: `Success` em **141 s**; `pm list packages` mostra
+  `package:com.ravileal.anideck`. Launch medido: WebView fez `GET /` no nginx em **35 s**; app
+  vivo com `pid=2449` e `topResumedActivity=com.ravileal.anideck/.MainActivity` nos screenshots
+  iniciais. Log do nginx em `03:50:45Z`: `192.168.1.12 - - "GET / HTTP/1.1" 200 966` com UA
+  `Mozilla/5.0 (Linux; Android 15; ... wv) ... Chrome/124.0.6367.219 Mobile Safari/537.36`
+  (segundo launch com cache: 304 em `03:53:35Z`).
+- **Limitação determinística TCG/WebView:** o renderer WebView 124 morre com `SIGTRAP` code
+  128 em `libwebviewchromium.so+0x17971cc` (BuildId `68dabd...`, verificação de checksum do
+  snapshot V8 sob TCG) ~40–60 s após o GET; o app então aborta por
+  `[FATAL:crashpad_client_linux.cc(745)] Render process ...'s crash wasn't handled ...`.
+  Repetiu em `swiftshader_indirect`/4 cores, `swangle`/4 e 2 cores, no WebView shell padrão e com
+  `--no-sandbox`, `--disable-features=AndroidSurfaceControl,WebViewSurfaceControl` ou
+  `--js-flags=--no-verify-snapshot-checksum`; a screenshot capturada antes do crash mostra só o
+  frame branco (`/tmp/opencode/android-final-1.png`). O crash é do WebView do AVD x86_64 sob
+  TCG, não do shell Tauri; prova visual legível e playback HLS/clipboard ficam pendentes de
+  emulador com KVM ou celular real.
+- **URL Android decidida:** neste host o AniDeck de produção é servido pelo nginx em
+  `http://192.168.1.12/` (porta 80; `/health` 200); `http://192.168.1.12:8482/` recusa conexão.
+  O override de build `option_env!("ANIDECK_URL")` foi implementado (TDD: 3 testes novos,
+  `npm run test:url` 11 verdes) e o APK final usa `http://192.168.1.12/`; o default
+  `http://192.168.1.12:8482/` foi mantido para o desktop/LAN.
+- **Critérios:** **B1 PASS** (init/build exit 0, tamanho/tempo medidos); **B2 PASS** (ABIs,
+  package, minSdk/version); **B3 PASS** (emulador headless sem KVM, `adb devices` `emulator-5554
+  device`, install `Success`; `avd-create` não foi necessário); **B4 PARCIAL** (launch, pid,
+  `topResumedActivity` e GET HTTP 200 da WebView com UA Android provados; screenshot legível e
+  logcat sem crash NÃO atingidos pela limitação TCG acima); **B5 PASS** (docs/Result/TODO,
+  validações, commits explícitos, release autorizada e limpeza).
+- **Validações finais:** `bash -n` nos scripts Android exit 0; `git diff --check` limpo;
+  `pnpm -s format:check` exit 0; `PATH="$HOME/.cargo/bin:$PATH" npm run test:url` 11 passed;
+  `node scripts/gate.sh` `GATE: PASS`.
+- **Limpeza:** emulador parado, `pgrep -af qemu-system` vazio, servidor marcador encerrado
+  (porta 8765 fechada), `webview-command-line` removido do emulador.
+- **Release (autorizada):** tag `client-v0.1.0` no commit da `main` publicada que contém estes
+  commits (sobre `d91b2b68`, preservando `f32a9f70`); prerelease
+  `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.0` com assets
+  `AniDeck-0.1.0-android-debug.apk` (256.546.677 B, sha256 acima) e
+  `AniDeck-0.1.0-android-debug.apk.sha256`; tag `latest` e releases v1.x intocadas.
