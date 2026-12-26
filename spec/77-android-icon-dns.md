@@ -143,8 +143,10 @@ na tag flutuante `latest` nem nas releases v1.x.
   registrada na spec 73); HLS/visual em aparelho não validados.
 - **Validações:** `bash -n` nos scripts tocados exit 0; `git diff --check` limpo; `pnpm -s
   format:check` exit 0; `node scripts/gate.sh` `GATE: PASS`.
-- **Release:** merge ff-only na `main`, push `origin main`, tag `client-v0.1.1` no commit
-  publicado e prerelease
+- **Release:** merge ff-only na `main` (`c399c920..b4ecf3ae`), push `origin main`, tag
+  `client-v0.1.1` no commit `b4ecf3aeb13d6492c112e14561766e3b7cebba66` e prerelease
   `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.1` com
-  `AniDeck-0.1.1-android-debug.apk` e `AniDeck-0.1.1-android-debug.apk.sha256`; `client-v0.1.0`,
-  `latest` e releases v1.x intocadas; worktree e branch local removidas.
+  `AniDeck-0.1.1-android-debug.apk` (256.691.225 B, digest GitHub
+  `sha256:e499db323f1f1ae9224a9517ebec231c96520f4d8822298e8a1cc7c4caf72308`) e
+  `AniDeck-0.1.1-android-debug.apk.sha256` (conf. `gh release view`);
+  `client-v0.1.0`, `latest` e releases v1.x intocadas; worktree e branch local removidas.
