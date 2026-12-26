@@ -1,0 +1,30 @@
+/*
+ * Spec 74 — settings backdrop on the TV shell screens.
+ *
+ * Reuses the `/logs` art with blur/distortion and a token-derived scrim. Fixed behind the shell
+ * content (z-index -1), scaled beyond the viewport so the blur never shows a transparent edge, and
+ * pointer-transparent so focus, keyboard and scrolling are untouched. Colours come only from
+ * `--bg` through color-mix; no new literal palette.
+ */
+
+.tv-settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--bg) url('/brand/logs-backdrop.svg') center / cover no-repeat;
+  filter: blur(16px) saturate(1.15);
+  transform: scale(1.08);
+  transform-origin: center;
+}
+
+.tv-settings-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg) 52%, transparent),
+    color-mix(in srgb, var(--bg) 82%, transparent)
+  );
+}

@@ -382,3 +382,23 @@ Spec: `spec/72-tauri-linux-client.md`
   - Prova: `GATE: PASS`, `git diff --check` vazio, `target/` removido
 - [done] Step 4: Commit local com paths explícitos e atualizar evidências
   - Prova: `git log --oneline -1`; `git status --short` limpo; sem push/merge/tag
+
+# Backdrop das Configurações nas telas da TV (spec 74)
+
+Spec: `spec/74-settings-backdrop.md`
+
+## Plan
+- [done] Step 1: Criar worktree/branch, spec 74 e este plano no TODO
+  - Prova: worktree `/home/ravi/projects/.worktrees/anideck-settings-backdrop`, branch `feat/settings-backdrop` a partir de `main`; `spec/74-settings-backdrop.md` criado
+- [done] Step 2: Escrever testes RED (`TvSettingsBackdrop.test.tsx`) para rotas cobertas, loading/vazio/erro, 404, exclusões e CSS
+  - Prova: `TvSettingsBackdrop.test.tsx` com 10 testes (camada em `/`, loading/vazio/erro, `/season`, 404, negativas `/logs`, `TvDetailShell`, `/play`, CSS/componente, determinismo)
+- [done] Step 3: Rodar o teste novo e registrar RED pelos motivos certos
+  - Prova RED: `pnpm -s exec nx test web -- src/tv/TvSettingsBackdrop.test.tsx` → exit 1, `7 failed | 3 passed (10)` (camada ausente nas rotas cobertas; `tvBackdrop.css`/`TvBackdrop.tsx` ausentes)
+- [done] Step 4: Implementar `TvBackdrop.tsx`/`tvBackdrop.css` e integrar em `TvShellPage` (exceto `/logs`)
+  - Prova GREEN: `TvSettingsBackdrop.test.tsx` → `10 passed (10)`; `TvShellPage.tsx` renderiza `<TvBackdrop />` após o splash e só fora de `/logs`
+- [done] Step 5: Rodar focados + `node scripts/gate.sh` + `pnpm -s format:check`
+  - Prova: focados 10 arq./451 testes verdes; `pnpm -s format:check` exit 0; `node scripts/gate.sh` exit 0 `GATE: PASS` (8/10 steps; web `106` arquivos/`1588` testes); `quality-baseline.json` só com `TvShellPage.tsx` `lines` 136/`functionLines` 46
+- [done] Step 6: Rodar `pnpm visual` e tratar baseline se necessário
+  - Prova: `tv.spec.ts` 4/4 viewports PASS; `logs.spec.ts@1920` 3/3 PASS; `tv-season@1920` boxes idênticos (só contagem offToken branco +1 pré-existente, camada com border 0/token bg); falhas pré-existentes nomeadas em `/tv/anilist`, `/tv/series` e `/nao-existe`; baseline e tolerâncias intocados
+- [done] Step 7: Validar contra `web-design-guidelines` e commitar com paths explícitos
+  - Prova: camada `aria-hidden`, sem foco/handlers/texto, `pointer-events: none`, sem animação/overflow; prints 1920 revisados; commit local com paths explícitos (sem push/merge/deploy)

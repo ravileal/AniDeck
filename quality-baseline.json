@@ -5139,8 +5139,8 @@
       "statements": 28
     },
     "apps/web/src/tv/TvShellPage.tsx": {
-      "lines": 134,
-      "functionLines": 45,
+      "lines": 136,
+      "functionLines": 46,
       "complexity": 4,
       "cognitive": 1,
       "depth": 1,
