@@ -28,6 +28,38 @@ export function isMobileLayout(width: number): boolean {
   return resolveTvLayout(width) === TV_LAYOUTS.mobile;
 }
 
+export type TvNavVariant = 'home' | 'detail' | 'logs' | 'default';
+
+export interface TvLayoutConfig {
+  layout: TvLayout;
+  navVariant: TvNavVariant;
+  showBottomPill: boolean;
+  showSearchField: boolean;
+  showNavBack: boolean;
+}
+
+export function getTvLayoutConfig(pathname: string, layout: TvLayout): TvLayoutConfig {
+  const isLogs = pathname === '/logs';
+  const isDetail = pathname.startsWith('/series/') || pathname.startsWith('/anilist/');
+  const isHome = pathname === '/' || pathname === '/tv';
+  const navVariant: TvNavVariant = isLogs
+    ? 'logs'
+    : isDetail
+      ? 'detail'
+      : isHome
+        ? 'home'
+        : 'default';
+  const mobile = layout === TV_LAYOUTS.mobile;
+
+  return {
+    layout,
+    navVariant,
+    showBottomPill: mobile && (isHome || isDetail || isLogs),
+    showSearchField: !(mobile && isLogs),
+    showNavBack: isLogs,
+  };
+}
+
 const TvLayoutContext = createContext<TvLayout>(TV_LAYOUTS.desktop);
 
 export function useTvLayout(): TvLayout {

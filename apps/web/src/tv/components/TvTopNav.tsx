@@ -17,6 +17,7 @@ import { TvRailSearch } from './TvRailSearch';
 import { GearIcon } from '../logs/LogsIcons';
 import { TvBackButton } from './TvBackButton';
 import { useTopNavRemote } from './useTopNavRemote';
+import { getTvLayoutConfig, useTvLayout } from '../layout';
 import '../tvLayout.css';
 import '../tvNav.css';
 
@@ -146,15 +147,11 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
   }, [fieldOpen, setBrowsing]);
 
   const current = currentFor(pathname);
-  const isLogs = pathname === '/logs';
-  /** The phone bottom pill belongs to the home shelf; other screens keep the compact top bar. */
-  const isHome = pathname === '/' || pathname === '/tv';
-  /**
-   * Spec 81: `/series/:id` and `/anilist/:id` are the detail shell on a phone — its bar becomes an
-   * overlay with the gear corner and the same floating bottom pill as the shelf, while the pane
-   * itself owns the round back arrow over the art.
-   */
-  const isDetail = pathname.startsWith('/series/') || pathname.startsWith('/anilist/');
+  const layout = useTvLayout();
+  const layoutConfig = getTvLayoutConfig(pathname, layout);
+  const isLogs = layoutConfig.navVariant === 'logs';
+  const isHome = layoutConfig.navVariant === 'home';
+  const isDetail = layoutConfig.navVariant === 'detail';
   /** The item the route of the screen marks; the way in lands here, never on the first item. */
   const currentIndex = Math.max(
     0,
@@ -399,7 +396,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
       onBlur={onBarBlur}
     >
       <div className="tv-topnav-left">
-        {isLogs ? (
+        {layoutConfig.showNavBack ? (
           <TvBackButton
             className="tv-topnav-round"
             data-tv-topnav-back

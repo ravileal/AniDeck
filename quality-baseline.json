@@ -5487,13 +5487,13 @@
       "statements": 59
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 478,
-      "functionLines": 369,
-      "complexity": 10,
+      "lines": 475,
+      "functionLines": 365,
+      "complexity": 8,
       "cognitive": 7,
       "depth": 1,
       "params": 2,
-      "statements": 40
+      "statements": 42
     },
     "apps/web/src/tv/components/tv-rail/railItems.tsx": {
       "lines": 90,
@@ -6488,13 +6488,13 @@
       "statements": 14
     },
     "apps/web/src/tv/layout.ts": {
-      "lines": 54,
-      "functionLines": 16,
-      "complexity": 2,
-      "cognitive": 1,
+      "lines": 86,
+      "functionLines": 21,
+      "complexity": 11,
+      "cognitive": 8,
       "depth": 1,
-      "params": 1,
-      "statements": 5
+      "params": 2,
+      "statements": 6
     },
     "apps/web/src/tv/logs/CopyFallbackDialog.tsx": {
       "lines": 93,
@@ -8577,8 +8577,8 @@
     "keyVersion": 2,
     "percentage": 0.262,
     "clones": 18,
-    "lines": 85132,
-    "tokens": 486980,
+    "lines": 85161,
+    "tokens": 487227,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
