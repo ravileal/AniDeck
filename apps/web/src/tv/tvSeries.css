@@ -1585,7 +1585,7 @@
  */
 @media (max-width: 640px) {
   :root {
-    --tv-nav-h: 64px;
+    --tv-nav-h: var(--tv-layout-mobile-nav-height);
   }
 
   .tv-series {
@@ -1593,7 +1593,7 @@
     grid-template-rows: auto max-content;
     align-content: start;
     row-gap: 18px;
-    padding: 68px 16px calc(104px + env(safe-area-inset-bottom));
+    padding: 68px var(--tv-layout-mobile-page-padding-x) var(--tv-layout-mobile-content-bottom);
     overflow-y: auto;
     /* The whole pane scrolls under the overlay header and the fixed bottom pill: no edge fade. */
     -webkit-mask-image: none;

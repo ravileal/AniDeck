@@ -92,7 +92,9 @@ describe('mobile detail sheet (max-width: 640px)', () => {
     const series = phoneSeries();
 
     const root = ruleBody(series, '.tv-series');
-    expect(root).toMatch(/padding:\s*68px 16px calc\(104px \+ env\(safe-area-inset-bottom\)\)/);
+    expect(root).toMatch(
+      /padding:\s*68px var\(--tv-layout-mobile-page-padding-x\) var\(--tv-layout-mobile-content-bottom\)/,
+    );
     expect(root).toMatch(/row-gap:\s*18px/);
     expect(root).toMatch(/overflow-y:\s*auto/);
     expect(root).toMatch(/mask-image:\s*none/);

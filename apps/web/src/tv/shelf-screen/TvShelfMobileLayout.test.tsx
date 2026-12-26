@@ -63,11 +63,13 @@ describe('mobile shelf sheet (max-width: 640px)', () => {
   it('declares the 16px phone margins, 112px covers and the 4:3 hero with a 22px radius', () => {
     const shelf = phoneShelf();
 
-    expect(shelf).toMatch(/--tv-shelf-margin:\s*16px/);
+    expect(shelf).toMatch(/--tv-shelf-margin:\s*var\(--tv-layout-mobile-page-padding-x\)/);
     expect(shelf).toMatch(/--tv-shelf-poster-w:\s*112px/);
     expect(shelf).toMatch(/--tv-shelf-episode-w:\s*clamp\(/);
     // Positive: room under the fixed bottom navigation so the last cards can scroll clear.
-    expect(ruleIn(shelf, '.tv-shelf')).toMatch(/padding:\s*4px 0 112px/);
+    expect(ruleIn(shelf, '.tv-shelf')).toMatch(
+      /padding:\s*4px 0 calc\(var\(--tv-layout-mobile-content-bottom\) \+ 8px\)/,
+    );
     // Negative: the base variable stays 64px outside the phone block.
     expect(shelfCss().slice(0, shelfCss().indexOf('@media (max-width: 640px)'))).toMatch(
       /--tv-shelf-margin:\s*64px/,

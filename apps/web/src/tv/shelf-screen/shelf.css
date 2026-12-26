@@ -681,14 +681,14 @@
  */
 @media (max-width: 640px) {
   .tv-shelf {
-    --tv-shelf-margin: 16px;
+    --tv-shelf-margin: var(--tv-layout-mobile-page-padding-x);
     --tv-shelf-gutter: 12px;
     --tv-shelf-poster-w: 112px;
     --tv-shelf-episode-w: clamp(162px, 42vw, 184px);
     gap: 12px;
     /* Room for the fixed bottom navigation pill not to cover the end of the shelf. */
-    padding: 4px 0 112px;
-    scroll-padding-bottom: 112px;
+    padding: 4px 0 calc(var(--tv-layout-mobile-content-bottom) + 8px);
+    scroll-padding-bottom: calc(var(--tv-layout-mobile-content-bottom) + 8px);
   }
 
   .tv-shelf .tv-home-heading {
