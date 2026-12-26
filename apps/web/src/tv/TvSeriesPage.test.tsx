@@ -270,10 +270,14 @@ const renderPage = (series: TvSeriesDetail = detail()): void => {
 };
 
 /** The screen inside a router that *has* a shelf, so "back to `/`" can be observed as a route. */
-const renderWithShelf = (series: TvSeriesDetail = detail()): void => {
+const renderWithShelf = (
+  series: TvSeriesDetail = detail(),
+  extraHandlers: Record<string, Handler> = {},
+): void => {
   stubFetch({
     [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
     ...playbackHandlers(series),
+    ...extraHandlers,
   });
   render(
     <MemoryRouter initialEntries={[`/series/${series.id}`]}>
@@ -4125,6 +4129,144 @@ describe('<TvSeriesPage /> — teclado só age no subfoco do EP focado (spec 76 
     expect(deletes).toHaveLength(0);
     press('Enter');
     await waitFor(() => expect(deletes).toEqual(['/api/v1/series/2/episodes/4/2/file']));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// spec 76 P2 — estado escondido não engole Escape/voltar/↑ no mesmo evento
+// ---------------------------------------------------------------------------
+
+describe('<TvSeriesPage /> — estado escondido não engole Escape/voltar/↑ (spec 76 P2)', () => {
+  const renderBarScreen = (
+    series: TvSeriesDetail,
+    extraHandlers: Record<string, Handler> = {},
+  ): void => {
+    stubFetch({
+      [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+      ...extraHandlers,
+    });
+    render(
+      <MemoryRouter initialEntries={[`/series/${series.id}`]}>
+        <TvStageProvider>
+          <TvTopNav onPick={() => undefined} />
+          <Routes>
+            <Route path="/series/:id" element={<TvSeriesPage />} />
+          </Routes>
+        </TvStageProvider>
+      </MemoryRouter>,
+    );
+  };
+
+  it('Excluir escondido em EP não focado não engole Escape: a primeira pressão sai para a estante sem excluir', async () => {
+    const deletes: string[] = [];
+    renderWithShelf(detail(), {
+      'DELETE /api/v1/series/2/episodes/4/1/file': () => {
+        deletes.push('4:1');
+        return jsonResponse({ status: 204 });
+      },
+    });
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.click(nodeOf('[data-delete-id="4:1"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:1"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+    expect(focusedCardId()).toBe('4:2');
+
+    press('Escape');
+
+    expect(await screen.findByText('estante')).toBeTruthy();
+    expect(deletes).toHaveLength(0);
+  });
+
+  it('Cancelar escondido em EP não focado não engole a tecla de voltar: a primeira pressão sai sem cancelar', async () => {
+    const cancels: string[] = [];
+    renderWithShelf(upcomingAndInFlight(), {
+      'POST /api/v1/queue/q-2/cancel': () => {
+        cancels.push('q-2');
+        return jsonResponse({ body: { id: 'q-2', state: 'cancelled' } });
+      },
+    });
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    fireEvent.click(nodeOf('[data-cancel-id="4:2"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:2"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
+
+    press('Unidentified', 461);
+
+    expect(await screen.findByText('estante')).toBeTruthy();
+    expect(cancels).toHaveLength(0);
+  });
+
+  it('↑ no EP1 com ação escondida em EP não focado entrega o anel à barra na primeira pressão', async () => {
+    const cancels: string[] = [];
+    renderBarScreen(upcomingAndInFlight(), {
+      'POST /api/v1/queue/q-2/cancel': () => {
+        cancels.push('q-2');
+        return jsonResponse({ body: { id: 'q-2', state: 'cancelled' } });
+      },
+    });
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+
+    fireEvent.click(nodeOf('[data-cancel-id="4:2"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:2"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
+
+    press('ArrowUp');
+
+    await waitFor(() => expect(document.activeElement).toBe(library));
+    expect(document.activeElement?.getAttribute('data-tv-topnav-item')).toBe('true');
+    expect(cancels).toHaveLength(0);
+  });
+
+  it('com subfoco visível no EP focado, Escape continua voltando ao card antes de sair', async () => {
+    renderWithShelf();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('true'),
+    );
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+
+    press('Escape');
+
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('false'),
+    );
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('false');
+    expect(screen.queryByText('estante')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
+  });
+
+  it('com subfoco visível no EP1, ↑ não entrega o anel à barra', async () => {
+    renderBarScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    press('ArrowUp');
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:1"]').getAttribute('data-delete-focused')).toBe('true'),
+    );
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+
+    press('ArrowUp');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(document.activeElement).not.toBe(library);
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('4:1');
+    expect(nodeOf('[data-delete-id="4:1"]').getAttribute('data-delete-focused')).toBe('true');
   });
 });
 

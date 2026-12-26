@@ -62,17 +62,27 @@ inteiro (play/retry) por engano.
 7. **Cobertura de isolamento das ações (follow-up P3.2)**: os casos media-item afirmam o handler alvo
    1× e **todos** os demais 0×; os casos plain cobrem todas as ações oferecidas pelo `actionsFor`
    (`play`, `download`, `cancel`, `delete`, `monitor`, `info`, `retry`) sem vazar handlers de card.
+8. **Estado escondido nunca engole Escape/voltar/↑ (follow-up P2)**: `visibleSubfocus` é a regra
+   única de visibilidade compartilhada por `visibleEntry` e `current()`; estado de EP não focado é
+   invisível para teclado/voltar/barra (`current()` devolve `null`), mas continua pintando
+   armado/confirmando por ponteiro. `clear`/`leave` (e `leave = clear`) limpam `entryRef.current`
+   sincronamente. Leitores cobertos: `useSeriesScreen.handleBack`, `useSeriesRing` (`ArrowUp`) e
+   `useSeriesActivate.downloadEntered`.
+9. **Botões plain param propagação (follow-up P3.3)**: `plain.tsx` chama `stopPropagation` em
+   `pointerdown` e usa `stopAndRun` no `click`, alinhado ao `ActionButton` media-item; teste com
+   wrapper/pai pina que nenhuma das sete ações vaza pointerdown/click ao card.
 
 ## Owner paths
 
 - `apps/web/src/tv/series-screen/useSeriesCentre.ts` (novo: `useSeriesPointer` + `useSeriesCentre`)
 - `apps/web/src/tv/series-screen/useSeriesRing.ts`
 - `apps/web/src/tv/episode/episode-card/media-item/ActionButton.tsx`
-- Follow-up P1: `apps/web/src/tv/episode/useRowSubfocus.ts`,
+- Follow-up P1/P2: `apps/web/src/tv/episode/useRowSubfocus.ts`,
   `apps/web/src/tv/episode/subfocusTypes.ts`, `apps/web/src/tv/episode/subfocusScreen.ts`
-  (`SubfocusScreenFields` compartilhado evita drift/duplicação entre hook e contexto),
+  (`SubfocusScreenFields` compartilhado e `visibleSubfocus` como regra única de visibilidade),
   `apps/web/src/tv/series-screen/useSeriesRing.ts` (liga `disarmDelete`)
 - Follow-up P3.1: `apps/web/src/tv/series-screen/useSeriesCentre.ts`
+- Follow-up P3.3: `apps/web/src/tv/episode/episode-card/plain.tsx`
 - Testes: `apps/web/src/tv/TvSeriesPage.test.tsx`,
   `apps/web/src/tv/episode/EpisodeCard.test.tsx`,
   `apps/web/src/tv/episode/useRowSubfocus.test.ts`,
@@ -143,3 +153,34 @@ inteiro (play/retry) por engano.
 - **Visual**: não aplicável — sem mudança de CSS/layout; nenhum baseline visual tocado.
 - **Web design guidelines**: revisado o diff; sem remoção de foco/outline/aria; apenas guarda de
   teclado e supressão de scroll; sem novas superfícies visuais.
+
+
+## Resultado medido — follow-up P2/P3.3 (reviewer residual)
+
+- **P2 causa**: `useRowSubfocus.current()` devolvia `entryRef.current` sem o critério de visibilidade;
+  um clique de ponteiro em Excluir/Cancelar de EP não focado deixava o estado escondido legível no
+  mesmo evento, então `handleBack`/`Escape`/tecla voltar (`useSeriesScreen.ts:137`) e `ArrowUp` no
+  EP1 (`useSeriesRing.ts:183`) eram engolidos na primeira pressão; o `entryRef` só zerava no render
+  seguinte.
+- **P2 correção**: `visibleSubfocus` (`subfocusScreen.ts:9`) centraliza a regra (linha focada +
+  chave da linha) para `visibleEntry` (`useRowSubfocus.ts:133`) e `current()` (`:370`), que devolve
+  `null` para estado escondido; `clear` (`:212`) zera `entryRef.current` sincronamente e `leave` é o
+  mesmo `clear` (`:264`). Leitores verificados: `useSeriesScreen.ts:137`, `useSeriesRing.ts:183`,
+  `useSeriesActivate.ts:102` — todos passam por `current()`. `isConfirming`/`verbOf` continuam
+  usando o estado bruto para o ponteiro.
+- **P3.3 correção**: `plain.tsx:95-100` (`stopAndRun`), `:126` (`onPointerDown` stopPropagation),
+  `:127` (`onClick` stopAndRun); arquivo permanece com 177 linhas (baseline de qualidade preservado).
+- **RED focado (6 arquivos, filtro `spec 76`, antes das correções)**:
+  `11 failed | 24 passed | 300 skipped (335)` — falhas certas em `TvSeriesPage` P2 (3: Escape/voltar/↑
+  engolidos), `useRowSubfocus.keyboard` (`current()` devolvia entry escondido) e `EpisodeCard` plain
+  (7 ações vazando pointerdown/click ao pai); as regressões de subfoco visível (Escape/↑) já passavam.
+- **GREEN focado**: filtro `spec 76` → `35 passed | 300 skipped (335)`; seis arquivos tocados
+  `335 passed (335)`.
+- **Gate/qualidade**: `node scripts/gate.sh` → `GATE: PASS` (8/10 steps: lint, format:check,
+  vendor:check, typecheck, quality, conformance, contracts, test; player-contract sem player;
+  visual/tv-nav/tv-anim sem `VISUAL=1`); `pnpm -s quality` → `QUALITY: PASS` (sem `--force`, baseline
+  intocado, 1011 arquivos medidos, duplicação 0,31% vs baseline 0,35%); `pnpm -s format:check` OK;
+  `git diff --check` OK.
+- **Visual**: não aplicável — sem mudança de CSS/layout; nenhum baseline visual tocado.
+- **Web design guidelines**: revisado o diff; sem remoção de foco/outline/aria; apenas guarda de
+  visibilidade, limpeza de ref e stopPropagation em botões plain.

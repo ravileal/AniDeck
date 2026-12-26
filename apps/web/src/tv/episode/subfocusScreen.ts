@@ -2,6 +2,22 @@ import type { TvFocus } from '../useTvFocus';
 import type { TvEpisodeRow } from './row';
 
 /**
+ * The one visibility rule for sub-focus readers (spec 76 P1/P2): only the focused episode of the
+ * ring owns a sub-focus. A pointer may leave another row armed/confirming, but keyboard, Back and
+ * the bar hand-over must not see it.
+ */
+export function visibleSubfocus<T extends { key: string }>(
+  entry: T | null,
+  fields: Pick<SubfocusScreenFields, 'focused' | 'episodeRow' | 'rowAt'>,
+): T | null {
+  if (entry === null || fields.focused === null || fields.focused.row !== fields.episodeRow) {
+    return null;
+  }
+  const row = fields.rowAt(fields.focused.index);
+  return row !== undefined && entry.key === row.key ? entry : null;
+}
+
+/**
  * What both the sub-focus machine (`useRowSubfocus`) and its captured press (`SubfocusKeyContext`)
  * read from the screen (T40 §5, T81). Kept once so the two shapes cannot drift.
  */

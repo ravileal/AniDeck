@@ -4,7 +4,7 @@ import type { EpisodeVerb } from '../seriesNavigation';
 import { followSubfocus, subfocusVerbs } from '../seriesNavigation';
 import type { TvEpisodeRow } from './row';
 import type { SubfocusEntry, SubfocusKeyContext } from './subfocusTypes';
-import type { SubfocusScreenFields } from './subfocusScreen';
+import { visibleSubfocus, type SubfocusScreenFields } from './subfocusScreen';
 import { isInRail } from '../focus/dom';
 import { unlessDialog } from '../focus/tvDialog';
 export type { SubfocusEntry };
@@ -130,12 +130,8 @@ const enterCorner = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
  * A corner is only visible to the keyboard when it belongs to the row the ring is standing on
  * (spec 76 P1): a pointer may arm a control of another episode, but the remote never acts on it.
  */
-const visibleEntry = (ctx: SubfocusKeyContext): SubfocusEntry | null => {
-  const current = ctx.entry();
-  if (current === null || ctx.focused === null || ctx.focused.row !== ctx.episodeRow) return null;
-  const row = ctx.rowAt(ctx.focused.index);
-  return row !== undefined && current.key === row.key ? current : null;
-};
+const visibleEntry = (ctx: SubfocusKeyContext): SubfocusEntry | null =>
+  visibleSubfocus(ctx.entry(), ctx);
 
 /** One press, routed: the entered corner owns it when there is one, the still otherwise. */
 const handleSubfocusKey = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
@@ -214,6 +210,7 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
   useEffect(() => () => clearQuestionTimer(), [clearQuestionTimer]);
 
   const clear = useCallback((): void => {
+    entryRef.current = null;
     setEntry(null);
     clearQuestion();
   }, [clearQuestion]);
@@ -263,10 +260,8 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     [clearQuestion],
   );
 
-  const leave = useCallback((): void => {
-    setEntry(null);
-    clearQuestion();
-  }, [clearQuestion]);
+  /** The `←` of an entered corner and every other dismissal share the same clearing path. */
+  const leave = clear;
 
   const pressCancel = useCallback(
     (row: TvEpisodeRow): void => {
@@ -372,7 +367,8 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     onPlay,
   ]);
 
-  const current = useCallback((): SubfocusEntry | null => entryRef.current, []);
+  const current = (): SubfocusEntry | null =>
+    visibleSubfocus(entryRef.current, { focused, episodeRow, rowAt });
 
   return { verbOf, isConfirming, clear, enter, pressCancel, answerCancel, leave, current };
 }

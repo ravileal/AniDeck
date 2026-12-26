@@ -1530,13 +1530,9 @@ describe('pointer actions stay on the control (spec 76)', () => {
       const onPointerDown = vi.fn();
       const onClick = vi.fn();
       render(
-        <EpisodeCard
-          state={cardState}
-          title={TITLE}
-          handlers={on}
-          onPointerDown={onPointerDown}
-          onClick={onClick}
-        />,
+        <div onPointerDown={onPointerDown} onClick={onClick}>
+          <EpisodeCard state={cardState} title={TITLE} handlers={on} />
+        </div>,
       );
       const control = document.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`);
       if (control === null) throw new Error(`missing plain ${action}`);

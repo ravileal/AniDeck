@@ -147,4 +147,47 @@ describe('useRowSubfocus — teclado só age no subfoco do EP focado (spec 76 P1
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onCancel).toHaveBeenCalledWith(rows[0]);
   });
+
+  it('current() devolve null para o subfoco escondido e mantém o visível (spec 76 P2)', () => {
+    const rows = [
+      row(),
+      row({
+        key: '4:10',
+        code: 'S04E10',
+        number: 10,
+        episodeId: 10,
+        cancelItemId: null,
+        controls: ['download'],
+        card: {
+          kind: 'missing',
+        },
+      }),
+    ];
+    const hook = renderHook(() =>
+      useRowSubfocus({
+        rows,
+        focused: { row: EPISODE_ROW, index: 1 },
+        removalKey: null,
+        noticeKey: null,
+        rowAt: (index: number) => rows[index],
+        episodeRow: EPISODE_ROW,
+        claim: vi.fn(),
+        onDownload: vi.fn(),
+        onCancel: vi.fn(),
+        onDelete: vi.fn(),
+        onMonitor: vi.fn(),
+        onInfo: vi.fn(),
+        onPlay: vi.fn(),
+      }),
+    );
+
+    act(() => hook.result.current.pressCancel(rows[0]!));
+    // A pergunta continua visível no botão da linha não focada (UX de ponteiro preservada),
+    // mas leitores de teclado/voltar não podem enxergar esse estado escondido.
+    expect(hook.result.current.isConfirming('4:9')).toBe(true);
+    expect(hook.result.current.current()).toBeNull();
+
+    keyboard('ArrowRight');
+    expect(hook.result.current.current()).toEqual({ key: '4:10', verb: 'download' });
+  });
 });

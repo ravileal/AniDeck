@@ -6,15 +6,7 @@ import { actionsFor } from '../actions';
 import type { EpisodeProgress, EpisodeCardState } from '../state';
 import type { EpisodeCardHandlers } from './types';
 
-/**
- * The generic skin of the episode card: one sentence, the action table's buttons, and the ring.
- *
- * It is the skin the wave-2 suite asserts. It decides nothing: the words come from the state (or
- * from `copy.ts` for a failure), the buttons from `actionsFor(state)`, and every control whose
- * handler is missing is rendered **disabled** rather than hidden — the viewer sees what the row
- * offers even while the screen is still wiring it up, and a test can tell "absent" from "not
- * mounted yet" without reading styles.
- */
+/** Generic skin: `actionsFor(state)` buttons and ring; a missing handler renders disabled. */
 
 /** The word printed on the control (the old card was icon-only; the new one is not). */
 const ACTION_LABELS: Readonly<Record<EpisodeCardAction, string>> = Object.freeze({
@@ -100,6 +92,13 @@ const explanationOf = (state: EpisodeCardState): string => {
   }
 };
 
+const stopAndRun = (
+  event: { stopPropagation: () => void },
+  run: (() => void) | undefined,
+): void => {
+  event.stopPropagation();
+  run?.();
+};
 /** The action buttons of the plain skin, from the table's grants. */
 function PlainActions({
   state,
@@ -112,7 +111,6 @@ function PlainActions({
 }): ReactElement | null {
   const actions = actionsFor(state);
   if (actions.length === 0) return null;
-
   return (
     <div className="episode-card-actions" role="group" aria-label={`Ações de ${name}`}>
       {actions.map((action) => {
@@ -125,7 +123,8 @@ function PlainActions({
             data-action={action}
             aria-label={accessibleName(action, state, name)}
             disabled={handle === undefined}
-            onClick={handle === undefined ? undefined : () => handle()}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => stopAndRun(event, handle)}
           >
             {ACTION_LABELS[action]}
           </button>

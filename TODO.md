@@ -539,3 +539,21 @@ Spec: `spec/76-episode-pointer-centring.md`
   - Prova: seis arquivos `329 passed (329)`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps; `web` 108 arquivos/1617 testes passed; player-contract sem player; visual/tv-nav/tv-anim sem `VISUAL=1`); `pnpm -s quality` → `QUALITY: PASS` sem `--force` (baseline intocado, sem novo clone); `pnpm -s format:check` OK; `git diff --check` OK; sem mudança visual/CSS (a11y/foco preservados)
 - [done] Step 7: Atualizar spec 76/TODO com números medidos; commit local com paths explícitos; worktree limpa; sem push/merge/deploy/tag
   - Prova: `spec/76-episode-pointer-centring.md` com seções follow-up P1/P3 e Result medido; commit local com paths explícitos; worktree limpa; sem push/merge/deploy/tag
+
+# Follow-up spec 76 — P2 (estado escondido engolia Escape/voltar/↑ no mesmo evento)
+
+Spec: `spec/76-episode-pointer-centring.md`
+
+## Plan
+- [done] Step 1: Rebase sobre `main` `2515ddc3` preservando TODO/docs da spec 76, 77 e 78
+  - Prova: `git rebase 2515ddc3` aplicou os 2 commits da branch; conflito em `TODO.md` resolvido mantendo spec 77/78 Android + spec 76; `git status --short` limpo
+- [done] Step 2: Escrever testes RED P2 (current() nulo no subfoco escondido; Escape/voltar e ↑ primeira pressão após clique escondido; regressões com subfoco visível; plain stopPropagation)
+  - Prova RED: filtro `spec 76` em 6 arquivos → `11 failed | 24 passed | 300 skipped (335)`; falhas certas em `TvSeriesPage` P2 (3: Escape/voltar/↑ engolidos), `useRowSubfocus.keyboard` (current() devolvia entry escondido) e `EpisodeCard` plain (7 ações vazando pointerdown/click ao pai); regressões visíveis Escape/↑ passaram
+- [done] Step 3: Corrigir na fonte `useRowSubfocus` (current()/visibleEntry com o mesmo critério de visibilidade e limpeza síncrona de refs em leave/clear) e revisar todos os leitores de current()
+  - Prova: `visibleSubfocus` em `subfocusScreen.ts` é regra única para `visibleEntry` e `current()` (null para estado escondido); `clear`/`leave` limpam `entryRef.current` sincronamente; leitores revisados (`useSeriesScreen.ts:137`, `useSeriesRing.ts:183`, `useSeriesActivate.ts:102`) usam o mesmo `current()`; GREEN focado `35 passed | 300 skipped (335)`; seis arquivos `335 passed (335)`
+- [done] Step 4: Alinhar `plain.tsx` com stopPropagation em pointerdown/click e pinar no teste
+  - Prova: botões plain chamam `stopAndRun`/stopPropagation em pointerdown e click; `plain.tsx` 177 linhas (baseline preservado); 7 casos plain passam sem vazar ao pai
+- [done] Step 5: Rodar focados + `node scripts/gate.sh` (`GATE: PASS`) + `pnpm -s quality` + `pnpm -s format:check` + `git diff --check`
+  - Prova: `node scripts/gate.sh` → `GATE: PASS` (8/10 steps verdes; player-contract sem player; visual/tv-nav/tv-anim sem `VISUAL=1`); `pnpm -s quality` → `QUALITY: PASS` sem `--force` (1011 arquivos, duplicação 0,31%); `pnpm -s format:check` OK; `git diff --check` OK; focados 6 arquivos `335 passed (335)`
+- [done] Step 6: Atualizar spec 76/TODO com números medidos; commit local com paths explícitos; worktree limpa; sem push/merge/deploy/tag
+  - Prova: update de `spec/76-episode-pointer-centring.md` (Resultado P2/P3.3) e deste bloco; commit local com paths explícitos; `git status --short` limpo; sem push/merge/deploy/tag
