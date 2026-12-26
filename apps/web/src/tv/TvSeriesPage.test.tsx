@@ -2392,6 +2392,152 @@ describe('<TvSeriesPage /> — one click is enough (T40 §1)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// ponteiro não centraliza a lista; setas/teclado/TV continuam centralizando (spec 76)
+// ---------------------------------------------------------------------------
+
+const listRect = (top: number, bottom: number): DOMRect =>
+  ({
+    top,
+    bottom,
+    left: 0,
+    right: 800,
+    width: 800,
+    height: bottom - top,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
+  }) as DOMRect;
+
+/** jsdom has no layout: stand in for the scroller's geometry and record each scroll write. */
+const mockListLayout = (
+  initialScroll = 200,
+): { scroll: () => number; sets: () => number; set: (value: number) => void } => {
+  const list = nodeOf('[data-tv-shelf]');
+  let scroll = initialScroll;
+  let writes = 0;
+  Object.defineProperty(list, 'scrollTop', {
+    configurable: true,
+    get: () => scroll,
+    set: (next: number) => {
+      writes += 1;
+      scroll = next;
+    },
+  });
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 2000 });
+  Object.defineProperty(list, 'clientHeight', { configurable: true, value: 800 });
+  list.getBoundingClientRect = () => listRect(100, 900);
+  for (const card of Array.from(
+    document.querySelectorAll<HTMLElement>('[data-tv-shelf] [data-tv-card]'),
+  )) {
+    // Every card sits below the band's centre (434 px): ±131 px of centring when the focus moves.
+    card.getBoundingClientRect = () => listRect(500, 630);
+  }
+  return {
+    scroll: () => scroll,
+    sets: () => writes,
+    set: (value: number) => {
+      scroll = value;
+      writes = 0;
+    },
+  };
+};
+
+describe('<TvSeriesPage /> — ponteiro não centraliza a lista (spec 76)', () => {
+  it('clique no botão de ação de EP não focado executa só a ação, sem mover foco/scroll nem abrir o card', async () => {
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    const layout = mockListLayout(200);
+
+    const trash = nodeOf('[data-delete-id="4:4"]');
+    fireEvent.pointerDown(trash);
+    fireEvent.click(trash);
+
+    // Positivo: a ação do próprio botão rodou (a lixeira pediu a confirmação).
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:4"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+    // Negativo: o ring ficou no EP anterior, a lista não rolou e o card inteiro não ativou o player.
+    expect(focusedCardId()).toBe('4:2');
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-focused')).toBe('true');
+    expect(nodeOf('[data-card-id="4:4"]').getAttribute('data-focused')).toBe('false');
+    expect(layout.scroll()).toBe(200);
+    expect(layout.sets()).toBe(0);
+    expect(playState()).toBeNull();
+  });
+
+  it('pointerdown no card inteiro foca o EP sem centralizar a lista', async () => {
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    const layout = mockListLayout(200);
+
+    fireEvent.pointerDown(nodeOf('[data-card-id="4:4"]'));
+
+    // Positivo: o ring seguiu o ponteiro.
+    await waitFor(() => expect(focusedCardId()).toBe('4:4'));
+    expect(nodeOf('[data-card-id="4:4"]').getAttribute('data-focused')).toBe('true');
+    // Negativo: a lista ficou onde estava e o pointerdown sozinho não ativou o card.
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-focused')).toBe('false');
+    expect(layout.scroll()).toBe(200);
+    expect(layout.sets()).toBe(0);
+    expect(playState()).toBeNull();
+  });
+
+  it('clique no card inteiro em viewport estreito ativa o EP sem centralizar (modalidade, não tela)', async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      renderPage();
+      await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+      const layout = mockListLayout(200);
+
+      const card = nodeOf('[data-card-id="4:4"]');
+      fireEvent.pointerDown(card);
+      fireEvent.click(card);
+
+      const state = await playedState();
+      expect(state.episodeId).toBe(17);
+      expect(layout.scroll()).toBe(200);
+      expect(layout.sets()).toBe(0);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
+    }
+  });
+
+  it('seta continua centralizando o EP focado e Enter ativa o card (regressão T40/T83)', async () => {
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    const layout = mockListLayout(200);
+
+    press('ArrowDown');
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:3'));
+    expect(layout.scroll()).toBe(331);
+    expect(layout.sets()).toBe(1);
+
+    press('Enter');
+    const state = await playedState();
+    expect(state.episodeId).toBe(16);
+  });
+
+  it('resize e pageshow continuam re-centralizando o EP focado depois de um foco por ponteiro', async () => {
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    const layout = mockListLayout(200);
+
+    fireEvent.pointerDown(nodeOf('[data-card-id="4:4"]'));
+    await waitFor(() => expect(focusedCardId()).toBe('4:4'));
+    expect(layout.scroll()).toBe(200);
+
+    fireEvent(window, new Event('resize'));
+    expect(layout.scroll()).toBe(331);
+
+    layout.set(200);
+    fireEvent(window, new Event('pageshow'));
+    expect(layout.scroll()).toBe(331);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // cancelar o download pela tela da série (T40 §5)
 // ---------------------------------------------------------------------------
 

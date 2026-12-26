@@ -4,11 +4,8 @@ import { isInRail } from '../focus/dom';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import { useRowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
-import {
-  focusScrollDelta,
-  initialEpisodeIndex,
-  TV_SERIES_LIST_SELECTOR,
-} from '../seriesNavigation';
+import { initialEpisodeIndex } from '../seriesNavigation';
+import { useSeriesCentre, useSeriesPointer } from './useSeriesCentre';
 import { tvFocusMemory, tvSeriesFocus } from '../tvFocusMemory';
 import { tvSeriesStopMap } from '../tvSeriesScreen';
 import type { TvChip } from '../tvSeriesScreen';
@@ -212,34 +209,17 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     [ring.claim],
   );
 
-  /** One click, one action (T40 §1): the pointer picks the stop, then activates exactly it. */
-  const focusCard = ring.focusOn;
-  const focusByPointer = useCallback(
-    (focus: TvFocus): void => {
-      const current = ring.focused;
-      if (current?.row !== focus.row || current?.index !== focus.index) {
-        subfocusRef.current?.clear();
-      }
-      focusCard(focus.row, focus.index);
-    },
-    [focusCard, ring.focused, subfocusRef],
-  );
-  const activateByPointer = useCallback(
-    (focus: TvFocus): void => {
-      // A pointer is never "inside" a sub-control: it lands on the row, and on the row it activates
-      // the row. The body click also leaves the corners, even when the row was already focused.
-      subfocusRef.current?.clear();
-      focusCard(focus.row, focus.index);
-      activate(focus, 'pointer');
-    },
-    [activate, focusCard, subfocusRef],
-  );
-
   /**
    * The banner is a control now (T40 §1), not decoration: clicking the art focuses and activates the
    * still it belongs to — the one the ring is on, or the episode the screen would open on when the
    * ring is standing on a chip.
    */
+  const { pointerFocus, focusByPointer, activateByPointer } = useSeriesPointer({
+    focused: ring.focused,
+    focusOn: ring.focusOn,
+    subfocusRef,
+    activate,
+  });
   const activateFromBanner = useCallback((): void => {
     const at = ring.focused;
     const index = at !== null && at.row === EPISODE_ROW ? at.index : initialEpisodeIndex(rows);
@@ -284,7 +264,7 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
 
   const focusedChip = ring.focused?.row === CHIP_ROW ? (chips[ring.focused.index] ?? null) : null;
 
-  useSeriesCentre(pageRef, ring.focused, rows.length);
+  useSeriesCentre(pageRef, ring.focused, rows.length, pointerFocus);
 
   return {
     ring,
@@ -299,48 +279,4 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     activateByPointer,
     activateFromBanner,
   };
-}
-
-/**
- * Keeps the focused episode **centred** in the season's band (T40 §3).
- *
- * One pass, on every stop, aiming at the middle of what the viewer sees (`focusScrollDelta`); at the
- * first and last episode the centre becomes the scroller's limit. It measures what is really painted
- * (`getBoundingClientRect`, transform included), and it is synchronous on purpose: a
- * `requestAnimationFrame` never fires on a page the compositor is not driving (measured in headless
- * Chromium), and the ring's own pass is synchronous too.
- */
-function useSeriesCentre(
-  pageRef: RefObject<HTMLElement>,
-  focused: TvFocus | null,
-  rowCount: number,
-): void {
-  const centreFocused = useCallback((): void => {
-    const list = pageRef.current?.querySelector<HTMLElement>(TV_SERIES_LIST_SELECTOR);
-    // `[data-tv-card]` and not any `data-focused`: the row's actions keep their own visible focus
-    // (`data-download-focused`/`data-cancel-focused`), and measuring one would scroll by 40px of
-    // nothing.
-    const card = list?.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
-    if (list == null || card == null) return;
-    const delta = focusScrollDelta(card.getBoundingClientRect(), list.getBoundingClientRect(), {
-      viewportHeight: window.innerHeight,
-      scrollTop: list.scrollTop,
-      maxScroll: list.scrollHeight - list.clientHeight,
-    });
-    if (delta !== 0) list.scrollTop += delta;
-  }, [pageRef]);
-
-  useEffect(() => {
-    if (focused === null) return;
-    // Synchronous on purpose: the ring's own pass is, and this must land in the same commit.
-    centreFocused();
-    // Two moments the browser moves the list without the ring asking: the panel being re-laid out,
-    // and the document coming back from the player.
-    window.addEventListener('resize', centreFocused);
-    window.addEventListener('pageshow', centreFocused);
-    return () => {
-      window.removeEventListener('resize', centreFocused);
-      window.removeEventListener('pageshow', centreFocused);
-    };
-  }, [centreFocused, focused, rowCount]);
 }

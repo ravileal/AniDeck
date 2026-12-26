@@ -389,6 +389,27 @@ const renderStill = (
   return node;
 };
 
+const renderPointerStill = (
+  cardState: EpisodeCardState,
+  on: EpisodeCardHandlers,
+  onPointerDown: () => void,
+  onClick: () => void,
+): HTMLElement => {
+  const { container } = render(
+    <EpisodeCard
+      state={cardState}
+      display={display()}
+      seriesTitle="Yagate Kimi ni Naru"
+      handlers={on}
+      onPointerDown={onPointerDown}
+      onClick={onClick}
+    />,
+  );
+  const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
+  if (node === null) throw new Error('the still did not render');
+  return node;
+};
+
 const corner = (node: HTMLElement, verb: string): HTMLElement | null =>
   node.querySelector<HTMLElement>(`[data-${verb}-id="1:1"]`);
 
@@ -1440,5 +1461,62 @@ describe('button-level blocking — o clique do card passa pela fachada (T2)', (
     const marker = corner(node, 'delete') as HTMLButtonElement | null;
     expect(marker).not.toBeNull();
     expect(marker?.disabled).toBe(true);
+  });
+});
+
+describe('pointer actions stay on the control (spec 76)', () => {
+  const cases: Array<[string, EpisodeCardState, string, keyof EpisodeCardHandlers]> = [
+    ['Baixar', state('missing'), 'download', 'download'],
+    ['Cancelar', MOVING_CARD, 'cancel', 'cancel'],
+    ['Excluir', state('downloaded'), 'delete', 'delete'],
+    [
+      'Monitorar',
+      { kind: 'upcoming', airDate: null, note: 'Em breve', monitored: false },
+      'monitor',
+      'monitor',
+    ],
+    ['Info', { kind: 'failed', reason: 'player_unavailable', retryable: true }, 'info', 'info'],
+  ];
+
+  it.each(cases)(
+    '%s: pointerdown + click no canto executa só a ação e não chega ao card',
+    (_label, cardState, verb, handlerName) => {
+      const on = handlers();
+      const onPointerDown = vi.fn();
+      const onClick = vi.fn();
+      const node = renderPointerStill(cardState, on, onPointerDown, onClick);
+      const control = corner(node, verb);
+      if (!(control instanceof HTMLButtonElement)) throw new Error(`missing ${verb} corner`);
+
+      fireEvent.pointerDown(control);
+      fireEvent.click(control);
+
+      expect(on[handlerName]).toHaveBeenCalledTimes(1);
+      expect(onPointerDown).not.toHaveBeenCalled();
+      expect(onClick).not.toHaveBeenCalled();
+    },
+  );
+
+  it('plain: o botão executa a ação uma vez e o card plain não ativa handlers de ponteiro', () => {
+    const on = handlers();
+    const onPointerDown = vi.fn();
+    const onClick = vi.fn();
+    render(
+      <EpisodeCard
+        state={state('missing')}
+        title={TITLE}
+        handlers={on}
+        onPointerDown={onPointerDown}
+        onClick={onClick}
+      />,
+    );
+    const control = button(`Baixar ${TITLE}`);
+
+    fireEvent.pointerDown(control);
+    fireEvent.click(control);
+
+    expect(on.download).toHaveBeenCalledTimes(1);
+    expect(onPointerDown).not.toHaveBeenCalled();
+    expect(onClick).not.toHaveBeenCalled();
   });
 });

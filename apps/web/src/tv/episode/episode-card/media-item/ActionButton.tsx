@@ -64,12 +64,12 @@ export function ActionButton({
       disabled={disabled}
       aria-busy={ariaBusy}
       tabIndex={-1}
+      onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
         onPress?.();
       }}
-      aria-label={ariaLabel}
-      title={title}
+      {...{ title, 'aria-label': ariaLabel }}
     >
       {icon}
       {renderDecoration(decoration)}

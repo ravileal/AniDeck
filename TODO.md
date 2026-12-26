@@ -503,3 +503,19 @@ Spec: `spec/78-android-local-network-icon.md`
   - Prova: `bash -n`/`git diff --check`/`format:check` exit 0, `GATE: PASS` (8/10, player/visual pulados), `test:url` 12 passed; Result com números medidos e limitação de aparelho explícita
 - [done] Step 7: Commits explícitos, reviewer read-only, merge ff-only na `main`, push `main`, tag/release `client-v0.1.2` (prerelease com APK+sha256), limpar worktree/branch e conferir `qemu-system` vazio
   - Prova: commit `8ed2b63d` na `main`/tag `client-v0.1.2` (`git ls-remote`); reviewer read-only sem bloqueantes após 2 ajustes aplicados (verify de MainActivity instalada, marcadores únicos, magick só no Android); `gh release view client-v0.1.2` prerelease com APK 256.671.062 B digest `sha256:ffaa875141833bd18fea9c3d7748e57d35188381f04c4a70897d510cfe11df40` + `.sha256`; `client-v0.1.0`/`client-v0.1.1` digests inalterados; `pgrep -af '[q]emu-system'` vazio
+
+# Centralização do EP por teclado/TV vs ponteiro (spec 76)
+
+Spec: `spec/76-episode-pointer-centring.md`
+
+## Plan
+- [done] Step 1: Criar worktree/branch, spec 76 e este plano no TODO
+  - Prova: worktree `/home/ravi/projects/.worktrees/anideck-episode-centre-pointer`, branch `fix/episode-centre-pointer` a partir de `main` `c399c920`; `spec/76-episode-pointer-centring.md` criado
+- [done] Step 2: Investigar causa (pointerdown no botão sobe ao card; `useSeriesCentre` centraliza todo `focused`) e escrever testes RED (botão de ação, card inteiro pointer, setas/centralização, resize/pageshow, media-item e plain)
+  - Prova: causa confirmada em `ActionButton` (só `click` parava propagação, `pointerdown` subia ao `MediaItemCard`) e `useSeriesCentre` (efeito em todo `focused`); RED `pnpm -s exec vitest run src/tv/TvSeriesPage.test.tsx src/tv/episode/EpisodeCard.test.tsx -t "spec 76"` → `9 failed | 1 passed` (setas passou como regressão; 9 novos falharam por `pointerdown` vazando/scroll mudando)
+- [done] Step 3: Implementar origem ponteiro vs teclado em `useSeriesRing` e stopPropagation em `ActionButton`/`plain`
+  - Prova: GREEN focado `10 passed` (dois arquivos); `useSeriesRing` marca `pointerFocus` em `focusByPointer`/`activateByPointer` e `useSeriesCentre` só chama `centreFocused` fora de foco-ponteiro; `ActionButton` e `plain` param `pointerdown`/`click`
+- [done] Step 4: Rodar focados, `node scripts/gate.sh`, `pnpm -s format:check`, `git diff --check`, validar `web-design-guidelines`
+  - Prova: focado spec 76 `11 passed | 293 skipped`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps; `web` 106 arquivos / 1599 testes passed; player-contract sem player; visual/tv-nav/tv-anim sem `VISUAL=1`); `pnpm -s quality` → `QUALITY: PASS` (baseline intocado, sem `--force`); `pnpm -s format:check` OK; `git diff --check` OK; diff revisado contra `web-design-guidelines` sem quebra de a11y/foco
+- [done] Step 5: Atualizar spec 76/TODO com números medidos e commit local explícito sem push/merge/deploy
+  - Prova: `spec/76-episode-pointer-centring.md` com decisão/owner paths/Result medido; commit local com paths explícitos (worktree `fix/episode-centre-pointer`); sem push/merge/deploy/tag

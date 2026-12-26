@@ -54,6 +54,11 @@ reposicionar depois — uma passada só. Nas pontas (primeiro/último) o centro 
 O teste atual `TvSeriesPage.test.tsx:645` ("keeps a focused episode whole, with a margin, and never
 drifts") descreve o comportamento antigo: reescrever com a regra nova, nunca apagar.
 
+> Vigência (spec 76): a centralização automática vale para mudanças de foco por **setas / teclado /
+> controle de TV**; foco ou clique por **ponteiro** (mouse/toque) move o ring sem rolar a lista, e
+> clique em botão de ação executa só o botão, sem focar/ativar o card inteiro. `resize` e `pageshow`
+> continuam re-centralizando o EP focado.
+
 ## 4. O pill não pode roubar a seleção com a HUD na tela
 
 Medido no pacote: `createExtras.claim()` faz `if (ctx.ui.hidden()) return false` (`src/extras.js:91`,
