@@ -822,10 +822,10 @@ describe('S64 Voltar pill', () => {
     expect(document.querySelector('[data-action-id="back"]')).toBeNull();
     expect(document.querySelector('[data-tv-preview-icon="home"]')).toBeNull();
 
-    // POSITIVO: a pill existe com glifo e texto, antes do grupo de ações no documento.
+    // POSITIVO: a pill existe com glifo, antes do grupo de ações no documento.
     const pill = screen.getByRole('button', { name: 'Voltar' });
     expect(pill.querySelector('.tv-preview-voltar-glyph svg')).not.toBeNull();
-    expect(pill.textContent).toContain('Voltar');
+    expect(pill.textContent?.trim()).toBe('');
     const actions = document.querySelector('.tv-preview-actions');
     expect(actions).not.toBeNull();
     expect(

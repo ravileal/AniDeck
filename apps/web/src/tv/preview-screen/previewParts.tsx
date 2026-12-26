@@ -159,8 +159,6 @@ export function PreviewBackPill({
       aria-label="Voltar"
       iconClassName="tv-preview-voltar-glyph"
       iconProps={{ 'data-tv-preview-voltar-glyph': true }}
-      label="Voltar"
-      labelClassName="tv-preview-voltar-label"
     />
   );
 }
