@@ -35,8 +35,13 @@ fn url_from_config(config_text: &str) -> Result<String, String> {
 }
 
 /// Pure resolver used by the binary and by unit tests.
-/// `env_url` is `Some` when the variable exists (even if empty); `config_text` is the file body.
-pub fn resolve(env_url: Option<&str>, config_text: Option<&str>) -> (String, Vec<String>) {
+/// `env_url` is `Some` when the variable exists (even if empty); `config_text` is the file body
+/// and `config_label` is the resolved config path shown in warnings.
+pub fn resolve(
+    env_url: Option<&str>,
+    config_text: Option<&str>,
+    config_label: &str,
+) -> (String, Vec<String>) {
     let mut warnings = Vec::new();
     let default = || validate_url(DEFAULT_URL).expect("default URL is valid").to_string();
 
@@ -55,7 +60,7 @@ pub fn resolve(env_url: Option<&str>, config_text: Option<&str>) -> (String, Vec
             Ok(url) => (url, warnings),
             Err(reason) => {
                 warnings.push(format!(
-                    "~/.config/anideck/desktop.json rejeitado ({reason}); usando default"
+                    "{config_label} rejeitado ({reason}); usando default"
                 ));
                 (default(), warnings)
             }
@@ -69,16 +74,22 @@ pub fn resolve(env_url: Option<&str>, config_text: Option<&str>) -> (String, Vec
 mod tests {
     use super::*;
 
+    const DEFAULT_LABEL: &str = "~/.config/anideck/desktop.json";
+
     #[test]
     fn default_is_anideck_host_root_route() {
-        let (url, warnings) = resolve(None, None);
+        let (url, warnings) = resolve(None, None, DEFAULT_LABEL);
         assert_eq!(url, "http://192.168.1.12:8482/");
         assert!(warnings.is_empty());
     }
 
     #[test]
     fn env_overrides_config_and_default() {
-        let (url, warnings) = resolve(Some("http://127.0.0.1:8481"), Some(r#"{"url":"http://other:9000"}"#));
+        let (url, warnings) = resolve(
+            Some("http://127.0.0.1:8481"),
+            Some(r#"{"url":"http://other:9000"}"#),
+            DEFAULT_LABEL,
+        );
         assert_eq!(url, "http://127.0.0.1:8481/");
         assert!(warnings.is_empty());
     }
@@ -86,7 +97,11 @@ mod tests {
     #[test]
     fn config_overrides_default_when_env_absent_or_empty() {
         for env in [None, Some(""), Some("   ")] {
-            let (url, warnings) = resolve(env, Some(r#"{"url":"https://anideck.local/tv"}"#));
+            let (url, warnings) = resolve(
+                env,
+                Some(r#"{"url":"https://anideck.local/tv"}"#),
+                DEFAULT_LABEL,
+            );
             assert_eq!(url, "https://anideck.local/tv");
             assert!(warnings.is_empty());
         }
@@ -94,13 +109,17 @@ mod tests {
 
     #[test]
     fn env_with_path_query_is_kept() {
-        let (url, _) = resolve(Some("http://host:8482/play?id=3"), None);
+        let (url, _) = resolve(Some("http://host:8482/play?id=3"), None, DEFAULT_LABEL);
         assert_eq!(url, "http://host:8482/play?id=3");
     }
 
     #[test]
     fn invalid_env_falls_back_to_default_not_config() {
-        let (url, warnings) = resolve(Some("ftp://host"), Some(r#"{"url":"http://other:9000"}"#));
+        let (url, warnings) = resolve(
+            Some("ftp://host"),
+            Some(r#"{"url":"http://other:9000"}"#),
+            DEFAULT_LABEL,
+        );
         assert_eq!(url, DEFAULT_URL);
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("ANIDECK_URL"));
@@ -109,11 +128,27 @@ mod tests {
 
     #[test]
     fn invalid_config_falls_back_to_default() {
-        for text in ["not json", r#"{"url":"file:///etc/passwd"}"#, r#"{"url":"http://u:p@host"}"#, r#"{}"#] {
-            let (url, warnings) = resolve(None, Some(text));
+        for text in [
+            "not json",
+            r#"{"url":"file:///etc/passwd"}"#,
+            r#"{"url":"http://u:p@host"}"#,
+            r#"{}"#,
+        ] {
+            let (url, warnings) = resolve(None, Some(text), DEFAULT_LABEL);
             assert_eq!(url, DEFAULT_URL, "input: {text}");
             assert_eq!(warnings.len(), 1, "input: {text}");
+            assert!(warnings[0].contains(DEFAULT_LABEL), "input: {text}");
         }
+    }
+
+    #[test]
+    fn config_warning_uses_resolved_path_label() {
+        let label = "/tmp/xdg/anideck/desktop.json";
+        let (url, warnings) = resolve(None, Some("not json"), label);
+        assert_eq!(url, DEFAULT_URL);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains(label));
+        assert!(!warnings[0].contains("~/.config"));
     }
 
     #[test]

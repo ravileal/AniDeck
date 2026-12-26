@@ -371,3 +371,14 @@ Spec: `spec/72-tauri-linux-client.md`
   - Prova: `GATE: PASS`; `format:check` exit 0; Result com números medidos
 - [done] Step 7: Commits locais com paths explícitos e limpeza de `target/`
   - Prova: `git log --oneline main..HEAD`; `git status --short` limpo; sem push/merge/deploy/tag
+
+## Follow-up reviewer (spec 72) — P2 smoke flaky, P3 spec numbers, P3 aviso de config
+
+- [done] Step 1: Corrigir servidor Python do `smoke.sh` (sem `getfqdn`, espera >10 s, diagnóstico com `server.out`/`server.err`)
+  - Prova: servidor sobe em <1 s; `bash -n client/scripts/smoke.sh`; 5 execuções seguidas PASS com tempos registrados
+- [done] Step 2: Corrigir números do gate no Result da spec (total real) e usar caminho resolvido no aviso de config
+  - Prova: `npm run test:url` verde (inclui teste do label XDG); Result com total real 200 arquivos / 2440 testes
+- [done] Step 3: Rebuild dos pacotes se o binário mudar, copiar para `client/dist/`, limpar `target/` e rodar `node scripts/gate.sh` + `git diff --check`
+  - Prova: `GATE: PASS`, `git diff --check` vazio, `target/` removido
+- [done] Step 4: Commit local com paths explícitos e atualizar evidências
+  - Prova: `git log --oneline -1`; `git status --short` limpo; sem push/merge/tag

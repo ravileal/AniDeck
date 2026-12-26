@@ -38,6 +38,7 @@ trap cleanup EXIT
 
 cat > "$tmp/server.py" <<'PY'
 import http.server
+import socketserver
 import sys
 
 log_path, port_path = sys.argv[1], sys.argv[2]
@@ -64,20 +65,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-with http.server.HTTPServer(("127.0.0.1", 0), Handler) as srv:
+class QuietHTTPServer(http.server.ThreadingHTTPServer):
+    # http.server.HTTPServer.server_bind calls socket.getfqdn(host), which can block for seconds
+    # on this host's resolver. Bind the socket without reverse DNS and set a fixed server_name.
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "localhost"
+        self.server_port = self.server_address[1]
+
+
+with QuietHTTPServer(("127.0.0.1", 0), Handler) as srv:
     with open(port_path, "w", encoding="utf-8") as fh:
         fh.write(str(srv.server_address[1]))
     srv.serve_forever()
 PY
 
-python3 "$tmp/server.py" "$tmp/http.log" "$tmp/port" >"$tmp/server.out" 2>&1 &
+python3 "$tmp/server.py" "$tmp/http.log" "$tmp/port" >"$tmp/server.out" 2>"$tmp/server.err" &
 server_pid=$!
-for _ in $(seq 1 50); do
+for _ in $(seq 1 150); do
   [ -s "$tmp/port" ] && break
+  if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
   sleep 0.1
 done
 if [ ! -s "$tmp/port" ]; then
   echo "smoke: servidor local não subiu" >&2
+  echo "--- server.out ---" >&2
+  cat "$tmp/server.out" >&2 || true
+  echo "--- server.err ---" >&2
+  cat "$tmp/server.err" >&2 || true
   exit 1
 fi
 port=$(cat "$tmp/port")

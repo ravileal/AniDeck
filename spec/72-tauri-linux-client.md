@@ -86,8 +86,8 @@ offline, sem reescrever UI. Alvo único: Linux desktop (`.deb` e/ou AppImage). A
   mesmo smoke com `APPIMAGE_EXTRACT_AND_RUN=1` (exit 0, mesmo UA/pixel).
 - **A4 gate:** `node scripts/gate.sh` na worktree → exit 0 em 93 s, `GATE: PASS`, 8/10 passos
   verdes (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test:
-  105 arquivos / 1578 testes); player-contract pulado (player down) e visual pulado (`VISUAL` não
-  definido). `.prettierignore` ganhou `client/package-lock.json` e `client/src-tauri/gen/`;
+  total de 200 arquivos (199 passed + 1 skipped) / 2440 testes (2439 passed + 1 skipped));
+  player-contract pulado (player down) e visual pulado (`VISUAL` não definido). `.prettierignore` ganhou `client/package-lock.json` e `client/src-tauri/gen/`;
   `.gitignore` ganhou `client/src-tauri/gen/` e `client/src-tauri/target/`.
 - **Toolchain/libs:** rustup minimal em `~/.cargo`/`~/.rustup` (custo: `~/.rustup` 1,2 GB,
   `~/.cargo/bin` 24 MB; `~/.cargo/registry` já tinha ~1,2 GB antes do build e foi a 1,4 GB com os
@@ -101,3 +101,22 @@ offline, sem reescrever UI. Alvo único: Linux desktop (`.deb` e/ou AppImage). A
 - **A6 não coberto:** HLS/liveplay e a página real do AniDeck não foram validados (servidor de
   produção `192.168.1.12:8482` inacessível daqui e sandbox parado); instalação do `.deb`,
   assinatura, auto-update e reprodução de codecs no WebKitGTK ficam de fora.
+
+## Follow-up reviewer (executor, 2026-12-26)
+
+- **P2 smoke flaky:** `client/scripts/smoke.sh` agora usa `QuietHTTPServer(ThreadingHTTPServer)`
+  com `server_bind` chamando `socketserver.TCPServer.server_bind` sem `socket.getfqdn` e
+  `server_name = "localhost"`; a espera subiu para 150 × 0,1 s (15 s) com saída antecipada se o
+  processo morrer e diagnóstico imprimindo `server.out`/`server.err`. Medido: porta escrita em
+  **104 ms** (antes ~5,02 s); `bash -n client/scripts/smoke.sh` ok.
+- **P2 prova:** 5 execuções seguidas com `ANIDECK_BIN=client/dist/anideck-desktop` → RUN1 5902 ms,
+  RUN2 5733 ms, RUN3 5728 ms, RUN4 5725 ms, RUN5 5724 ms; todas exit 0, mesmo `GET /smoke.html`
+  com UA WebKit, screenshot `1400x900` e pixel `#123456`.
+- **P3 config:** `url_config::resolve` recebe o label do caminho resolvido (`XDG_CONFIG_HOME`
+  incluído) para o aviso; `npm run test:url` → `8 passed (8)` (novo teste
+  `config_warning_uses_resolved_path_label`). Rebuild completo: exit 0 em 104 s; binário
+  11.275.616 bytes, `.deb` 3.122.892 bytes, AppImage 113.420.792 bytes, cópias atualizadas em
+  `client/dist/`; `target/` limpo de novo com `cargo clean`.
+- **P3 spec/gate:** `node scripts/gate.sh` → exit 0 em 25 s, `GATE: PASS`, 8/10 passos verdes;
+  total do gate confirmado em 200 arquivos (199 passed + 1 skipped) / 2440 testes (2439 passed +
+  1 skipped); `git diff --check` vazio.

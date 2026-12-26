@@ -59,7 +59,7 @@ cd client
 npm install              # instala @tauri-apps/cli 2.13.1 em client/node_modules
 npm run build            # tauri build -> binário release + .deb + AppImage
 npm run build:deb        # só o .deb
-npm run test:url         # cargo test do resolvedor de URL (7 testes)
+npm run test:url         # cargo test do resolvedor de URL (8 testes)
 ```
 
 O `~/.cargo/config.toml` deste host redireciona o `target-dir` para `/var/tmp/cargo-target`; por
