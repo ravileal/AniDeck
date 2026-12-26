@@ -212,6 +212,37 @@ describe('the settings backdrop on the shell screens', () => {
     expect(backdrops()[0]!.closest('.tv-home')).toBeNull();
   });
 
+  it('keeps the layer on /season before, during and after an empty season answer', async () => {
+    let resolveSeason: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('/api/v1/metadata/season')) {
+          return new Promise<Response>((resolvePromise) => {
+            resolveSeason = resolvePromise;
+          });
+        }
+        if (url === '/api/v1/series') return Promise.resolve(jsonResponse([]));
+        return Promise.reject(new Error(`unexpected request: ${url}`));
+      }),
+    );
+    renderAt('/season');
+
+    // ANTES: loading of the season screen, still the single fixed layer.
+    await waitFor(() => expect(document.querySelector('[data-tv-loading]')).not.toBeNull());
+    expectFixedBackdropOnly();
+    expect(screen.queryByText('Nenhum anime nesta temporada.')).toBeNull();
+
+    // DURANTE/DEPOIS: the empty answer paints the status and keeps the fixed layer only.
+    resolveSeason(jsonResponse([], { 'x-season-has-next': 'false' }));
+    const status = await screen.findByText('Nenhum anime nesta temporada.');
+    expect(status.getAttribute('role')).toBe('status');
+    expect(document.querySelector('[data-tv-loading]')).toBeNull();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expectFixedBackdropOnly();
+  });
+
   it('keeps the fixed backdrop as the effective background on /season with posters and ring focus', async () => {
     const entries = [
       {

@@ -569,7 +569,7 @@ backdrops próprios de `/series/:id`, `/anilist/:id`, `/play` excluído e `/logs
 - [done] Step 1: Criar worktree/branch, spec 80, emenda explícita na spec 74 e este plano
   - Prova: worktree `/home/ravi/projects/.worktrees/anideck-fixed-backdrop`, branch `fix/fixed-shell-backdrop`; `spec/80-fixed-shell-backdrop.md`, emenda na spec 74 e TODO atualizados
 - [done] Step 2: Escrever/ajustar testes RED (TvSettingsBackdrop, TvShelfPage, TvSeasonPage, TvShellPage) e registrar falhas
-  - Prova: testes atualizados para o contrato da spec 80 (camada fixa única/visível em `/` e `/season`, ausência de camadas dinâmicas; preservação em `/series/:id` e `/anilist/:id`; `/logs` e `/play` sem camada fixa)
+  - Prova: testes atualizados para o contrato da spec 80 (camada fixa única/visível em `/` e `/season`, ausência de camadas dinâmicas; preservação em `/series/:id` e `/anilist/:id`; `/logs` e `/play` sem camada fixa); reviewer read-only apontou ausência do estado vazio de `/season`, coberto com loading → status «Nenhum anime nesta temporada.»
 - [done] Step 3: Remover backdrop dinâmico do shelf/temporada em JSX, hooks e CSS, mantendo foco/anel/scroll
   - Prova: removidos `useShelfBackdrop.ts` e `usePosterBackdrop.ts`, JSX dinâmico de `TvShelfPage`/`SeasonView`, regras `.tv-shelf-backdrop`/`.tv-season-backdrop`; foco/anel/scroll preservados (162 testes focados verdes)
 - [done] Step 4: GREEN focado + validações (`node scripts/gate.sh`, `pnpm -s format:check`, `git diff --check`, `pnpm -s quality`)
