@@ -3952,6 +3952,182 @@ const armAndDelete = async (): Promise<void> => {
   fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
 };
 
+// ---------------------------------------------------------------------------
+// spec 76 P1 — teclado só age no subfoco do EP focado pelo anel
+// ---------------------------------------------------------------------------
+
+/** Focused row E01 is upcoming (its OK is inert); non-focused E02 has a cancelable download. */
+const upcomingAndInFlight = (): TvSeriesDetail =>
+  detail({
+    episodes: [
+      episode({
+        id: 14,
+        number: 1,
+        hasFile: false,
+        airDate: inDays(7),
+        aired: false,
+        progress: null,
+      }),
+      episode({
+        id: 15,
+        number: 2,
+        hasFile: false,
+        progress: null,
+        download: {
+          queueItemId: 'q-2',
+          state: 'downloading',
+          infoHash: null,
+          phase: phaseOf('downloading'),
+          prepareError: null,
+          lastError: null,
+          jumpedAt: null,
+        },
+      }),
+    ],
+  });
+
+const cancelOfQ2 = (cancels: string[]): Record<string, Handler> => ({
+  ...screenHandlers(upcomingAndInFlight()),
+  'POST /api/v1/queue/q-2/cancel': () => {
+    cancels.push('q-2');
+    return jsonResponse({ body: { id: 'q-2', state: 'cancelled' } });
+  },
+});
+
+describe('<TvSeriesPage /> — teclado só age no subfoco do EP focado (spec 76 P1)', () => {
+  it('Excluir em EP não focado arma o botão, mas Enter não exclui e segue o anel', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.click(nodeOf('[data-delete-id="4:1"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:1"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+    expect(focusedCardId()).toBe('4:2');
+
+    press('Enter');
+    const state = await playedState();
+    expect(state.episodeId).toBe(15);
+    expect(deletes).toHaveLength(0);
+  });
+
+  it('Enter depois do Excluir escondido não exclui e não deixa o botão armado', async () => {
+    const series = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          airDate: inDays(7),
+          aired: false,
+          progress: null,
+        }),
+        episode({ id: 15, number: 2, hasFile: true, progress: null }),
+      ],
+    });
+    const { deletes } = renderRemovalScreen(series);
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+
+    press('Enter');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(deletes).toHaveLength(0);
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('false');
+  });
+
+  it('Cancelar em EP não focado confirma no botão, mas Enter ignora o subfoco escondido', async () => {
+    const cancels: string[] = [];
+    renderScreen(cancelOfQ2(cancels));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    fireEvent.click(nodeOf('[data-cancel-id="4:2"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:2"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
+    expect(focusedCardId()).toBe('4:1');
+
+    press('Enter');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(cancels).toHaveLength(0);
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:2"]').getAttribute('data-cancel-confirm')).toBe('false'),
+    );
+  });
+
+  it('ArrowRight ignora o canto escondido e entra no canto do EP focado', async () => {
+    const cancels: string[] = [];
+    renderScreen(cancelOfQ2(cancels));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    fireEvent.click(nodeOf('[data-cancel-id="4:2"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:2"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-monitor-id="4:1"]').getAttribute('data-monitor-focused')).toBe('true'),
+    );
+    expect(nodeOf('[data-cancel-id="4:2"]').getAttribute('data-cancel-confirm')).toBe('false');
+    expect(nodeOf('[data-cancel-id="4:2"]').getAttribute('data-cancel-focused')).toBe('false');
+    expect(cancels).toHaveLength(0);
+  });
+
+  it('segundo clique de ponteiro no Excluir de EP não focado confirma a exclusão daquela linha', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.click(nodeOf('[data-delete-id="4:1"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:1"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+    fireEvent.click(nodeOf('[data-delete-id="4:1"]'));
+    await waitFor(() => expect(deletes).toEqual(['/api/v1/series/2/episodes/4/1/file']));
+    expect(focusedCardId()).toBe('4:2');
+  });
+
+  it('segundo clique de ponteiro no Cancelar de EP não focado cancela a linha', async () => {
+    const cancels: string[] = [];
+    renderScreen(cancelOfQ2(cancels));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    fireEvent.click(nodeOf('[data-cancel-id="4:2"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:2"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
+    fireEvent.click(nodeOf('[data-cancel-id="4:2"]'));
+    await waitFor(() => expect(cancels).toEqual(['q-2']), { timeout: 5000 });
+    expect(focusedCardId()).toBe('4:1');
+  });
+
+  it('teclado no EP focado continua entrando no canto e armando o Excluir', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('true'),
+    );
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+    expect(deletes).toHaveLength(0);
+    press('Enter');
+    await waitFor(() => expect(deletes).toEqual(['/api/v1/series/2/episodes/4/2/file']));
+  });
+});
+
 describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
   it('arms on the first OK without sending anything, and deletes on the second', async () => {
     const { deletes } = renderRemovalScreen(detail());

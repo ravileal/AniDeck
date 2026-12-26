@@ -49,14 +49,36 @@ inteiro (play/retry) por engano.
 4. **Teclado/TV preservado**: setas movem foco e centralizam o EP; Enter ativa o card/controle como
    antes; `focusByPointer` em chips/removal/banner também fica marcado como ponteiro (sem efeito de
    scroll na lista de episódios).
+5. **Teclado só age no subfoco da linha focada (follow-up P1)**: o grammar de teclado
+   (`useRowSubfocus`) só honra `entry` quando `focused.row === episodeRow` e
+   `entry.key === rowAt(focused.index)?.key`. Se um ponteiro deixou outra linha armada/confirmando,
+   o teclado descarta esse estado escondido (entrada + pergunta + `armedDelete` via `disarmDelete`),
+   não engole a tecla e segue o anel: `Enter` ativa o EP focado, `ArrowRight` entra no canto do EP
+   focado. O segundo clique de ponteiro na mesma linha continua confirmando a ação dela.
+6. **Supressão restrita ao commit de foco por ponteiro (follow-up P3.1)**: `useSeriesCentre` guarda o
+   último `rowCount`; `pointerFocus` só suprime a passada enquanto a contagem de linhas não muda.
+   Mudança de `rowCount` (dados/layout), `resize` e `pageshow` voltam a centralizar mesmo com o último
+   foco tendo vindo do ponteiro.
+7. **Cobertura de isolamento das ações (follow-up P3.2)**: os casos media-item afirmam o handler alvo
+   1× e **todos** os demais 0×; os casos plain cobrem todas as ações oferecidas pelo `actionsFor`
+   (`play`, `download`, `cancel`, `delete`, `monitor`, `info`, `retry`) sem vazar handlers de card.
 
 ## Owner paths
 
 - `apps/web/src/tv/series-screen/useSeriesCentre.ts` (novo: `useSeriesPointer` + `useSeriesCentre`)
 - `apps/web/src/tv/series-screen/useSeriesRing.ts`
 - `apps/web/src/tv/episode/episode-card/media-item/ActionButton.tsx`
+- Follow-up P1: `apps/web/src/tv/episode/useRowSubfocus.ts`,
+  `apps/web/src/tv/episode/subfocusTypes.ts`, `apps/web/src/tv/episode/subfocusScreen.ts`
+  (`SubfocusScreenFields` compartilhado evita drift/duplicação entre hook e contexto),
+  `apps/web/src/tv/series-screen/useSeriesRing.ts` (liga `disarmDelete`)
+- Follow-up P3.1: `apps/web/src/tv/series-screen/useSeriesCentre.ts`
 - Testes: `apps/web/src/tv/TvSeriesPage.test.tsx`,
-  `apps/web/src/tv/episode/EpisodeCard.test.tsx`
+  `apps/web/src/tv/episode/EpisodeCard.test.tsx`,
+  `apps/web/src/tv/episode/useRowSubfocus.test.ts`,
+  `apps/web/src/tv/episode/useRowSubfocus.keyboard.test.ts` (novo),
+  `apps/web/src/tv/series-screen/useSeriesRing.test.ts`,
+  `apps/web/src/tv/series-screen/useSeriesCentre.test.ts` (novo)
 - `spec/76-episode-pointer-centring.md`, `TODO.md`, `docs/tasks/t40-tv-interaction.md` (nota de
   vigência)
 
@@ -88,3 +110,36 @@ inteiro (play/retry) por engano.
 - **Visual**: não aplicável — mudança de handlers/hook em JS sem CSS/layout; nenhum baseline/tolerância tocado.
 - **Web design guidelines**: revisado o diff; sem `outline` removido, botão continua `type="button"` com `aria-label`/foco existentes, `stopPropagation` em `pointerdown` não altera acessibilidade nem foco visível.
 - **Nota de specs externas**: `~/projects/specs/AniDeck/index.md` não existe (gap registrado); contrato local em `docs/tasks/t40-tv-interaction.md` §1/§3 e T83.
+
+## Resultado medido — follow-up P1/P3 (reviewer)
+
+- **P1 causa**: `useRowSubfocus.handleSubfocusKey` lia `ctx.entry()` sem conferir a linha focada pelo
+  anel; um clique de ponteiro em Excluir/Cancelar de EP não focado deixava `entry`/`question`
+  escondidos e o `Enter` seguinte executava `deleteRow`/`onCancel` daquela linha. `armedDelete`
+  também ficava separado do `entry` e não era desarmado pelo teclado.
+- **P1 correção**: `visibleEntry` exige `focused.row === episodeRow` e `entry.key ===
+  rowAt(focused.index)?.key`; entrada escondida é descartada (`ctx.leave()` + `ctx.disarmDelete`)
+  sem consumir a tecla, então `Enter`/`ArrowRight` seguem o anel e entram no canto do EP focado.
+  `useSeriesRing` passa `disarmDelete` ao hook; o segundo clique de ponteiro continua armando e
+  confirmando por `useArmedDelete`/`pressCancel` sem depender do teclado.
+- **P3.1 correção**: `useSeriesCentre` rastreia `lastRowCount` e só suprime a passada quando
+  `fromPointer` e `rowCount` não mudou desde a passada anterior; `rowCount`, `resize`/`pageshow`
+  centralizam como antes.
+- **P3.2 cobertura**: `EpisodeCard.test.tsx` afirma `expectOnly` (alvo 1×, demais ações 0×) nos cinco
+  cantos media-item e cobre as sete ações plain (play/download/cancel/delete/monitor/info/retry) com
+  handlers de ponteiro/click do card zerados.
+- **RED focado (4 arquivos, filtro `spec 76`, antes das correções)**:
+  `7 failed | 22 passed | 293 skipped (322)` — falhas em `useSeriesCentre` (rowCount não
+  recentralizava), `useRowSubfocus.keyboard` (Enter/ArrowRight no entry escondido) e `TvSeriesPage`
+  P1 (4 casos de Excluir/Cancelar/ArrowRight; os 2 de segundo clique de ponteiro e o de teclado
+  focado já passavam como regressão).
+- **GREEN focado (mesmo filtro, depois das correções)**: `29 passed | 293 skipped (322)` em 4
+  arquivos; seis arquivos tocados/novos `329 passed (329)`.
+- **Gate/qualidade**: `node scripts/gate.sh` → `GATE: PASS` (8/10 steps; `web` 108 arquivos/1617
+  testes passed; player-contract sem player; visual/tv-nav/tv-anim sem `VISUAL=1`);
+  `pnpm -s quality` → `QUALITY: PASS` (sem `--force`, baseline intocado; `useRowSubfocus` 378 linhas ≤384 e
+  functionLines ≤221 via `SubfocusScreenFields`; sem novo clone); `pnpm -s format:check` OK;
+  `git diff --check` OK.
+- **Visual**: não aplicável — sem mudança de CSS/layout; nenhum baseline visual tocado.
+- **Web design guidelines**: revisado o diff; sem remoção de foco/outline/aria; apenas guarda de
+  teclado e supressão de scroll; sem novas superfícies visuais.

@@ -1478,6 +1478,22 @@ describe('pointer actions stay on the control (spec 76)', () => {
     ['Info', { kind: 'failed', reason: 'player_unavailable', retryable: true }, 'info', 'info'],
   ];
 
+  const handlerNames = (on: EpisodeCardHandlers): (keyof EpisodeCardHandlers)[] =>
+    Object.keys(on) as (keyof EpisodeCardHandlers)[];
+
+  const callCount = (fn: (() => void) | undefined): number =>
+    vi.mocked(fn as () => void).mock.calls.length;
+
+  const expectOnly = (
+    on: EpisodeCardHandlers,
+    target: keyof EpisodeCardHandlers,
+    times = 1,
+  ): void => {
+    expect(handlerNames(on).map((name) => callCount(on[name]))).toEqual(
+      handlerNames(on).map((name) => (name === target ? times : 0)),
+    );
+  };
+
   it.each(cases)(
     '%s: pointerdown + click no canto executa só a ação e não chega ao card',
     (_label, cardState, verb, handlerName) => {
@@ -1491,32 +1507,46 @@ describe('pointer actions stay on the control (spec 76)', () => {
       fireEvent.pointerDown(control);
       fireEvent.click(control);
 
-      expect(on[handlerName]).toHaveBeenCalledTimes(1);
+      expectOnly(on, handlerName);
       expect(onPointerDown).not.toHaveBeenCalled();
       expect(onClick).not.toHaveBeenCalled();
     },
   );
 
-  it('plain: o botão executa a ação uma vez e o card plain não ativa handlers de ponteiro', () => {
-    const on = handlers();
-    const onPointerDown = vi.fn();
-    const onClick = vi.fn();
-    render(
-      <EpisodeCard
-        state={state('missing')}
-        title={TITLE}
-        handlers={on}
-        onPointerDown={onPointerDown}
-        onClick={onClick}
-      />,
-    );
-    const control = button(`Baixar ${TITLE}`);
+  const plainCases: Array<[EpisodeCardAction, EpisodeCardState]> = [
+    ['play', state('downloaded')],
+    ['download', state('missing')],
+    ['cancel', MOVING_CARD],
+    ['delete', state('downloaded')],
+    ['monitor', { kind: 'upcoming', airDate: null, note: 'Em breve', monitored: false }],
+    ['info', { kind: 'failed', reason: 'player_unavailable', retryable: true }],
+    ['retry', { kind: 'failed', reason: 'player_unavailable', retryable: true }],
+  ];
 
-    fireEvent.pointerDown(control);
-    fireEvent.click(control);
+  it.each(plainCases)(
+    'plain: a ação %s executa só ela e não vaza para o card',
+    (action, cardState) => {
+      const on = handlers();
+      const onPointerDown = vi.fn();
+      const onClick = vi.fn();
+      render(
+        <EpisodeCard
+          state={cardState}
+          title={TITLE}
+          handlers={on}
+          onPointerDown={onPointerDown}
+          onClick={onClick}
+        />,
+      );
+      const control = document.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`);
+      if (control === null) throw new Error(`missing plain ${action}`);
 
-    expect(on.download).toHaveBeenCalledTimes(1);
-    expect(onPointerDown).not.toHaveBeenCalled();
-    expect(onClick).not.toHaveBeenCalled();
-  });
+      fireEvent.pointerDown(control);
+      fireEvent.click(control);
+
+      expectOnly(on, action);
+      expect(onPointerDown).not.toHaveBeenCalled();
+      expect(onClick).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -1,6 +1,5 @@
 import type { EpisodeVerb } from '../seriesNavigation';
-import type { TvFocus } from '../useTvFocus';
-import type { TvEpisodeRow } from './row';
+import type { SubfocusScreenFields } from './subfocusScreen';
 
 /**
  * The shapes of the sub-focus state machine (T40 §5, T81): which verb of which row is entered, and
@@ -28,20 +27,7 @@ export interface SubfocusPress {
 }
 
 /** Everything the capture listener needs from the screen, resolved once per effect run. */
-export interface SubfocusKeyContext extends SubfocusPress {
+export interface SubfocusKeyContext extends SubfocusPress, SubfocusScreenFields {
   /** The verb of the corner the press belongs to (`null` when the ring is on the still itself). */
   verb: EpisodeVerb | null;
-  rows: readonly TvEpisodeRow[];
-  focused: TvFocus | null;
-  episodeRow: number;
-  removalKey: string | null;
-  noticeKey: string | null;
-  rowAt: (index: number) => TvEpisodeRow | undefined;
-  claim: () => void;
-  onDownload: (row: TvEpisodeRow) => void;
-  onCancel: (row: TvEpisodeRow) => void;
-  onDelete: (row: TvEpisodeRow) => void;
-  onMonitor: (row: TvEpisodeRow) => void;
-  onInfo: (row: TvEpisodeRow) => void;
-  onPlay: (row: TvEpisodeRow) => void;
 }

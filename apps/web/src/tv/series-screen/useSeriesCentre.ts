@@ -90,14 +90,19 @@ export function useSeriesCentre(
     if (delta !== 0) list.scrollTop += delta;
   }, [pageRef]);
 
+  const lastRowCount = useRef<number | null>(null);
   useEffect(() => {
     if (focused === null) return;
     const pointer = pointerFocus.current;
     const fromPointer = pointer !== null && sameStop(pointer, focused);
     if (pointer !== null && !fromPointer) pointerFocus.current = null;
+    // A row-count change is a data/layout event, not the pointer committing its stop: it re-centres
+    // even while `pointerFocus` still names the focused stop (spec 76 P3.1).
+    const rowsChanged = lastRowCount.current !== null && lastRowCount.current !== rowCount;
+    lastRowCount.current = rowCount;
     // Synchronous on purpose: the ring's own pass is, and this must land in the same commit.
-    // Pointer focus never auto-centres; keyboard/remote and layout/page-show passes still do.
-    if (!fromPointer) centreFocused();
+    // Pointer focus never auto-centres; keyboard/remote, row-count and layout/page-show passes do.
+    if (!fromPointer || rowsChanged) centreFocused();
     // Two moments the browser moves the list without the ring asking: the panel being re-laid out,
     // and the document coming back from the player.
     window.addEventListener('resize', centreFocused);

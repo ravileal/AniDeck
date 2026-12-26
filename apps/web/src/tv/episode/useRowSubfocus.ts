@@ -2,9 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { DELETE_ARM_MS } from '../../components/undo';
 import type { EpisodeVerb } from '../seriesNavigation';
 import { followSubfocus, subfocusVerbs } from '../seriesNavigation';
-import type { TvFocus } from '../useTvFocus';
 import type { TvEpisodeRow } from './row';
 import type { SubfocusEntry, SubfocusKeyContext } from './subfocusTypes';
+import type { SubfocusScreenFields } from './subfocusScreen';
 import { isInRail } from '../focus/dom';
 import { unlessDialog } from '../focus/tvDialog';
 export type { SubfocusEntry };
@@ -21,30 +21,7 @@ export type { SubfocusEntry };
  */
 
 /** What the hook needs from the screen: the rows, the ring, and the writes a press runs. */
-export interface RowSubfocusOptions {
-  /** Every row of the season, in display order. */
-  rows: readonly TvEpisodeRow[];
-  /** The stop the ring is on, or `null` before the season lands. */
-  focused: TvFocus | null;
-  /** The row the removal owns, and the row whose notice is up (T70), if any. */
-  removalKey: string | null;
-  noticeKey: string | null;
-  /** The row of the season at a stop index — the ring's own reading of `focused`. */
-  rowAt: (index: number) => TvEpisodeRow | undefined;
-  /** The index of the season's row in the screen's stop map (the corners live on that row). */
-  episodeRow: number;
-  /** The viewer is steering: the ring stops following the screen's "on deck" episode. */
-  claim: () => void;
-  /** The writes a press runs: the download corner, the cancel corner, the trash, the monitor toggle. */
-  onDownload: (row: TvEpisodeRow) => void;
-  onCancel: (row: TvEpisodeRow) => void;
-  onDelete: (row: TvEpisodeRow) => void;
-  onMonitor: (row: TvEpisodeRow) => void;
-  /** The failure's info corner: the only way to the dialog from the row itself. */
-  onInfo: (row: TvEpisodeRow) => void;
-  /** The explicit play corner (downloaded rows): same as card play. */
-  onPlay: (row: TvEpisodeRow) => void;
-}
+export type RowSubfocusOptions = SubfocusScreenFields;
 
 export interface RowSubfocus {
   /** Which verb this row is **really** showing this frame (T81), or `null` for the still itself. */
@@ -149,14 +126,31 @@ const enterCorner = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
   ctx.enterRow(row.key, FIRST_CORNER.find((verb) => offered.includes(verb)) ?? 'download');
 };
 
+/**
+ * A corner is only visible to the keyboard when it belongs to the row the ring is standing on
+ * (spec 76 P1): a pointer may arm a control of another episode, but the remote never acts on it.
+ */
+const visibleEntry = (ctx: SubfocusKeyContext): SubfocusEntry | null => {
+  const current = ctx.entry();
+  if (current === null || ctx.focused === null || ctx.focused.row !== ctx.episodeRow) return null;
+  const row = ctx.rowAt(ctx.focused.index);
+  return row !== undefined && current.key === row.key ? current : null;
+};
+
 /** One press, routed: the entered corner owns it when there is one, the still otherwise. */
 const handleSubfocusKey = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
   // A key the screen acts on is the viewer steering: the ring stops following `initial`.
   ctx.claim();
   const current = ctx.entry();
   if (current !== null) {
-    cornerKeys(event, { ...ctx, verb: current.verb });
-    return;
+    if (visibleEntry(ctx) !== null) {
+      cornerKeys(event, { ...ctx, verb: current.verb });
+      return;
+    }
+    // A pointer left a control of another row armed/confirming: keyboard ignores it, drops it,
+    // and routes the press through the ring's own grammar on the focused row instead.
+    ctx.leave();
+    ctx.disarmDelete?.();
   }
   enterCorner(event, ctx);
 };
@@ -185,13 +179,11 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
   entryRef.current = entry;
   const questionRef = useRef<string | null>(question);
   questionRef.current = question;
-
   /**
    * The cancel question's window: the same clock as the armed delete ({@link DELETE_ARM_MS}).
    * One timer only, replaced on every arm — as in `useArmedDelete`, nothing stacks.
    */
   const questionTimerRef = useRef<number | null>(null);
-
   const clearQuestionTimer = useCallback((): void => {
     if (questionTimerRef.current !== null) {
       window.clearTimeout(questionTimerRef.current);
@@ -339,6 +331,7 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
       noticeKey,
       rowAt,
       claim,
+      disarmDelete: options.disarmDelete,
       onDownload,
       onCancel,
       onDelete,
@@ -369,6 +362,7 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     onCancel,
     onDelete,
     onDownload,
+    options.disarmDelete,
     removalKey,
     rowAt,
     rows,

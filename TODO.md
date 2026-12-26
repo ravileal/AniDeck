@@ -519,3 +519,23 @@ Spec: `spec/76-episode-pointer-centring.md`
   - Prova: focado spec 76 `11 passed | 293 skipped`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps; `web` 106 arquivos / 1599 testes passed; player-contract sem player; visual/tv-nav/tv-anim sem `VISUAL=1`); `pnpm -s quality` → `QUALITY: PASS` (baseline intocado, sem `--force`); `pnpm -s format:check` OK; `git diff --check` OK; diff revisado contra `web-design-guidelines` sem quebra de a11y/foco
 - [done] Step 5: Atualizar spec 76/TODO com números medidos e commit local explícito sem push/merge/deploy
   - Prova: `spec/76-episode-pointer-centring.md` com decisão/owner paths/Result medido; commit local com paths explícitos (worktree `fix/episode-centre-pointer`); sem push/merge/deploy/tag
+
+# Follow-up spec 76 — P1 (teclado não executa subfoco escondido de EP não focado) e P3 (revisão)
+
+Spec: `spec/76-episode-pointer-centring.md`
+
+## Plan
+- [done] Step 1: Rebase sobre `main` `2e61d1fd` preservando seções da spec 76 e spec 77/Android no TODO/docs
+  - Prova: branch `fix/episode-centre-pointer` em `cfd86891` sobre `2e61d1fd`; conflito em `TODO.md` resolvido mantendo spec 77/Android e spec 76
+- [done] Step 2: Escrever testes RED P1 (Excluir/Cancelar em EP não focado: armado/confirmação visível, Enter ignora subfoco escondido e não chama DELETE/cancel, segundo clique de ponteiro confirma; Enter/ArrowRight seguem anel; regressão de teclado em EP focado) e P3.1 (`rowCount` volta a centralizar após foco por ponteiro)
+  - Prova RED: `pnpm -s exec vitest run ... -t "spec 76"` (4 arquivos) → `7 failed | 22 passed | 293 skipped (322)`; falhas certas em `useSeriesCentre` (rowCount), `useRowSubfocus.keyboard` (Enter/ArrowRight escondido) e `TvSeriesPage` P1 (4 casos); segundo clique de ponteiro e teclado focado passaram como regressão
+- [done] Step 3: Implementar guard de teclado no `useRowSubfocus` exigindo que o subfoco pertença à linha focada pelo anel; manter UX de ponteiro e limpeza por mudança de anel
+  - Prova: `visibleEntry` exige `focused.row === episodeRow` e `entry.key === rowAt(focused.index)?.key`; entrada escondida é descartada (`leave` + `disarmDelete`) sem consumir a tecla; `useSeriesRing` liga `disarmDelete`; `SubfocusScreenFields` compartilhado em `subfocusScreen.ts`; GREEN focado `29 passed | 293 skipped (322)`
+- [done] Step 4: Implementar P3.1 no `useSeriesCentre` (suprimir centralização só na mudança de foco por ponteiro; `rowCount`/`resize`/`pageshow` continuam centralizando)
+  - Prova: `useSeriesCentre` rastreia `lastRowCount`; `useSeriesCentre.test.ts` 2 passed (rowCount centraliza após foco por ponteiro; resize/pageshow continuam)
+- [done] Step 5: Ampliar P3.2 em `EpisodeCard.test.tsx` (handlers não-alvo zerados no media-item; todas as ações oferecidas pelo plain sem vazar ao card)
+  - Prova: `expectOnly` no media-item (alvo 1×, demais 7 handlers 0×) nos 5 cantos; plain cobre `play/download/cancel/delete/monitor/info/retry` com card handlers 0×; 12 testes spec 76 do arquivo passed
+- [done] Step 6: Rodar focados + `node scripts/gate.sh` (`GATE: PASS`) + `pnpm -s format:check` + `git diff --check`; revisar `web-design-guidelines` se houver UI
+  - Prova: seis arquivos `329 passed (329)`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps; `web` 108 arquivos/1617 testes passed; player-contract sem player; visual/tv-nav/tv-anim sem `VISUAL=1`); `pnpm -s quality` → `QUALITY: PASS` sem `--force` (baseline intocado, sem novo clone); `pnpm -s format:check` OK; `git diff --check` OK; sem mudança visual/CSS (a11y/foco preservados)
+- [done] Step 7: Atualizar spec 76/TODO com números medidos; commit local com paths explícitos; worktree limpa; sem push/merge/deploy/tag
+  - Prova: `spec/76-episode-pointer-centring.md` com seções follow-up P1/P3 e Result medido; commit local com paths explícitos; worktree limpa; sem push/merge/deploy/tag

@@ -252,6 +252,7 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     rowAt: (index: number) => rows[index],
     episodeRow: EPISODE_ROW,
     claim: ring.claim,
+    disarmDelete,
     onDownload: (row: TvEpisodeRow) =>
       row.card.kind === 'failed' ? retryRow(row) : void downloadOnly(row),
     onCancel: (row: TvEpisodeRow) => void cancelRow(row),
