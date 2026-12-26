@@ -41,3 +41,13 @@ Thumbs.db
 
 # worktrees do agente dentro do repo (ver .nxignore)
 -wt/
+
+# Tauri client artifacts (spec 72/73): Rust target, Gradle/Android build output, debug keystore
+client/src-tauri/target/
+client/src-tauri/gen/android/.gradle/
+client/src-tauri/gen/android/build/
+client/src-tauri/gen/android/app/build/
+client/src-tauri/gen/android/local.properties
+client/**/*.apk
+client/**/*.aab
+client/**/*.keystore
