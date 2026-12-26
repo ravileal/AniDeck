@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { TvShelfPage } from './TvShelfPage';
+import { TvShellBackdrop } from './TvBackdrop';
 import { TvTopNav } from './components/TvTopNav';
 import { TvSplash } from './TvSplash';
 import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './components/TvRail';
@@ -109,6 +110,7 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
         «conectando…»".
       */}
       <TvSplash ready={ready} />
+      <TvShellBackdrop pathname={pathname} />
       {/* The stage renders no DOM: `.tv-shell` is a column of bar + main. */}
       <TvStageProvider>
         {/*
