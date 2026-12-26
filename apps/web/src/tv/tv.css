@@ -1428,8 +1428,16 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: #54b9da;
-  background-image: conic-gradient(from 0deg, #54b9da, #ff7a17, #ff2b5e, #914288, #54b9da);
+  background: rgb(255 154 61 / 0.25);
+  background-image: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 60deg,
+    rgb(255 154 61 / 0.95) 170deg,
+    rgb(255 154 61 / 0.95) 260deg,
+    transparent 330deg,
+    transparent 360deg
+  );
   animation: tv-splash-turn 1200ms linear infinite;
 }
 
@@ -1444,6 +1452,14 @@
 @keyframes tv-splash-turn {
   to {
     transform: rotate(1turn);
+  }
+}
+
+@media (max-width: 640px) {
+  .tv-splash-loader {
+    width: 56px;
+    right: 16px;
+    bottom: 24px;
   }
 }
 

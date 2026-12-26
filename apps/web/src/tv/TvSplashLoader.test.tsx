@@ -155,11 +155,10 @@ describe('the ring stays cheap for a TV gpu (measured in the stylesheet)', () =>
     expect(box).toMatch(/bottom:/);
   });
 
-  it('wears the lockup’s own gradient and turns by transform alone', () => {
+  it('wears the orange ring with transparent ends and turns by transform alone', () => {
     const ring = rule('.tv-splash-loader-ring');
-    for (const colour of ['#54b9da', '#ff7a17', '#ff2b5e', '#914288']) {
-      expect(ring, `the ring paints ${colour}`).toContain(colour);
-    }
+    expect(ring, 'the ring paints orange').toContain('255 154 61');
+    expect(ring, 'the ring keeps transparent ends').toContain('transparent');
     expect(ring).toContain('animation: tv-splash-turn');
     const frames = /@keyframes tv-splash-turn \{[\s\S]*?\n\}/.exec(css())?.[0] ?? '';
     expect(frames).toContain('transform: rotate(1turn)');
