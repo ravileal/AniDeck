@@ -1,3 +1,5 @@
+Leia `~/AGENTS-DEVELOPMENT.md` inteiro antes de começar.
+
 # 75 — AppImage Linux autocontido para HLS/MSE (plugins GStreamer + scanner)
 
 ## Objetivo
@@ -115,10 +117,13 @@ Implementado na branch local `feat/appimage-gstreamer-bundle` (worktree
     custo do GStreamer mínimo **+7.401.472 B = +7,06 MiB**).
   - `.deb`: 3.122.896 B = 2,98 MiB.
   - binário release: 11.275.616 B = 10,75 MiB.
-- AppDir: `usr/lib/gstreamer-1.0/` tem **20 `.so`** = 19 plugins de
-  `scripts/gstreamer-plugins.list` (3.193.320 B) + `libgsttauriasset.so` (208.129 B), sem nenhum
-  outro plugin do host; `usr/lib/gstreamer1.0/gstreamer-1.0/` tem `gst-plugin-scanner`
-  (19.609 B) e `gst-ptp-helper` (514.057 B). O staging curado soma 3,6 MB (antes de compactação).
+- Staging curado antes do `linuxdeploy`/`patchelf` (em `~/.cache/anideck-gstreamer-bundle`):
+  19 plugins `.so` = **3.193.320 B** e 2 helpers = **521.928 B** (total 3.715.248 B).
+- AppDir final (medido após `linuxdeploy` + `patchelf`): `usr/lib/gstreamer-1.0/` tem
+  **20 `.so`** = **3.846.932 B**: os 19 plugins da lista somam **3.638.803 B** +
+  `libgsttauriasset.so` (208.129 B), sem nenhum outro plugin do host;
+  `usr/lib/gstreamer1.0/gstreamer-1.0/` tem 2 helpers = **533.666 B**
+  (`gst-plugin-scanner` 19.609 B + `gst-ptp-helper` 514.057 B).
 - Hook gerado em `AppDir/apprun-hooks/linuxdeploy-plugin-gstreamer.sh`: exporta
   `GST_REGISTRY_REUSE_PLUGIN_SCANNER=no`,
   `GST_PLUGIN_SYSTEM_PATH_1_0`/`GST_PLUGIN_PATH_1_0="${APPDIR}/usr/lib/gstreamer-1.0"`,
@@ -180,3 +185,24 @@ Implementado na branch local `feat/appimage-gstreamer-bundle` (worktree
 - `scripts/smoke.sh` no AppImage novo com `APPIMAGE_EXTRACT_AND_RUN=1`: PASS, screenshot 1400x900,
   pixel `#123456`.
 - `client/dist/` atualizado com AppImage, `.deb` e binário (ignorados pelo git).
+
+### Follow-up reviewer (commit `ae622620`)
+
+- **P2 corrigido:** `appimage-hls-smoke.sh` agora detecta user namespace com
+  `unshare -rm true` (sem caminho fixo), `isolate.sh` monta tmpfs só nos diretórios existentes
+  (incluindo globs multiarch `/usr/lib/*-linux-gnu*/gstreamer-1.0` e `gstreamer1.0`) e o
+  log/relatório diferencia `hide_host=1 (unshare -rm ativo)` de
+  `hide_host=0 (unshare -rm indisponível; somente env)`, gravando `isolation.log` em
+  `HLS_SMOKE_OUT`.
+  - Smoke real no AppImage existente: exit 0, `hide_host=1 (unshare -rm ativo)`,
+    `isTypeSupported` true, `currentTime` 0,470586 → 1,274257, `readyState=4`, screenshot
+    1400x900; evidência `/tmp/opencode/appimage-gst-evidence/p2-real-unshare`.
+  - PATH simulado: `unshare` fake que aceita `-rm true` e falha no probe antigo
+    `sh -c 'mount ... /usr/lib/gstreamer-1.0'` → exit 0, `hide_host=1` (evidência
+    `p2-fake-unshare-ok`); `unshare` fake que falha → exit 0, `hide_host=0 (unshare -rm
+    indisponível; somente env)` (evidência `p2-fake-unshare-fail`).
+- **P3 corrigido:** números de staging e AppDir separados acima e em `client/README.md`/`TODO.md`:
+  staging 19 `.so` = 3.193.320 B / 2 helpers = 521.928 B; AppDir 19 `.so` = 3.638.803 B + asset
+  = 3.846.932 B (20 `.so`) / 2 helpers = 533.666 B (medido com `stat` no staging e no AppDir).
+- Validações do follow-up: `bash -n client/scripts/appimage-hls-smoke.sh` OK;
+  `pnpm -s format:check` OK; `npm run test:url` 8 passed; `git diff --check` limpo.

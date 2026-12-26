@@ -103,9 +103,12 @@ ignorada pelo git do binário e dos dois pacotes do último build fica em `clien
 
 ### GStreamer embutido no AppImage
 
-São **19 plugins** da lista `scripts/gstreamer-plugins.list` (3,19 MB em `.so`), mais o
-`libgsttauriasset.so` que o Tauri adiciona = 20 `.so` em `usr/lib/gstreamer-1.0/`, e o
-`gst-plugin-scanner` (19.609 B) + `gst-ptp-helper` em `usr/lib/gstreamer1.0/gstreamer-1.0/`:
+São **19 plugins** da lista `scripts/gstreamer-plugins.list`: no staging antes do
+`linuxdeploy`/`patchelf` somam **3.193.320 B**; no AppDir final, após `patchelf`, somam
+**3.638.803 B**. Com o `libgsttauriasset.so` (208.129 B) que o Tauri adiciona são **20 `.so`
+= 3.846.932 B** em `usr/lib/gstreamer-1.0/`. Em `usr/lib/gstreamer1.0/gstreamer-1.0/` ficam
+`gst-plugin-scanner` (19.609 B) + `gst-ptp-helper` (514.057 B) = **533.666 B** (no staging os
+2 helpers somam 521.928 B antes do `patchelf`):
 
 - **gstreamer (core):** `coreelements` (`appsink`/`appsrc`/`fakesink`/`typefind`), `playback`
   (`playbin`/`uridecodebin`), `typefindfunctions`.
@@ -156,15 +159,18 @@ ANIDECK_BIN=dist/anideck-desktop ANIDECK_HLS_NEUTRALIZE=0 \
 `appimage-hls-smoke.sh` gera um HLS fMP4 local com `ffmpeg` (H.264 High/AAC 48 kHz, 4 s,
 `testsrc2`), serve uma página de probe e roda o alvo sob `xvfb-run` com
 `GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent`, `GST_PLUGIN_PATH=/nonexistent`,
-`GST_PLUGIN_SCANNER_1_0=/nonexistent` etc. Quando `unshare -rm` está disponível (default
-`ANIDECK_HLS_NEUTRALIZE=1`), monta um `tmpfs` vazio sobre os diretórios de plugins do host dentro
-do namespace do filho, então os plugins do host ficam invisíveis. Exige:
+`GST_PLUGIN_SCANNER_1_0=/nonexistent` etc. Quando `unshare -rm true` funciona (default
+`ANIDECK_HLS_NEUTRALIZE=1`), monta um `tmpfs` vazio sobre cada diretório de plugins existente do
+host dentro do namespace do filho (inclui multiarch `/usr/lib/*-linux-gnu*/gstreamer-1.0` e
+`gstreamer1.0`), então os plugins do host ficam invisíveis. O log/relatório diferencia
+`hide_host=1 (unshare -rm ativo)` de `hide_host=0 (unshare -rm indisponível; somente env)`.
+Exige:
 `MediaSource.isTypeSupported('video/mp4;codecs="avc1.42E01E"')` / `avc1.64001f` /
 `audio/mp4;codecs="mp4a.40.2"` = true, `Hls.isSupported()` = true (mesmo predicado do hls.js
 1.7.4 do liveplay), append real de `init.mp4` + segmentos `.m4s` em `SourceBuffer`, `play()`
 resolvido, `currentTime` avançando, `readyState >= 2`, sem `GStreamer element ... not found` nem
 crash/assertion no log. Artefatos em `HLS_SMOKE_OUT`: `result.json` (POST da página), `app.log`,
-`access.log` e `screenshot.png`. Depende de `xvfb-run`, `python3`, `ffmpeg` com `libx264`+`aac`,
+`access.log`, `isolation.log` e `screenshot.png`. Depende de `xvfb-run`, `python3`, `ffmpeg` com `libx264`+`aac`,
 ImageMagick (`import`/`magick`) e, opcionalmente, `unshare` de user namespace. O AppImage
 com FUSE bloqueado usa `APPIMAGE_EXTRACT_AND_RUN=1` por padrão. A prova medida do AppImage novo
 com plugins do host neutralizados passou (exit 0); o AppImage anterior falha com

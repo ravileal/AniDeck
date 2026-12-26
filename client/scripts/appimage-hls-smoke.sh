@@ -10,8 +10,10 @@
 # Host plugin neutralization:
 #   - env vars point every GStreamer plugin/scanner variable at /nonexistent (the AppImage's
 #     AppRun hook overwrites them with the embedded AppDir paths);
-#   - when unprivileged user namespaces are available, `unshare -rm` mounts an empty tmpfs over
-#     the host plugin directories inside the child mount namespace, so host plugins are invisible.
+#   - when unprivileged user namespaces are available (`unshare -rm true`), `unshare -rm` mounts an
+#     empty tmpfs over each existing host plugin directory inside the child mount namespace, so
+#     host plugins are invisible. The report logs `hide_host=1 (unshare -rm ativo)` or
+#     `hide_host=0 (unshare -rm indisponível; somente env)`.
 #   Set ANIDECK_HLS_NEUTRALIZE=0 to run against host plugins (raw binary / .deb comparison).
 #
 # Usage:
@@ -249,23 +251,38 @@ fi
 port=$(cat "$tmp/port")
 url="http://127.0.0.1:$port/index.html"
 
-# Optional extra isolation: hide host GStreamer plugin directories inside the child mount ns.
+# Optional extra isolation: hide existing host GStreamer plugin directories inside the child mount
+# ns. Detection tests real unshare capability, not a distro-specific path (Debian/Ubuntu multiarch
+# has no /usr/lib/gstreamer-1.0); isolate.sh only mounts directories that exist.
 hide_host=0
 if [ "$neutralize" = "1" ]; then
-  if unshare -rm sh -c 'mount -t tmpfs none /usr/lib/gstreamer-1.0' >/dev/null 2>&1; then
+  isolation_detail="unshare -rm indisponível; somente env GST=/nonexistent"
+  if unshare -rm true >/dev/null 2>&1; then
     hide_host=1
+    isolation_detail="unshare -rm ativo; tmpfs nos diretórios de plugins existentes"
     cat > "$tmp/isolate.sh" <<'SH'
 #!/bin/sh
 set -eu
-for d in /usr/lib/gstreamer-1.0 /usr/lib/x86_64-linux-gnu/gstreamer-1.0 \
-         /usr/lib/aarch64-linux-gnu/gstreamer-1.0 /usr/lib/gstreamer1.0; do
+for d in /usr/lib/gstreamer-1.0 /usr/lib/gstreamer1.0 \
+         /usr/lib/*-linux-gnu*/gstreamer-1.0 /usr/lib/*-linux-gnu*/gstreamer1.0; do
   [ -d "$d" ] && mount -t tmpfs none "$d"
 done
 exec "$@"
 SH
     chmod +x "$tmp/isolate.sh"
   fi
+else
+  isolation_detail="host plugins visíveis (neutralize=0)"
 fi
+if [ "$hide_host" = "1" ]; then
+  hide_host_label="hide_host=1 (unshare -rm ativo)"
+elif [ "$neutralize" = "1" ]; then
+  hide_host_label="hide_host=0 (unshare -rm indisponível; somente env)"
+else
+  hide_host_label="hide_host=0 (neutralize=0; host plugins visíveis)"
+fi
+printf 'appimage-hls-smoke: isolation neutralize=%s %s (%s)\n' \
+  "$neutralize" "$hide_host_label" "$isolation_detail" | tee "$tmp/isolation.log"
 
 export tmp url neutralize hide_host kind="$target_kind"
 xvfb-run -a -s "-screen 0 1400x900x24" bash -c '
@@ -313,6 +330,7 @@ if [ ! -s "$tmp/collect.json" ]; then
   cat "$tmp/access.log" >&2 || true
   if [ -n "${HLS_SMOKE_OUT:-}" ]; then
     mkdir -p "$HLS_SMOKE_OUT"
+    cp "$tmp/isolation.log" "$HLS_SMOKE_OUT/" 2>/dev/null || true
     cp "$tmp/app.log" "$HLS_SMOKE_OUT/" 2>/dev/null || true
     cp "$tmp/access.log" "$HLS_SMOKE_OUT/" 2>/dev/null || true
     cp "$tmp/screenshot.png" "$HLS_SMOKE_OUT/" 2>/dev/null || true
@@ -401,10 +419,11 @@ if [ -n "${HLS_SMOKE_OUT:-}" ]; then
   cp "$tmp/app.log" "$HLS_SMOKE_OUT/app.log"
   cp "$tmp/access.log" "$HLS_SMOKE_OUT/access.log"
   cp "$tmp/screenshot.png" "$HLS_SMOKE_OUT/screenshot.png" 2>/dev/null || true
+  cp "$tmp/isolation.log" "$HLS_SMOKE_OUT/isolation.log" 2>/dev/null || true
   echo "appimage-hls-smoke: artefatos em $HLS_SMOKE_OUT"
 fi
 if [ "$rc" -ne 0 ]; then
-  echo "appimage-hls-smoke: FAIL target=$target neutralized=$neutralize hide_host=$hide_host" >&2
+  echo "appimage-hls-smoke: FAIL target=$target neutralized=$neutralize $hide_host_label" >&2
   echo "--- app.log ---" >&2
   tail -40 "$tmp/app.log" >&2 || true
   exit 1
@@ -414,4 +433,4 @@ if [ ! -s "$tmp/screenshot.png" ]; then
   exit 1
 fi
 size=$(magick identify -format '%wx%h' "$tmp/screenshot.png")
-echo "appimage-hls-smoke: PASS target=$target neutralized=$neutralize hide_host=$hide_host screenshot=$size"
+echo "appimage-hls-smoke: PASS target=$target neutralized=$neutralize $hide_host_label screenshot=$size"
