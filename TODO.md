@@ -641,7 +641,7 @@ Spec: `spec/81-detail-mobile-layout.md`
   - Prova: `node scripts/gate.sh` → `GATE: PASS` (8/10 steps); `pnpm -s quality` → `QUALITY: PASS`; `pnpm -s format:check` → OK; tests focados 74/74 passed (TvLogsPage, TvPreviewPage, TvTopNav, TvDetailShell)
 - [x] Step 6: Reviewer read-only separado
   - Prova: reviewer `ses_d4d3ec37effe72SixGpEVtCszs` → **PASS sem blockers**, 9/9 itens de aceite verificados por medida (arquivo:linha citados)
-- [ ] Step 7: Commit na branch com paths explícitos
-  - Prova: pendente — aguardando ok do operador para commit/push/merge/release
+- [done] Step 7: Commit na branch com paths explícitos
+  - Prova: commit `356c1be` na branch `feat/mobile-add-logs` sobre `926c20c1`; 6 files, 208 insertions, 4 deletions; paths explícitos (sem push/merge/deploy/tag, conforme ban-list)
 - [ ] Step 8: Release 1.20.0 via pipeline `anideck-release`
   - Prova: pendente — bloqueado por 401 unauthorized no trigger; precisa de token/confirmação do operador
