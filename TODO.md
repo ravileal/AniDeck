@@ -351,3 +351,23 @@ Plano: `docs/superpowers/plans/2026-12-25-translation-control-plane.md` (Task 5)
   - Prova RED (com as fontes da correção revertidas via stash): `pnpm --dir apps/api exec vitest run test/cors.spec.ts` → `4 failed | 16 passed (20)` (OPTIONS sem `*`, POST com `Vary: Origin`)
   - Prova GREEN: `pnpm --dir apps/api exec vitest run test/cors.spec.ts src/translation` → `6 passed (6)` files, `103 passed (103)` tests; integração com `createTestApp` (enableCors real) cobre OPTIONS/POST com e sem `Origin`, allowlist `CORS_ORIGINS`, headers exatos e rota irmã ainda no CORS global
   - Gate: `node scripts/gate.sh` → exit 0, `GATE: PASS` (8/10 passos verdes; player-contract e visual pulados)
+
+# Tauri 2 Linux client — shell fino para o AniDeck web remoto (spec 72)
+
+Spec: `spec/72-tauri-linux-client.md`
+
+## Plan
+- [pending] Step 1: Criar worktree/branch, spec 72 e plano no TODO
+  - Prova: branch `feat/tauri-linux-client` em `/home/ravi/projects/.worktrees/anideck-tauri-linux`; `spec/72-tauri-linux-client.md` e esta seção commitados
+- [pending] Step 2: Preparar toolchain (rustup em `~/.cargo`/`~/.rustup`, `@tauri-apps/cli` no client) e checar libs de sistema
+  - Prova: `rustc -V`, `cargo -V`, CLI Tauri `--version`; tamanho `du -sh` do toolchain; libs faltantes instaladas registradas
+- [pending] Step 3: Implementar projeto Tauri 2 em `client/` com URL runtime (`ANIDECK_URL` > `~/.config/anideck/desktop.json` > default) e validação
+  - Prova: `cargo check`/`cargo test` do resolvedor de URL; `tauri.conf.json` com bundle deb/appimage e ícones
+- [pending] Step 4: Buildar binário release e pacote(s) instalável(is)
+  - Prova: `npm run build` em `client/` exit 0; listar `client/src-tauri/target/release/bundle/` com tamanho e tempo medidos
+- [pending] Step 5: Smoke real sob `xvfb-run` com página local (log HTTP + screenshot/pixel)
+  - Prova: `client/scripts/smoke.sh` exit 0; log mostra GET da WebView; pixel do screenshot confere com a página
+- [pending] Step 6: README do client, rodar `node scripts/gate.sh` e `format:check`, preencher Result da spec
+  - Prova: `GATE: PASS`; `format:check` exit 0; Result com números medidos
+- [pending] Step 7: Commits locais com paths explícitos e limpeza de `target/`
+  - Prova: `git log --oneline main..HEAD`; `git status --short` limpo; sem push/merge/deploy/tag
