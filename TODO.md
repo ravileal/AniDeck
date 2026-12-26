@@ -463,3 +463,23 @@ Spec: `spec/75-appimage-gstreamer.md`
   - Prova: medição `stat` no staging (`~/.cache/anideck-gstreamer-bundle`) e no AppDir (`/var/tmp/cargo-target/release/bundle/appimage/AniDeck.AppDir`): staging 19 `.so` 3.193.320 B / helpers 521.928 B; AppDir 19 `.so` 3.638.803 B / 20 `.so` 3.846.932 B / helpers 533.666 B; valores corrigidos em `spec/75`, `client/README.md` e `TODO.md`
 - [done] Step 8: Validações finais e commit local explícito sem push/merge/tag
   - Prova: `bash -n` OK; `git diff --check` limpo; `pnpm -s format:check` OK; `PATH="$HOME/.cargo/bin:$PATH" npm run test:url` 8 passed; código do app não mudou (gate dispensado conforme pedido); novo commit local com paths explícitos; sem push/merge/tag
+
+# APK Android 0.1.1 com ícone AniDeck e URL DNS local (spec 77)
+
+Spec: `spec/77-android-icon-dns.md`
+
+## Plan
+- [done] Step 1: Criar worktree `anideck-android-icon-dns`/branch `feat/android-icon-dns`, spec 77 e este plano
+  - Prova: worktree em `/home/ravi/projects/.worktrees/anideck-android-icon-dns` sobre `c399c920`; `spec/77-android-icon-dns.md` criado
+- [done] Step 2: Subir versão do client para 0.1.1 (`package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`)
+  - Prova: `0.1.1` em `client/package.json` (root), `client/package-lock.json` (root e `packages[""]`), `Cargo.toml`, `Cargo.lock` (pacote `anideck-desktop`) e `tauri.conf.json`; fallback de nome no `appimage-hls-smoke.sh` aceita 0.1.1 e 0.1.0
+- [done] Step 3: Criar `client/scripts/android-icons.sh` (fonte oficial + `tauri icon`), regerar ícones desktop e integrar ao `android-build.sh` (`init`/`build`)
+  - Prova: `bash -n` exit 0; dois runs consecutivos com hashes idênticos nos 26 arquivos (`diff` vazio); ícones desktop novos 2.488/18.698/55.183/149.576 B; `gen/android` com 15 PNGs de mipmap + `mipmap-anydpi-v26/ic_launcher.xml` + `values/ic_launcher_background.xml` (`#0B1422`); foreground adaptativo reduzido a 62% centrado; `gen/android` apagado + `init` (3 s) + `build` (21 s) reproduziu o APK com mesmo sha256
+- [done] Step 4: Buildar APK debug universal com `ANIDECK_URL=http://anideck.ravipc-cachy.local/` após limpar `outputs/apk`
+  - Prova: `android-build.sh build` exit 0; APK `client/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk` **256.691.225 B** (244,80 MiB), sha256 `e499db323f1f1ae9224a9517ebec231c96520f4d8822298e8a1cc7c4caf72308`; cópia ignorada `client/dist/AniDeck-0.1.1-android-debug.apk` + `.sha256` com mesmo hash; rebuild pós-teste de URL manteve o hash; tempos 31 s inicial / 15 s limpo / 10 s incremental / 21 s pós-init fresco
+- [done] Step 5: Provar ícone (aapt2/unzip/hash vs saída `tauri icon`, PNG de conferência), URL embutida nas duas ABIs e cleartext debug; `curl` read-only no DNS local
+  - Prova: 15 PNGs extraídos do APK (`res/mipmap-*-v4/...`) com sha256 idêntico aos 15 gerados em `gen/android/app/src/main/res` (ex.: `xxxhdpi/ic_launcher.png` `e816d0c1...`, foreground `ef2cf93b...`); `aapt2 badging`: `com.ravileal.anideck`, versionCode `1001`, versionName `0.1.1`, label `AniDeck`, application-icon `res/mipmap-anydpi-v26/ic_launcher.xml`, minSdk 24, targetSdk 37, native-code `arm64-v8a x86_64`; manifest `usesCleartextTraffic=true`; libs 124.458.128 B (arm64) e 124.918.704 B (x86_64); strings `ANIDECK_URLhttp://anideck.ravipc-cachy.local/` 1× em cada ABI; `curl` `/health` 200 e `/` com título AniDeck; PNGs `/tmp/opencode/android-icon-apk-launcher.png`, `android-icon-apk-foreground.png`, `android-icon-compare.png`; evidências `/tmp/opencode/android-011-evidence/`
+- [done] Step 6: Validar (`bash -n`, `npm run test:url`, `git diff --check`, `pnpm -s format:check`, `node scripts/gate.sh`) e atualizar README/spec 73/spec 77/TODO
+  - Prova: `bash -n` nos 5 scripts Android exit 0; `npm run test:url` 12 passed (novo `accepts_lan_dns_hostname_with_hyphens`); `git diff --check` limpo; `pnpm -s format:check` exit 0; `node scripts/gate.sh` exit 0 `GATE: PASS` 8/10 steps; README, spec 73 e spec 77 atualizados com números medidos
+- [in progress] Step 7: Commits explícitos, merge ff-only na `main`, push `main`, tag `client-v0.1.1`, release com APK+sha256, limpar worktree/branch
+  - Prova pendente: `git ls-remote origin refs/heads/main 'refs/tags/client-v0.1.1*'`; `gh release view client-v0.1.1 --json tagName,isPrerelease,url,assets`; worktree removida; `pgrep -af qemu-system` vazio

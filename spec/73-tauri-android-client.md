@@ -290,3 +290,39 @@ do push; sem force push e sem mover a tag `latest` ou releases v1.x.
   `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.0` com assets
   `AniDeck-0.1.0-android-debug.apk` (256.546.677 B, sha256 acima) e
   `AniDeck-0.1.0-android-debug.apk.sha256`; tag `latest` e releases v1.x intocadas.
+
+## Result — follow-up 0.1.1: ícone oficial + URL DNS local (2026-12-26)
+
+Executado na worktree `anideck-android-icon-dns`, branch `feat/android-icon-dns`; spec completa em
+`spec/77-android-icon-dns.md`.
+
+- **Ícone:** `client/scripts/android-icons.sh` roda `tauri icon` sobre
+  `apps/web/public/brand/app-icon-512.png` (sha256 `d273dd11e89a6dd23f728021640fd41c7468a7c844d9561c9df0df9fa966f897`)
+  e sincroniza os 4 ícones desktop versionados + os 5 densidades de `mipmap-*` (`ic_launcher`,
+  `ic_launcher_round`, `ic_launcher_foreground`) e `mipmap-anydpi-v26/ic_launcher.xml` +
+  `values/ic_launcher_background.xml` (`#0B1422`) em `gen/android/app/src/main/res`. O adaptive
+  foreground é reduzido a 62% centrado sobre `#0B1422` para caber no safe zone do mask Android. O
+  `android-build.sh` chama o script em `init` (inclusive quando pula por `gen/android` existente)
+  e antes de todo `build`; um `gen/android` apagado + `init` + `build` reproduziu o mesmo APK byte
+  a byte. Os 15 PNGs de mipmap extraídos do APK têm sha256 idêntico aos gerados pelo script; os
+  ícones default do Tauri e os antigos (`icons/icon.png` 68.848 B, marca minúscula em preto) não
+  estão no APK.
+- **URL/DNS:** APK compilado com `ANIDECK_URL=http://anideck.ravipc-cachy.local/`; a string
+  `ANIDECK_URLhttp://anideck.ravipc-cachy.local/` aparece 1× em `lib/arm64-v8a/libanideck_lib.so`
+  e 1× em `lib/x86_64/libanideck_lib.so`. `curl` no host contra esse nome: `/health` 200
+  `{"status":"ok","db":"ok","hub":"ok","version":"1.17.0"}`, `/` com
+  `<title>AniDeck — biblioteca de animes</title>`. `npm run test:url`: 12 passed (teste novo
+  `accepts_lan_dns_hostname_with_hyphens`).
+- **APK 0.1.1:** `client/dist/AniDeck-0.1.1-android-debug.apk` **256.691.225 B** (244,80 MiB),
+  sha256 **`e499db323f1f1ae9224a9517ebec231c96520f4d8822298e8a1cc7c4caf72308`**; `aapt2 dump badging`:
+  `com.ravileal.anideck`, versionCode `1001`, versionName `0.1.1`, minSdk `24`, targetSdk `37`,
+  native-code `arm64-v8a x86_64`, label `AniDeck`, application-icon
+  `res/mipmap-anydpi-v26/ic_launcher.xml`; manifest final `usesCleartextTraffic=true` (debug).
+  Libs: `lib/arm64-v8a/libanideck_lib.so` 124.458.128 B, `lib/x86_64/libanideck_lib.so`
+  124.918.704 B. Tempos: `init` fresco 3 s; build fresco (após limpar `outputs/apk`) 21 s; primeiro
+  rebuild pós-mudança 31 s.
+- **Emulador:** não iniciado nesta frente (limitação TCG/WebView da seção anterior); `pgrep -af
+  qemu-system` vazio. Validação em aparelho real/HLS/visual continua pendente.
+- **Release:** tag `client-v0.1.1` e prerelease
+  `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.1` com
+  `AniDeck-0.1.1-android-debug.apk` + `.sha256`; `client-v0.1.0`, `latest` e v1.x intocadas.

@@ -45,7 +45,9 @@ embutidas (`user:pass@`) são aceitos; valor inválido emite aviso no stderr e c
 No host atual, o AniDeck de produção responde em `http://192.168.1.12/` (nginx na porta 80; `/health`
 ok, `/` serve o app web), enquanto `http://192.168.1.12:8482/` recusa conexão. O default do shell
 continua `http://192.168.1.12:8482/`; o APK debug da release `client-v0.1.0` foi compilado com
-`ANIDECK_URL=http://192.168.1.12/` embutido nas duas ABIs.
+`ANIDECK_URL=http://192.168.1.12/` embutido nas duas ABIs. O APK debug da release `client-v0.1.1`
+(spec 77) foi compilado com `ANIDECK_URL=http://anideck.ravipc-cachy.local/` (nome avahi da LAN que
+resolve para `192.168.1.12`; `/health` 200) e embute os ícones oficiais do AniDeck (seção Android).
 
 ```bash
 # rodar apontando para outro servidor sem recompilar
@@ -83,7 +85,7 @@ npm ci                   # instala @tauri-apps/cli 2.13.1 em client/node_modules
 npm run build            # scripts/build-linux.sh -> binário release + .deb + AppImage
 npm run build:appimage   # só o AppImage (mesmo staging GStreamer)
 npm run build:deb        # só o .deb (usa GStreamer do host em runtime)
-npm run test:url         # cargo test do resolvedor de URL (8 testes)
+npm run test:url         # cargo test do resolvedor de URL (12 testes)
 ```
 
 `npm run build` chama `scripts/build-linux.sh`, que lê `scripts/gstreamer-plugins.list`, valida
@@ -102,6 +104,10 @@ isso os artefatos aparecem lá, não em `client/src-tauri/target/`. Saída medid
 | binário release | `/var/tmp/cargo-target/release/anideck-desktop` | 10,75 MiB (11.275.616 B) |
 | `.deb` | `/var/tmp/cargo-target/release/bundle/deb/AniDeck_0.1.0_amd64.deb` | 2,98 MiB (3.122.896 B) |
 | AppImage | `/var/tmp/cargo-target/release/bundle/appimage/AniDeck_0.1.0_amd64.AppImage` | 115,23 MiB (120.822.264 B) |
+
+Os números da tabela foram medidos na versão 0.1.0 (spec 75). A partir da spec 77 o client está
+em 0.1.1 (`package.json`, `tauri.conf.json`, `Cargo.toml`), então um build novo gera
+`AniDeck_0.1.1_amd64.*` (os artefatos 0.1.1 não foram rebuildados nesta frente).
 
 O AppImage anterior (sem plugins) tinha 108,17 MiB (113.420.792 B); o custo medido do GStreamer
 mínimo é **+7,06 MiB** (7.401.472 B). Build completo medido: 105 s (58,42 s de compilação Rust
@@ -158,7 +164,7 @@ também passou o mesmo smoke com `APPIMAGE_EXTRACT_AND_RUN=1` (sem FUSE neste ho
 
 ```bash
 cd client
-ANIDECK_APPIMAGE=dist/AniDeck_0.1.0_amd64.AppImage \
+ANIDECK_APPIMAGE=dist/AniDeck_0.1.1_amd64.AppImage \
   HLS_SMOKE_OUT=/tmp/opencode/anideck-hls-smoke bash scripts/appimage-hls-smoke.sh
 # binário cru / .deb: usa os plugins do host (precisa de gst-plugins-good etc.)
 ANIDECK_BIN=dist/anideck-desktop ANIDECK_HLS_NEUTRALIZE=0 \
@@ -213,6 +219,7 @@ Shell Tauri 2 fino que carrega a URL do servidor AniDeck na WebView; o servidor 
 
 - Host x86_64 (este host roda sem KVM: emulador usa TCG `-accel off` + `ANDROID_I_WANT_MY_TCG=yes` e GPU `swiftshader_indirect`/`swangle`).
 - `client/` com `npm ci` feito (instala `@tauri-apps/cli` pinada na spec 72).
+- ImageMagick (`magick`) para o adaptive foreground Android derivado da arte oficial (spec 77).
 - Rust/rustup em `~/.cargo`/`~/.rustup` (os scripts colocam `~/.cargo/bin` no `PATH`).
 - SDK Android, NDK, JDK 17–21, licenças e alvos Rust Android: `android-setup.sh install` resolve
   em `$HOME/Android/Sdk` (ou `ANDROID_HOME`/`ANDROID_SDK_ROOT` se definidos), sem `sudo`.
@@ -237,7 +244,8 @@ bash client/scripts/android-setup.sh emulator-start  # sobe headless e espera bo
 bash client/scripts/android-setup.sh emulator-stop   # derruba só o AVD iniciado pelo script
 
 cd client && npm ci                                   # instala @tauri-apps/cli
-bash client/scripts/android-build.sh init            # tauri android init (idempotente)
+bash client/scripts/android-build.sh init            # tauri android init + ícones oficiais (idempotente)
+bash client/scripts/android-icons.sh                 # regera ícones desktop + launcher de app-icon-512.png
 bash client/scripts/android-build.sh build           # debug APK universal arm64-v8a + x86_64
 bash client/scripts/android-build.sh apk             # lista APK(s) gerado(s) e tamanho
 bash client/scripts/android-build.sh install         # adb -s <serial> install -r <último APK>
@@ -248,6 +256,22 @@ O build usa `tauri android build --debug --apk --target aarch64 x86_64`: um APK 
 com `lib/arm64-v8a` (celular) e `lib/x86_64` (emulador). Flags/versões de cada build ficam em
 `~/.cache/anideck-android/build-env.log` (sem segredo). Log e pid do emulador ficam no mesmo
 diretório; `gen/android/app/build/` e `target/` não são commitados.
+
+### Ícone oficial (spec 77)
+
+A fonte única é `apps/web/public/brand/app-icon-512.png`. `client/scripts/android-icons.sh` roda
+`tauri icon` nessa arte e sincroniza (1) os ícones desktop versionados
+`client/src-tauri/icons/{32x32,128x128,128x128@2x,icon}.png` e (2) o launcher Android em
+`client/src-tauri/gen/android/app/src/main/res`: `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher{,_round,_foreground}.png`,
+`mipmap-anydpi-v26/ic_launcher.xml` e `values/ic_launcher_background.xml` (`#0B1422`). O
+`tauri android init` gera `gen/android` com o logo default do Tauri; por isso `android-build.sh`
+chama o script depois do `init` e antes de todo `build` (e também quando `init` pula por
+`gen/android` já existir). O foreground adaptativo é reduzido para 62% no centro do canvas 108dp
+(`ANIDECK_ADAPTIVE_FG_SCALE` sobrescreve) sobre o azul-marinho da própria arte, porque o mask
+Android corta a camada para os ~66dp internos; sem isso o logo ficaria cortado nas bordas. O
+script é idempotente (dois runs geram os mesmos hashes) e `tauri icon` cobre os 15 PNGs de
+mipmap + XMLs do adaptive icon. `gen/android/` é ignorado pelo git; a reprodução vem da fonte, do
+script e dos ícones desktop commitados.
 
 ## Android — emulador e rede
 
@@ -264,9 +288,10 @@ diretório; `gen/android/app/build/` e `target/` não são commitados.
   sandbox de dev/teste usa a porta `8481` do loopback.
 - O shell resolve `ANIDECK_URL` (runtime) > `~/.config/anideck/desktop.json` > `ANIDECK_URL` de
   build (`option_env!`) > default `http://192.168.1.12:8482/`. No Android o override de build é a
-  fonte de URL: compile com `ANIDECK_URL=http://192.168.1.12/` (produção neste host),
-  `ANIDECK_URL=http://10.0.2.2/` (host pelo emulador) ou omita para o default de LAN. A URL fica
-  embutida no APK; para trocar, recompile.
+  fonte de URL: compile com `ANIDECK_URL=http://anideck.ravipc-cachy.local/` (DNS local da LAN,
+  usado na release `client-v0.1.1`), `ANIDECK_URL=http://192.168.1.12/` (IP direto de produção
+  neste host), `ANIDECK_URL=http://10.0.2.2/` (host pelo emulador) ou omita para o default de LAN.
+  A URL fica embutida no APK; para trocar, recompile.
 - **Nunca** grave token, senha ou segredo no repo, no `desktop.json` versionado ou no APK; se o
   servidor exigir credencial, injete em runtime fora do repositório.
 
@@ -281,12 +306,16 @@ adb shell am start -n com.ravileal.anideck/.MainActivity   # ou: android-build.s
 
 # celular Android arm64 com depuração USB ligada
 adb devices
-adb install -r AniDeck-0.1.0-android-debug.apk   # asset da release client-v0.1.0
+adb install -r AniDeck-0.1.1-android-debug.apk   # asset da release client-v0.1.1
 ```
 
-O asset da release é `AniDeck-0.1.0-android-debug.apk` (APK universal debug com URL de produção
-`http://192.168.1.12/` embutida) e `AniDeck-0.1.0-android-debug.apk.sha256`; a release é
-`https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.0` (prerelease).
+O asset atual é `AniDeck-0.1.1-android-debug.apk` (APK universal debug `arm64-v8a` + `x86_64`,
+256.691.225 B, sha256 `e499db323f1f1ae9224a9517ebec231c96520f4d8822298e8a1cc7c4caf72308`, ícone
+oficial do AniDeck, URL `http://anideck.ravipc-cachy.local/` embutida; exige o DNS local da LAN e
+HTTP cleartext habilitado só no build debug) e `AniDeck-0.1.1-android-debug.apk.sha256`; a release
+é `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.1` (prerelease). A release
+anterior `client-v0.1.0` continua com `AniDeck-0.1.0-android-debug.apk` (URL
+`http://192.168.1.12/`, ícone default do Tauri).
 
 Ao terminar os testes: `bash client/scripts/android-setup.sh emulator-stop` e confira
 `pgrep -af qemu-system` vazio. Não deixe emulador rodando.
@@ -310,3 +339,8 @@ Ao terminar os testes: `bash client/scripts/android-setup.sh emulator-stop` e co
   prova visual/HLS precisa de emulador com KVM ou celular real. Detalhes e logs na spec 73.
 - **Assinatura:** debug usa a keystore de debug do Gradle (`~/.android/debug.keystore`); release
   exige keystore própria fora do repo (fora do escopo).
+- **Validação no aparelho (0.1.1):** a release `client-v0.1.1` foi provada por conteúdo do APK
+  (ícone e URL embutidos, ABIs, manifest); HLS/player, clipboard e screenshot visual não foram
+  validados em celular real nem em emulador nesta frente (limitação TCG/WebView da spec 73). O
+  nome `anideck.ravipc-cachy.local` precisa resolver para o host na rede do aparelho; sem esse
+  DNS o shell cai na tela de erro/reload da WebView.

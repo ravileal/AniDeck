@@ -219,6 +219,15 @@ mod tests {
     }
 
     #[test]
+    fn accepts_lan_dns_hostname_with_hyphens() {
+        let raw = "http://anideck.ravipc-cachy.local/";
+        let (url, warnings) = resolve_sources(None, Some(raw), None, DEFAULT_LABEL);
+        assert_eq!(url, raw);
+        assert!(warnings.is_empty());
+        assert!(validate_url(raw).is_ok());
+    }
+
+    #[test]
     fn invalid_build_url_warns_and_falls_back_to_default() {
         let (url, warnings) = resolve_sources(
             None,

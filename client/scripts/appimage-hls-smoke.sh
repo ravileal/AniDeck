@@ -17,7 +17,7 @@
 #   Set ANIDECK_HLS_NEUTRALIZE=0 to run against host plugins (raw binary / .deb comparison).
 #
 # Usage:
-#   ANIDECK_APPIMAGE=client/dist/AniDeck_0.1.0_amd64.AppImage bash client/scripts/appimage-hls-smoke.sh
+#   ANIDECK_APPIMAGE=client/dist/AniDeck_0.1.1_amd64.AppImage bash client/scripts/appimage-hls-smoke.sh
 #   ANIDECK_BIN=client/dist/anideck-desktop ANIDECK_HLS_NEUTRALIZE=0 bash client/scripts/appimage-hls-smoke.sh
 #   HLS_SMOKE_OUT=/tmp/opencode/hls-smoke bash client/scripts/appimage-hls-smoke.sh
 set -euo pipefail
@@ -32,6 +32,9 @@ if [ -z "$target" ] && [ -n "${ANIDECK_BIN:-}" ]; then
 fi
 if [ -z "$target" ]; then
   for cand in \
+    "$here/dist/AniDeck_0.1.1_amd64.AppImage" \
+    /var/tmp/cargo-target/release/bundle/appimage/AniDeck_0.1.1_amd64.AppImage \
+    "$here/src-tauri/target/release/bundle/appimage/AniDeck_0.1.1_amd64.AppImage" \
     "$here/dist/AniDeck_0.1.0_amd64.AppImage" \
     /var/tmp/cargo-target/release/bundle/appimage/AniDeck_0.1.0_amd64.AppImage \
     "$here/src-tauri/target/release/bundle/appimage/AniDeck_0.1.0_amd64.AppImage"; do
