@@ -625,3 +625,23 @@ Spec: `spec/81-detail-mobile-layout.md`
   - Prova: `format:check` OK; `git diff --check` OK; `pnpm -s quality` PASS (baseline só `TvTopNav.tsx`); `node scripts/gate.sh` = `GATE: PASS` (8/10, player/visual pulados); Playwright `tests/visual/detail-mobile.spec.ts` 3/3 PASS; prints depois `/tmp/opencode/detail-after-{436x780,1280x800}.png`.
 - [done] Step 5: Validar `web-design-guidelines` nos prints, reviewer read-only separado, atualizar Result da spec/TODO e pedir ok do operador antes de merge/push/release
   - Prova: guidelines validadas (sem hover/transition:all/cores literais no bloco novo, aria-label preservado, foco `data-focused`, safe-area, sem overflow horizontal no Playwright); reviewer read-only `ses_d4dbe5a40ffe5KYKcaw10ilfn7` = PASS (sem blockers; riscos menores: toque no helper do teste shelf justificado, classe `--detail` global mas restrita a media query, z-index fixo intencional). Push/merge/deploy/tag aguardando ok explícito do operador.
+
+# Mobile add-anime preview + logs/config (spec 82 follow-up)
+
+## Plan
+- [x] Step 1: Investigar telas `/anilist/:id` (preview) e `/logs` — layouts atuais, componentes, CSS
+  - Prova: `tv.css` (`.tv-preview`), `tvLogs.css` (`.tv-logs`), `TvLogsPage.tsx`, `LogsPanels.tsx` mapeados; bloco `@media (max-width: 640px)` ausente em ambos
+- [x] Step 2: Implementar CSS mobile para `/anilist/:id` (preview/adicionar)
+  - Prova: `tv.css:1773-1863` — bloco `@media (max-width: 640px)` com padding 68px/16px/104px+safe-area, poster 240px/64vw, ficha compacta, ações empilhadas em coluna, voltar pill 12px/16px, tipografia 12-18px
+- [x] Step 3: Implementar CSS mobile para `/logs` (configurações/logs)
+  - Prova: `tvLogs.css:722-806` — bloco `@media (max-width: 640px)` com 1 coluna, sidebar oculta, padding 8px/16px/24px+safe-area, ações/filtros empilhados, tabs com rolagem horizontal, lista 45vh, footer em coluna
+- [x] Step 4: Adaptar TvTopNav para busca mobile (esconder marca quando busca abre)
+  - Prova: `TvTopNav.tsx:394` adiciona `data-search-open`; `tvNav.css:629-637` esconde `.tv-topnav-left` e dá `grid-column: 1 / span 2` ao campo
+- [x] Step 5: Validar gate, quality, format:check, tests focados
+  - Prova: `node scripts/gate.sh` → `GATE: PASS` (8/10 steps); `pnpm -s quality` → `QUALITY: PASS`; `pnpm -s format:check` → OK; tests focados 74/74 passed (TvLogsPage, TvPreviewPage, TvTopNav, TvDetailShell)
+- [x] Step 6: Reviewer read-only separado
+  - Prova: reviewer `ses_d4d3ec37effe72SixGpEVtCszs` → **PASS sem blockers**, 9/9 itens de aceite verificados por medida (arquivo:linha citados)
+- [ ] Step 7: Commit na branch com paths explícitos
+  - Prova: pendente — aguardando ok do operador para commit/push/merge/release
+- [ ] Step 8: Release 1.20.0 via pipeline `anideck-release`
+  - Prova: pendente — bloqueado por 401 unauthorized no trigger; precisa de token/confirmação do operador

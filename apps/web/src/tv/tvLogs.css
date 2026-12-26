@@ -717,3 +717,87 @@
     max-height: 52vh;
   }
 }
+
+/* --- phone layout (spec 82 follow-up): single column, no sidebar ------------ */
+@media (max-width: 640px) {
+  .tv-logs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    height: auto;
+    min-height: 100%;
+    padding: 8px 16px calc(24px + env(safe-area-inset-bottom));
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .tv-logs-sidebar {
+    display: none;
+  }
+
+  .tv-logs-main {
+    gap: 12px;
+    padding: 16px;
+    overflow: visible;
+  }
+
+  .tv-logs-title {
+    font-size: 24px;
+  }
+
+  .tv-logs-title-row {
+    gap: 10px;
+  }
+
+  .tv-logs-actions {
+    width: 100%;
+  }
+
+  .tv-logs-action {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+    padding: 10px 10px;
+    font-size: 12px;
+  }
+
+  .tv-logs-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tv-logs-tabs {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .tv-logs-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tv-logs-tab {
+    flex: 0 0 auto;
+  }
+
+  .tv-logs-field--module,
+  .tv-logs-field--search {
+    width: 100%;
+    max-width: none;
+  }
+
+  .tv-logs-panel {
+    min-height: 45vh;
+  }
+
+  .tv-logs-list {
+    min-height: 45vh;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .tv-logs-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

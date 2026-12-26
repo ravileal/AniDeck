@@ -391,6 +391,7 @@ export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
       className={`tv-topnav${isLogs ? ' tv-topnav--logs' : ''}${isHome ? ' tv-topnav--home' : ''}${isDetail ? ' tv-topnav--detail' : ''}`}
       aria-label="Seções da TV"
       data-tv-topnav
+      data-search-open={fieldOpen ? 'true' : 'false'}
       onKeyDown={onNavKeyDown}
       onFocus={onBarFocus}
       onBlur={onBarBlur}

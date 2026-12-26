@@ -1769,6 +1769,96 @@
   }
 }
 
+/* Phone add-anime preview (anilist detail): compact stack above the fixed bottom pill. */
+@media (max-width: 640px) {
+  .tv-preview {
+    padding: 68px 16px calc(104px + env(safe-area-inset-bottom));
+  }
+
+  .tv-preview-voltar-pill {
+    top: 12px;
+    left: 16px;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .tv-preview-voltar-label {
+    font-size: 14px;
+  }
+
+  .tv-preview-stack {
+    gap: 16px;
+    width: 100%;
+    padding-top: 0;
+  }
+
+  .tv-preview-body {
+    gap: 18px;
+    width: 100%;
+  }
+
+  .tv-preview-poster {
+    width: min(240px, 64vw);
+  }
+
+  .tv-preview-info {
+    width: 100%;
+    gap: 10px;
+  }
+
+  .tv-preview-eyebrow {
+    font-size: 13px;
+  }
+
+  .tv-preview-title {
+    font-size: 30px;
+    line-height: 1.08;
+  }
+
+  .tv-preview-meta {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  .tv-preview-genres {
+    gap: 8px;
+  }
+
+  .tv-preview-genre {
+    padding: 5px 12px;
+    font-size: 12px;
+  }
+
+  .tv-preview-score {
+    padding: 5px 12px;
+    font-size: 12px;
+  }
+
+  .tv-preview-synopsis {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .tv-preview-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tv-preview-action {
+    width: 100%;
+    min-width: 0;
+    padding: 14px 16px;
+  }
+
+  .tv-preview-action-label {
+    font-size: 18px;
+  }
+
+  .tv-preview-action-description {
+    font-size: 13px;
+  }
+}
+
 /* --- the card leaving the series screen (T46 §6) --------------------------- */
 
 /*

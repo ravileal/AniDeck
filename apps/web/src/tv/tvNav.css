@@ -626,6 +626,15 @@
     justify-self: stretch;
   }
 
+  /* Mobile search/add flow: give the field the full row when search is open on home. */
+  .tv-topnav--home[data-search-open='true'] .tv-topnav-left {
+    display: none;
+  }
+
+  .tv-topnav--home[data-search-open='true'] .tv-topnav-field {
+    grid-column: 1 / span 2;
+  }
+
   /* Non-home screens keep the compact top bar's icon-only destinations. */
   .tv-topnav-item {
     height: 44px;

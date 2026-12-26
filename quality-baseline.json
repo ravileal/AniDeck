@@ -5214,10 +5214,10 @@
       "statements": 59
     },
     "apps/web/src/tv/components/TvTopNav.tsx": {
-      "lines": 479,
-      "functionLines": 372,
-      "complexity": 9,
-      "cognitive": 6,
+      "lines": 480,
+      "functionLines": 373,
+      "complexity": 10,
+      "cognitive": 7,
       "depth": 1,
       "params": 2,
       "statements": 40
