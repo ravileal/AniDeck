@@ -1444,7 +1444,7 @@
 .tv-splash-loader-ring::after {
   content: '';
   position: absolute;
-  inset: 26%;
+  inset: 38%;
   border-radius: 50%;
   background: #000;
 }
@@ -1457,9 +1457,9 @@
 
 @media (max-width: 640px) {
   .tv-splash-loader {
-    width: 56px;
+    width: 28px;
     right: 16px;
-    bottom: 24px;
+    bottom: 20px;
   }
 }
 
