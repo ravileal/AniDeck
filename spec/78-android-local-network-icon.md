@@ -175,3 +175,10 @@ Executado na worktree `/home/ravi/projects/.worktrees/anideck-android-local-netw
   73); diálogo, reload em tela e ícone no launcher real não foram medidos em aparelho — prova é o
   conteúdo do APK (manifest/dex/recursos) e a revisão do fluxo; operador valida no celular e, se o
   launcher mantiver cache antigo, desinstala/reinstala 0.1.2.
+- **Release confirmada:** merge ff-only `2e61d1fd..8ed2b63d` na `main`, push `origin main`, tag
+  `client-v0.1.2` no commit `8ed2b63d7fdf7ada4f98b7c050271ebf9ba76ec0` (mesmo da `main` no
+  `git ls-remote`), prerelease `https://github.com/ravileal/AniDeck/releases/tag/client-v0.1.2`
+  com `AniDeck-0.1.2-android-debug.apk` (256.671.062 B, digest GitHub
+  `sha256:ffaa875141833bd18fea9c3d7748e57d35188381f04c4a70897d510cfe11df40`) e
+  `AniDeck-0.1.2-android-debug.apk.sha256`; `client-v0.1.0` (digest `51d9779b…`) e `client-v0.1.1`
+  (digest `e499db32…`) inalterados; worktree/branch removidas; nenhum `qemu-system` rodando.
