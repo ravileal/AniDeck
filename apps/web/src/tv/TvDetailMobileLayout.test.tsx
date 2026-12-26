@@ -310,7 +310,7 @@ describe('mobile detail navigation (max-width: 640px)', () => {
     cleanup();
     renderNav('/season');
     const seasonNav = document.querySelector('[data-tv-topnav]');
-    expect(seasonNav?.classList.contains('tv-topnav--home')).toBe(false);
+    expect(seasonNav?.classList.contains('tv-topnav--home')).toBe(true);
     expect(seasonNav?.classList.contains('tv-topnav--detail')).toBe(false);
     const seasonItem = document.querySelector('[data-tv-topnav-item][data-item-id="season"]');
     expect(seasonItem?.getAttribute('data-current')).toBe('true');

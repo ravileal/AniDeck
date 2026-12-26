@@ -41,7 +41,7 @@ export interface TvLayoutConfig {
 export function getTvLayoutConfig(pathname: string, layout: TvLayout): TvLayoutConfig {
   const isLogs = pathname === '/logs';
   const isDetail = pathname.startsWith('/series/') || pathname.startsWith('/anilist/');
-  const isHome = pathname === '/' || pathname === '/tv';
+  const isHome = pathname === '/' || pathname === '/tv' || pathname === '/season';
   const navVariant: TvNavVariant = isLogs
     ? 'logs'
     : isDetail
