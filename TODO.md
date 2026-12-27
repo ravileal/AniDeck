@@ -645,3 +645,11 @@ Spec: `spec/81-detail-mobile-layout.md`
   - Prova: commit `356c1be` na branch `feat/mobile-add-logs` sobre `926c20c1`; 6 files, 208 insertions, 4 deletions; paths explícitos (sem push/merge/deploy/tag, conforme ban-list)
 - [ ] Step 8: Release 1.20.0 via pipeline `anideck-release`
   - Prova: pendente — bloqueado por 401 unauthorized no trigger; precisa de token/confirmação do operador
+
+# Pull-to-refresh (spec 83)
+
+- [ ] Step 1: Escrever spec/plano e definir contrato de refresh por tela — prova: `spec/83-pull-to-refresh.md`, `docs/superpowers/plans/2026-12-27-pull-to-refresh.md`
+- [ ] Step 2: Implementar contexto/gesto/indicador no shell com testes antes/durante/depois — prova: testes novos verdes
+- [ ] Step 3: Implementar refresh em biblioteca, lançamentos, logs, série e preview — prova: testes de tela verdes
+- [ ] Step 4: Rodar format, quality e gate — prova: `GATE: PASS`
+- [ ] Step 5: Reviewer read-only separado — prova: veredito por item de aceite
