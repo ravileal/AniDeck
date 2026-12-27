@@ -1,0 +1,60 @@
+/*
+ * Spec 83 — pull-to-refresh indicator and content shift.
+ *
+ * Colours come only from `theme.css` tokens; the label respects the 12px floor. The content
+ * displacement applies only while the gesture is active (`data-tv-refresh="pulling" | "armed"`
+ * on the root), so idle/desktop/TV layout is untouched. Motion is disabled for reduced motion.
+ */
+.tv-refresh-indicator {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--tv-blue-28);
+  border-radius: 999px;
+  background: var(--tv-coal-84);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.tv-refresh-spinner {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--tv-copy-45);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  transform: rotate(calc(var(--tv-refresh-progress, 0) * 270deg));
+}
+
+[data-tv-refresh='refreshing'] .tv-refresh-spinner {
+  animation: tv-refresh-spin 800ms linear infinite;
+}
+
+[data-tv-refresh='pulling'] .tv-shell-main,
+[data-tv-refresh='armed'] .tv-shell-main,
+[data-tv-refresh='pulling'] .tv-detail-main,
+[data-tv-refresh='armed'] .tv-detail-main {
+  transform: translateY(var(--tv-refresh-pull, 0px));
+}
+
+@keyframes tv-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-tv-refresh='refreshing'] .tv-refresh-spinner {
+    animation: none;
+    transform: rotate(90deg);
+  }
+}

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
+import { useTvRefreshHandler } from './pullToRefresh';
 import { useTvReady } from './TvShellPage';
 import { LogsErrorBoundary } from './logs/LogsErrorBoundary';
 import { CopyFallbackDialog } from './logs/CopyFallbackDialog';
@@ -38,6 +39,9 @@ function LogsSidebar(): ReactElement {
 
 function LogsScreen(): ReactElement {
   const feed = useLogsFeed();
+  const refreshFeed = feed.refresh;
+  const refreshScreen = useCallback((): Promise<void> => refreshFeed(), [refreshFeed]);
+  useTvRefreshHandler(refreshScreen);
   const actions = useLogsActions(feed.exportFilters);
   const markReady = useTvReady();
   useEffect(() => {

@@ -25,7 +25,7 @@ rollback), recorded as such.
 | --- | --- | --- |
 | `apps/api` | NestJS 11: config, SQLite, metadata, queue, importer, hub subscriber, serves the web bundle | `docs/contracts.md`, `docs/contract-drift.md` |
 | `apps/api/src/translation` | Translation control plane: `translation_jobs`/`translation_lease` scheduler, executor client, authenticated callback, live `/cues` proxy and `subtitle.status` producer | `docs/contracts.md` |
-| `apps/web` | React 18 + Vite: library, series detail, queue, TV shell and its screens | `docs/quality-gates.md` (tokens, 12 px font floor), visual contract below |
+| `apps/web` | React 18 + Vite: library, series detail, queue, TV shell and its screens | `docs/quality-gates.md` (tokens, 12 px font floor), `spec/83-pull-to-refresh.md` (mobile pull-to-refresh; each screen registers its reload via `useTvRefreshHandler`, never on desktop mouse/keyboard), visual contract below |
 | `packages/domain` | Pure entities and the queue state machine, no I/O | `docs/contracts.md` |
 | `packages/indexers` | Nyaa/TokyoTosho adapters, title parser, release scorer | `docs/quality-gates.md` (dead-code, duplication) |
 | `packages/event-hub` | Thin Nest module over `@ravileal/event-hub`: publish + HMAC subscriber | `docs/contracts.md` (event section) |

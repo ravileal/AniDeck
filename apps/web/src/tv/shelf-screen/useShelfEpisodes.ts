@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import type { TvEpisode, TvSeriesSummary } from '../tvSeriesApi';
 import { asTvEpisode } from './wire';
@@ -43,6 +43,15 @@ async function readBatch(
   );
 }
 
+export interface ShelfEpisodesApi {
+  episodesById: EpisodeMap;
+  /**
+   * Revalidates every series on screen: forgets their ledger entries, reads them again and resolves
+   * once the fresh answers are painted (failures resolve too, keeping the empty-list fallback).
+   */
+  refresh: () => Promise<void>;
+}
+
 /**
  * The per-series episode rows, keyed by series id. `seriesKey` (the ids in order) is what says the
  * library changed; `series` itself is read through a ref inside the effect, because the rule that
@@ -51,20 +60,31 @@ async function readBatch(
 export function useShelfEpisodes(
   series: readonly TvSeriesSummary[],
   seriesKey: string,
-): EpisodeMap {
+): ShelfEpisodesApi {
   const [episodesById, setEpisodesById] = useState<EpisodeMap>(() =>
     Object.fromEntries(episodeCache),
   );
+  const [generation, setGeneration] = useState(0);
   const loaded = useRef(new Set<number>(episodeCache.keys()));
   const inFlight = useRef(new Set<number>());
   const seriesRef = useRef(series);
   seriesRef.current = series;
+  const waiters = useRef<Array<() => void>>([]);
+
+  const settle = useCallback((): void => {
+    const pending = waiters.current;
+    waiters.current = [];
+    for (const resolve of pending) resolve();
+  }, []);
 
   useEffect(() => {
     const missing = seriesRef.current
       .map((item) => item.id)
       .filter((id) => !loaded.current.has(id) && !inFlight.current.has(id));
-    if (missing.length === 0) return undefined;
+    if (missing.length === 0) {
+      settle();
+      return undefined;
+    }
 
     const controller = new AbortController();
     for (const id of missing) inFlight.current.add(id);
@@ -76,18 +96,30 @@ export function useShelfEpisodes(
         for (const [id, rows] of await readBatch(batch, controller.signal)) {
           answers[id] = rows;
           if (rows.length > 0) episodeCache.set(id, rows);
+          else episodeCache.delete(id);
           if (rows.length > 0 || !controller.signal.aborted) loaded.current.add(id);
         }
       }
       if (controller.signal.aborted) return;
       setEpisodesById((current) => ({ ...current, ...answers }));
+      settle();
     })();
 
     return () => {
       controller.abort();
       for (const id of missing) inFlight.current.delete(id);
     };
-  }, [seriesKey]);
+  }, [generation, seriesKey, settle]);
 
-  return episodesById;
+  useEffect(() => () => settle(), [settle]);
+
+  const refresh = useCallback((): Promise<void> => {
+    for (const item of seriesRef.current) loaded.current.delete(item.id);
+    setGeneration((current) => current + 1);
+    return new Promise<void>((resolve) => {
+      waiters.current.push(resolve);
+    });
+  }, []);
+
+  return { episodesById, refresh };
 }

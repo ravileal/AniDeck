@@ -22,6 +22,12 @@ import { TvShellPage } from './TvShellPage';
 import { TvPageHistoryProvider } from './tvPageHistory';
 import { NO_STAGE, TvStageContext } from './tvStage';
 import { moveOnStopMap } from './useTvFocus';
+import { TvRefreshProvider } from './pullToRefresh';
+import {
+  pullToRefreshForTests,
+  resetPullRefreshViewport,
+  setMobileViewportForPullRefresh,
+} from '../test/pullToRefreshGesture';
 
 /**
  * T63 — «Lançamentos» is the whole cour, loaded lazily.
@@ -314,6 +320,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetPullRefreshViewport();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -1145,5 +1152,39 @@ describe('o anel da temporada é da capa, não do card inteiro (run anime-tracke
     const ring = seasonRule("[data-tv-season] .tv-season-tab[data-focused='true']::before");
     expect(ring).toMatch(/border-radius:\s*inherit/);
     expect(ring).not.toMatch(/border-radius:\s*\d/);
+  });
+});
+
+describe('spec 83 — pull-to-refresh de lançamentos', () => {
+  it('refaz a primeira página da janela ativa ao soltar o gesto', async () => {
+    setMobileViewportForPullRefresh();
+    const { seasonRequests } = stubApi({
+      pages: { '*': () => ({ entries: cour(3), hasNext: false }) },
+    });
+    render(
+      <MemoryRouter initialEntries={['/season?tv=1']}>
+        <TvRefreshProvider>
+          <TvSeasonPage gridColumns={2} />
+        </TvRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    const region = await screen.findByRole('region', { name: 'Lançamentos' });
+    await waitFor(() => expect(seasonRequests).toHaveLength(1));
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-tv-season] [data-tv-card]').length).toBeGreaterThan(
+        0,
+      ),
+    );
+    const first = seasonRequests[0]!;
+
+    pullToRefreshForTests(region);
+
+    await waitFor(() => expect(seasonRequests).toHaveLength(2));
+    expect(seasonRequests[1]).toMatchObject({
+      season: first.season,
+      year: first.year,
+      page: 1,
+    });
   });
 });

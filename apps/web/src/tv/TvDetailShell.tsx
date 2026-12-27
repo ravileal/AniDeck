@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
 import { TvTopNav } from './components/TvTopNav';
+import { TvRefreshProvider } from './pullToRefresh';
 import { TvSearchProvider } from './tvSearch';
 import { TvStageProvider } from './tvStageProvider';
 
@@ -40,10 +41,12 @@ export function TvDetailShell({ children }: { children?: ReactNode }): ReactElem
   return (
     <TvStageProvider>
       <TvSearchProvider>
-        <div className="tv-detail" data-tv-detail>
-          <TvTopNav onPick={pickSection} />
-          <div className="tv-detail-main">{children ?? outlet}</div>
-        </div>
+        <TvRefreshProvider>
+          <div className="tv-detail" data-tv-detail>
+            <TvTopNav onPick={pickSection} />
+            <div className="tv-detail-main">{children ?? outlet}</div>
+          </div>
+        </TvRefreshProvider>
       </TvSearchProvider>
     </TvStageProvider>
   );

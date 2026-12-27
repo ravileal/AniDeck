@@ -9,6 +9,7 @@ import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './compon
 import { TvSearchProvider } from './tvSearch';
 import { TvStageProvider } from './tvStageProvider';
 import { TvLayoutProvider, isAppRuntime, useTvLayoutValue } from './layout';
+import { TvRefreshProvider } from './pullToRefresh';
 
 /**
  * The television shell (T46 §4 and §5; the rail rebuilt by T51): a splash that opens the mode once,
@@ -100,41 +101,43 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
 
   return (
     <TvLayoutProvider value={layout}>
-      <div
-        className={`tv-shell${pathname === '/logs' ? ' tv-shell--logs' : ''}`}
-        data-tv-shell
-        data-tv-layout={layout}
-        data-tv-runtime={appRuntime ? 'app' : 'browser'}
-      >
-        {/*
-          The splash is the **first** node of the shell: before the rail, before the shelf, and
-          therefore before any status text the shelf paints. It is a fixed overlay in CSS, so DOM
-          order costs it nothing, and it is the one measurable answer to "the splash showed up after
-          «conectando…»".
-        */}
-        <TvSplash ready={ready} />
-        <TvShellBackdrop pathname={pathname} />
-        {/* The stage renders no DOM: `.tv-shell` is a column of bar + main. */}
-        <TvStageProvider>
+      <TvRefreshProvider>
+        <div
+          className={`tv-shell${pathname === '/logs' ? ' tv-shell--logs' : ''}`}
+          data-tv-shell
+          data-tv-layout={layout}
+          data-tv-runtime={appRuntime ? 'app' : 'browser'}
+        >
           {/*
-            The search is the shell's, not either side's (T66 §2): the field paints in the bar and the
-            answers replace the shelf, so the query has to live above both.
+            The splash is the **first** node of the shell: before the rail, before the shelf, and
+            therefore before any status text the shelf paints. It is a fixed overlay in CSS, so DOM
+            order costs it nothing, and it is the one measurable answer to "the splash showed up after
+            «conectando…»".
           */}
-          <TvSearchProvider>
+          <TvSplash ready={ready} />
+          <TvShellBackdrop pathname={pathname} />
+          {/* The stage renders no DOM: `.tv-shell` is a column of bar + main. */}
+          <TvStageProvider>
             {/*
-              The bar is the navigation of every screen of the mode: the wordmark, the destinations
-              centred on it and the search field. It replaces the rail outright; the stage and the
-              search provider are the same ones the rail used, so the grids did not change protocol.
+              The search is the shell's, not either side's (T66 §2): the field paints in the bar and the
+              answers replace the shelf, so the query has to live above both.
             */}
-            <TvTopNav onPick={pickSection} />
-            <div className="tv-shell-main">
-              <TvReadyContext.Provider value={markReady}>
-                {children ?? outlet ?? <TvShelfPage onReady={markReady} />}
-              </TvReadyContext.Provider>
-            </div>
-          </TvSearchProvider>
-        </TvStageProvider>
-      </div>
+            <TvSearchProvider>
+              {/*
+                The bar is the navigation of every screen of the mode: the wordmark, the destinations
+                centred on it and the search field. It replaces the rail outright; the stage and the
+                search provider are the same ones the rail used, so the grids did not change protocol.
+              */}
+              <TvTopNav onPick={pickSection} />
+              <div className="tv-shell-main">
+                <TvReadyContext.Provider value={markReady}>
+                  {children ?? outlet ?? <TvShelfPage onReady={markReady} />}
+                </TvReadyContext.Provider>
+              </div>
+            </TvSearchProvider>
+          </TvStageProvider>
+        </div>
+      </TvRefreshProvider>
     </TvLayoutProvider>
   );
 }

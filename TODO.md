@@ -648,8 +648,16 @@ Spec: `spec/81-detail-mobile-layout.md`
 
 # Pull-to-refresh (spec 83)
 
-- [ ] Step 1: Escrever spec/plano e definir contrato de refresh por tela — prova: `spec/83-pull-to-refresh.md`, `docs/superpowers/plans/2026-12-27-pull-to-refresh.md`
-- [ ] Step 2: Implementar contexto/gesto/indicador no shell com testes antes/durante/depois — prova: testes novos verdes
-- [ ] Step 3: Implementar refresh em biblioteca, lançamentos, logs, série e preview — prova: testes de tela verdes
-- [ ] Step 4: Rodar format, quality e gate — prova: `GATE: PASS`
-- [ ] Step 5: Reviewer read-only separado — prova: veredito por item de aceite
+Spec: `spec/83-pull-to-refresh.md`. Plano: `docs/superpowers/plans/2026-12-27-pull-to-refresh.md`.
+
+- [done] Step 1: Escrever spec/plano e definir contrato de refresh por tela
+  - Prova: `spec/83-pull-to-refresh.md` e `docs/superpowers/plans/2026-12-27-pull-to-refresh.md` versionados (commit `4b6007e9`); worktree `anideck-mobile-add-logs` na branch `feat/mobile-add-logs`
+- [done] Step 2: Implementar contexto/gesto/indicador no shell com testes antes/durante/depois
+  - Prova: RED `pnpm --dir apps/web exec vitest run src/tv/pullToRefresh.test.tsx` → exit 1 (`Failed to resolve import "./pullToRefresh"`); GREEN `20 passed (20)` (`pullToRefresh.test.tsx`) + `TvShellPage.test.tsx`/`TvDetailShell.test.tsx` → `3 passed (3)` files, `83 passed (83)`; `pullToRefresh.tsx`/`pullToRefresh.css` criados, `TvShellPage`/`TvDetailShell` com `TvRefreshProvider`
+- [done] Step 3: Implementar refresh em biblioteca, lançamentos, logs, série e preview
+  - Prova: `pnpm --dir apps/web exec vitest run ... -t "spec 83"` → 5 passed (biblioteca refaz `/api/v1/series` + episódios, temporada refaz página 1 da janela ativa, logs refaz o feed e limpa indicador na resposta, série refaz `GET /series/2`, preview refaz `GET /anilist/101573`); suítes completas das telas → 439 passed (8 arquivos)
+  - Implementado: `useShelfEpisodes` com `refresh`, `useSeasonWindows` com revisão/página 1, `useLogsFeed` com promise de refresh, handlers em `TvShelfPage`/`useSeasonScreen`/`TvLogsPage`/`TvSeriesPage`/`TvPreviewPage`; `pullToRefresh.tsx`/`.css` e providers nos dois shells
+- [done] Step 4: Rodar format, quality (baseline só se justificado) e gate
+  - Prova: `pnpm -s format` exit 0; `pnpm -s quality` → `QUALITY: PASS` (1017 arquivos, duplicação 0.26%); baseline atualizado com `--update --force` porque a feature adiciona `pullToRefresh.tsx`, `pullToRefresh.test.tsx` e `pullToRefreshGesture.ts` e cresce as linhas das telas/hooks tocados — tudo dentro dos caps web (350 linhas/arquivo) e sem novo clone; `node scripts/gate.sh` → exit 0, `GATE: PASS` (8/10 steps verdes: lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; web 111 arquivos/1671 testes, api 199/2439, indexers 29/832, event-hub 6/39, domain 7/51; player-contract/visual pulados)
+- [done] Step 5: Reviewer read-only separado e commit local com paths explícitos
+  - Reviewer `ses_d4916f32cffea96UVZwg4PwsEI` → 1 bloqueante (multi-touch: segundo dedo durante pull armado não cancelava e `touchend` com toque restante disparava) + não-bloqueantes (cache de episódios em resposta vazia, deslocamento preso dentro do slop, tipo `loadPage`); todos corrigidos com testes RED→GREEN: `pullToRefresh.test.tsx` 23/23, `TvShelfPage`/`spec 83` 25 passed; `pnpm -s format` exit 0; `pnpm -s quality` → `QUALITY: PASS` (baseline atualizado com `--update --force` só para as métricas novas de `pullToRefresh.tsx` e `useShelfEpisodes.ts`, sem clone novo); `node scripts/gate.sh` → `GATE: PASS` (8/10 steps, web 111 arquivos/1675 testes); commit local na branch com paths explícitos (hash no relatório final), sem push/merge/deploy

@@ -26,6 +26,7 @@ import { useShelfMoves } from './shelf-screen/useShelfMoves';
 import { useShelfVerbs } from './shelf-screen/useShelfVerbs';
 import { useShelfView } from './shelf-screen/useShelfView';
 import { useTvSearch } from './tvSearch';
+import { useTvRefreshHandler } from './pullToRefresh';
 import { useTvReady } from './tvReady';
 import { useTvStage } from './tvStage';
 
@@ -190,7 +191,12 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
     [library.data],
   );
   const seriesKey = series.map((item) => item.id).join(',');
-  const episodesById = useShelfEpisodes(series, seriesKey);
+  const { episodesById, refresh: refreshEpisodes } = useShelfEpisodes(series, seriesKey);
+  const refreshLibrary = library.refresh;
+  const refreshScreen = useCallback(async (): Promise<void> => {
+    await Promise.all([refreshLibrary(), refreshEpisodes()]);
+  }, [refreshEpisodes, refreshLibrary]);
+  useTvRefreshHandler(refreshScreen);
 
   // ---- sections ---------------------------------------------------------
 

@@ -27,9 +27,11 @@ export interface SeasonWindowsApi {
   active: SeasonWindowState;
   selectWindow: (window: SeasonWindow) => void;
   /** Fetches one page of one window; the one place a request is made. */
-  loadPage: (window: SeasonWindow, page: number) => void;
+  loadPage: (window: SeasonWindow, page: number) => Promise<void>;
   /** The next page of the cour on screen — the trigger the mouse, the sentinel and the ring share. */
   loadMore: () => void;
+  /** Re-reads the active window from page 1, resolving once the answer (or error) is applied. */
+  refresh: () => Promise<void>;
 }
 
 /**
@@ -53,7 +55,8 @@ export function useSeasonWindows(now: Date): SeasonWindowsApi {
   const active = windows[activeKey] ?? emptyWindow();
 
   /** Requests in flight, by `window#page`: the one guard both triggers share (T63 §1). */
-  const inFlight = useRef(new Set<string>());
+  const inFlight = useRef(new Map<string, Promise<void>>());
+  const revisions = useRef(new Map<string, number>());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -62,20 +65,22 @@ export function useSeasonWindows(now: Date): SeasonWindowsApi {
     };
   }, []);
 
-  const loadPage = useCallback((window: SeasonWindow, page: number): void => {
+  const loadPage = useCallback((window: SeasonWindow, page: number): Promise<void> => {
     const key = windowKey(window);
-    const token = `${key}#${String(page)}`;
-    if (inFlight.current.has(token)) return;
-    inFlight.current.add(token);
+    const revision = revisions.current.get(key) ?? 0;
+    const token = `${key}#${String(revision)}#${String(page)}`;
+    const existing = inFlight.current.get(token);
+    if (existing !== undefined) return existing;
 
     setWindows((current) => ({
       ...current,
       [key]: { ...(current[key] ?? emptyWindow()), loading: true, error: null },
     }));
 
-    void fetchSeasonalAnimePage(window, { page, limit: TV_SEASON_LIMIT }).then(
+    const request = fetchSeasonalAnimePage(window, { page, limit: TV_SEASON_LIMIT }).then(
       ({ entries, hasNext }) => {
         inFlight.current.delete(token);
+        if ((revisions.current.get(key) ?? 0) !== revision) return;
         if (!mounted.current) return;
         setWindows((current) => {
           const previous = current[key] ?? emptyWindow();
@@ -93,6 +98,7 @@ export function useSeasonWindows(now: Date): SeasonWindowsApi {
       },
       (reason: unknown) => {
         inFlight.current.delete(token);
+        if ((revisions.current.get(key) ?? 0) !== revision) return;
         if (!mounted.current) return;
         setWindows((current) => ({
           ...current,
@@ -104,6 +110,8 @@ export function useSeasonWindows(now: Date): SeasonWindowsApi {
         }));
       },
     );
+    inFlight.current.set(token, request);
+    return request;
   }, []);
 
   const activeRef = useRef(active);
@@ -121,6 +129,13 @@ export function useSeasonWindows(now: Date): SeasonWindowsApi {
     setSelected((current) => (sameWindow(current, window) ? current : window));
   }, []);
 
+  const refresh = useCallback((): Promise<void> => {
+    const window = selectedRef.current;
+    const key = windowKey(window);
+    revisions.current.set(key, (revisions.current.get(key) ?? 0) + 1);
+    return loadPage(window, 1);
+  }, [loadPage]);
+
   /** First page of a window that was never opened (or whose last attempt failed before page 1). */
   useEffect(() => {
     const state = windows[activeKey];
@@ -128,5 +143,5 @@ export function useSeasonWindows(now: Date): SeasonWindowsApi {
     loadPage(selected, 1);
   }, [activeKey, loadPage, selected, windows]);
 
-  return { windows, selected, activeKey, active, selectWindow, loadPage, loadMore };
+  return { windows, selected, activeKey, active, selectWindow, loadPage, loadMore, refresh };
 }

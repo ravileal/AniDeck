@@ -10,6 +10,7 @@ import { useSeasonRefresh } from './series-screen/useSeasonRefresh';
 import { useSeriesRemoval } from './series-screen/useSeriesRemoval';
 import { useSeriesScreen } from './series-screen/useSeriesScreen';
 import { useSeriesSituation } from './series-screen/useSeriesSituation';
+import { useTvRefreshHandler } from './pullToRefresh';
 import { useTvPageHistory } from './tvPageHistory';
 import './tvSeries.css';
 
@@ -70,6 +71,11 @@ export function TvSeriesPage(): ReactElement {
     invalidate,
     reverify,
   } = data;
+
+  const refreshScreen = useCallback(async (): Promise<void> => {
+    await refreshDetail();
+  }, [refreshDetail]);
+  useTvRefreshHandler(refreshScreen);
 
   /** A whole-page trip to the player and back is a fresh document: `pageshow` re-reads it. */
   useSeasonRefresh(reload);

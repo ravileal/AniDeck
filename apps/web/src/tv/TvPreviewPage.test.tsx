@@ -8,6 +8,12 @@ import type { AnimePreviewDTO } from '../api/types';
 import { previewActions } from './preview-screen/previewActions';
 import { previewMeta, previewTitle, TvPreviewPage } from './TvPreviewPage';
 import { TvPageHistoryProvider } from './tvPageHistory';
+import { TvRefreshProvider } from './pullToRefresh';
+import {
+  pullToRefreshForTests,
+  resetPullRefreshViewport,
+  setMobileViewportForPullRefresh,
+} from '../test/pullToRefreshGesture';
 
 /**
  * T46 §3 — the TV preview.
@@ -225,6 +231,7 @@ const expectAllBusy = (stops: ReturnType<typeof previewActions>): void => {
 };
 
 afterEach(() => {
+  resetPullRefreshViewport();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -843,5 +850,34 @@ describe('S64 Voltar pill', () => {
     expect(focused).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
     expect(focused).toMatch(/box-shadow:[^;]*var\(--tv-brand-from\)/);
     expect(pill + focused).not.toMatch(/var\(--accent\)/);
+  });
+});
+
+describe('spec 83 — pull-to-refresh da prévia', () => {
+  it('refaz a leitura da prévia ao soltar o gesto', async () => {
+    setMobileViewportForPullRefresh();
+    const { calls } = stubFetch(preview, 7);
+    render(
+      <MemoryRouter initialEntries={[`/anilist/${preview.anilistId}`]}>
+        <TvRefreshProvider>
+          <Routes>
+            <Route path="/" element={<div>estante</div>} />
+            <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
+            <Route path="/series/:id" element={<LocationProbe />} />
+          </Routes>
+        </TvRefreshProvider>
+      </MemoryRouter>,
+    );
+    const reads = (): number =>
+      calls.filter(
+        (call) =>
+          call.method === 'GET' && call.url === `/api/v1/metadata/anilist/${preview.anilistId}`,
+      ).length;
+    const region = await screen.findByRole('region', { name: 'Prévia do anime' });
+    await waitFor(() => expect(reads()).toBe(1));
+
+    pullToRefreshForTests(region);
+
+    await waitFor(() => expect(reads()).toBe(2));
   });
 });

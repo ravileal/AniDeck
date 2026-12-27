@@ -9,7 +9,7 @@ are frozen in [`contracts.md`](contracts.md).
 
 | Component | Code | Responsibility |
 |---|---|---|
-| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue fed by one SSE connection (rows and download numbers, no polling), and the TV `/logs` contextual logs view. Served by the api at `/`. |
+| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue fed by one SSE connection (rows and download numbers, no polling), and the TV shell (`/`, `/season`, `/logs`, series detail and AniList preview). The TV shell owns mobile pull-to-refresh: mounted screens register their own reload, and gestures are enabled only on mobile widths or the app runtime. Served by the api at `/`. |
 | api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, translation control plane (jobs, lease scheduler, executor client, authenticated callback, live `/cues` proxy), hub logs proxy (`/api/v1/logs*`, scoped to `service=anideck` with `x-log-token`), outbound structured log forwarding to the hub (`HubLogsLogger`/`HubLogEmitter`), static bundle. |
 | domain | `packages/domain` | Pure entities, queue state machine, `shouldImport`/infohash guards. No IO. |
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |

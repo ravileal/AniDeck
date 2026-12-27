@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { currentSeasonWindow, fetchSeries } from '../../api/series';
 import { useApi } from '../../state/useApi';
 import type { AnimeMetadataDTO } from '../../api/types';
+import { useTvRefreshHandler } from '../pullToRefresh';
 import { useTvReady } from '../TvShellPage';
 import { useTvPageHistory } from '../tvPageHistory';
 import type { SeasonViewProps } from './SeasonView';
@@ -62,10 +63,13 @@ export function useSeasonScreen({ gridColumns }: SeasonScreenOptions): SeasonVie
     activeKey,
     loadMore,
     loadPage,
+    refresh: refreshSeason,
     selectWindow: moveWindow,
     selected,
     windows,
   } = season;
+
+  useTvRefreshHandler(refreshSeason);
 
   useSeasonSentinel({
     hasEntries: active.entries.length > 0,

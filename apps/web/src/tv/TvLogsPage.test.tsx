@@ -13,6 +13,12 @@ import {
 import { TvLogsPage } from './TvLogsPage';
 import { formatLogLine } from './logs/logsModel';
 import { LogsErrorBoundary } from './logs/LogsErrorBoundary';
+import { TvRefreshProvider } from './pullToRefresh';
+import {
+  pullToRefreshForTests,
+  resetPullRefreshViewport,
+  setMobileViewportForPullRefresh,
+} from '../test/pullToRefreshGesture';
 
 /**
  * Spec 56 component checklist (AGENTS-DEVELOPMENT 16 items). Item 12 (real layout) is measured in
@@ -140,6 +146,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetPullRefreshViewport();
   cleanup();
   stubExecCommand(undefined);
   vi.unstubAllGlobals();
@@ -808,5 +815,40 @@ describe('item 10/11/13/16 — accessibility, observable styles, boundary, deter
       vi.stubGlobal('EventSource', FakeEventSource);
     }
     expect(new Set(snapshots).size).toBe(1);
+  });
+});
+
+describe('spec 83 — pull-to-refresh dos logs', () => {
+  it('refaz o feed ao soltar o gesto e encerra o indicador quando a resposta chega', async () => {
+    setMobileViewportForPullRefresh();
+    const second = deferred<Response>();
+    let attempts = 0;
+    const { calls } = stubFetch((url) => {
+      if (url.pathname === '/api/v1/logs') {
+        attempts += 1;
+        return attempts === 1 ? jsonResponse(FIXTURE) : second.promise;
+      }
+      return defaultHandler()(url);
+    });
+    render(
+      <TvRefreshProvider>
+        <TvLogsPage />
+      </TvRefreshProvider>,
+    );
+    await waitForLoaded();
+    const section = document.querySelector<HTMLElement>('.tv-logs')!;
+    const before = logCalls(calls).length;
+
+    pullToRefreshForTests(section);
+
+    await waitFor(() => expect(logCalls(calls).length).toBe(before + 1));
+    expect(document.querySelector('[data-tv-refresh-indicator]')?.textContent).toContain(
+      'Atualizando…',
+    );
+
+    await act(async () => {
+      second.resolve(jsonResponse(FIXTURE));
+    });
+    await waitFor(() => expect(document.querySelector('[data-tv-refresh-indicator]')).toBeNull());
   });
 });

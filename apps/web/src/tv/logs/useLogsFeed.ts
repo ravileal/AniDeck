@@ -29,6 +29,8 @@ export interface LogsFeed {
   connection: LogsConnection;
   cleared: boolean;
   retry: () => void;
+  /** Re-reads the feed with the current filters and resolves when that read settles. */
+  refresh: () => Promise<void>;
   clearConsole: () => void;
 }
 
@@ -94,6 +96,15 @@ export function useLogsFeed(): LogsFeed {
   const [status, setStatus] = useState<LogsStatusDTO | null>(null);
   const [connection, setConnection] = useState<LogsConnection>('connecting');
   const statusRef = useRef<LogsStatusDTO | null>(null);
+  const waiters = useRef<Array<() => void>>([]);
+
+  const settle = useCallback((): void => {
+    const pending = waiters.current;
+    waiters.current = [];
+    for (const resolve of pending) resolve();
+  }, []);
+
+  useEffect(() => () => settle(), [settle]);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), LOGS_SEARCH_DEBOUNCE_MS);
@@ -143,6 +154,7 @@ export function useLogsFeed(): LogsFeed {
         dispatch({ type: 'page', logs: page.logs, total: page.total });
         setModules(page.modules);
         setLoading(false);
+        settle();
         closeStream = openLogsStream(filters, lastIdOf(page.logs), {
           onReady: () => {
             if (active) setConnection('live');
@@ -166,6 +178,7 @@ export function useLogsFeed(): LogsFeed {
         setError(reason instanceof Error ? reason : new Error(String(reason)));
         setLoading(false);
         setConnection('offline');
+        settle();
       },
     );
 
@@ -174,9 +187,16 @@ export function useLogsFeed(): LogsFeed {
       controller.abort();
       closeStream?.();
     };
-  }, [exportFilters, filters, retryToken]);
+  }, [exportFilters, filters, retryToken, settle]);
 
   const retry = useCallback((): void => setRetryToken((current) => current + 1), []);
+  const refresh = useCallback((): Promise<void> => {
+    const answer = new Promise<void>((resolve) => {
+      waiters.current.push(resolve);
+    });
+    setRetryToken((current) => current + 1);
+    return answer;
+  }, []);
   const clearConsole = useCallback((): void => {
     dispatch({ type: 'clear' });
   }, []);
@@ -199,6 +219,7 @@ export function useLogsFeed(): LogsFeed {
     connection,
     cleared: feed.cleared,
     retry,
+    refresh,
     clearConsole,
   };
 }

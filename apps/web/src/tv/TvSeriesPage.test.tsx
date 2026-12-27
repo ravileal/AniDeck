@@ -19,6 +19,12 @@ import { TvTopNav } from './components/TvTopNav';
 import { NO_STAGE, TvStageContext } from './tvStage';
 import { TvStageProvider } from './tvStageProvider';
 import { TvPageHistoryProvider } from './tvPageHistory';
+import { TvRefreshProvider } from './pullToRefresh';
+import {
+  pullToRefreshForTests,
+  resetPullRefreshViewport,
+  setMobileViewportForPullRefresh,
+} from '../test/pullToRefreshGesture';
 import { upcomingNote } from './episode/copy';
 import {
   episodeOrb,
@@ -405,6 +411,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetPullRefreshViewport();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -7370,5 +7377,36 @@ describe('o dono do anel na tela da série (run anime-tracker-ui-v8, defeito 3)'
     // NEGATIVO: a lista, as chips e o voltar não pintam.
     expect(document.querySelectorAll('[data-tv-card][data-focused="true"]').length).toBe(0);
     expect(document.querySelector('[data-tv-card][data-focused="true"]')).toBeNull();
+  });
+});
+
+describe('spec 83 — pull-to-refresh da série', () => {
+  it('refaz a leitura da série ao soltar o gesto', async () => {
+    setMobileViewportForPullRefresh();
+    const series = detail();
+    let reads = 0;
+    stubFetch({
+      [`/api/v1/series/${series.id}`]: () => {
+        reads += 1;
+        return jsonResponse({ body: series });
+      },
+      ...playbackHandlers(series),
+    });
+    render(
+      <MemoryRouter initialEntries={[`/series/${series.id}`]}>
+        <TvRefreshProvider>
+          <Routes>
+            <Route path="/series/:id" element={<TvSeriesPage />} />
+            <Route path="/play" element={<PlayProbe />} />
+          </Routes>
+        </TvRefreshProvider>
+      </MemoryRouter>,
+    );
+    const region = await screen.findByRole('region', { name: 'Série na TV' });
+    await waitFor(() => expect(reads).toBe(1));
+
+    pullToRefreshForTests(region);
+
+    await waitFor(() => expect(reads).toBe(2));
   });
 });

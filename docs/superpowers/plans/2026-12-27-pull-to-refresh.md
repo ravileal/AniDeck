@@ -29,10 +29,10 @@
 - Modify: `apps/web/src/tv/TvShellPage.tsx`, `apps/web/src/tv/TvDetailShell.tsx`
 - Test: `apps/web/src/tv/pullToRefresh.test.tsx`
 
-- [ ] Escrever testes de antes/durante/depois para o gesto (touchstart/touchmove/touchend); rodar e ver FAIL.
-- [ ] Implementar `TvRefreshProvider`, `useTvRefresh`/`registerRefresh`, indicador e detecção do gesto; só ativar com `scrollTop <= 0`, delta vertical positivo, sem campo editável.
-- [ ] Testar duplo disparo bloqueado durante promise e limpeza do indicador em erro.
-- [ ] Rodar testes e ver PASS.
+- [x] Escrever testes de antes/durante/depois para o gesto (touchstart/touchmove/touchend); rodar e ver FAIL.
+- [x] Implementar `TvRefreshProvider`, `useTvRefresh`/`registerRefresh`, indicador e detecção do gesto; só ativar com `scrollTop <= 0`, delta vertical positivo, sem campo editável.
+- [x] Testar duplo disparo bloqueado durante promise e limpeza do indicador em erro.
+- [x] Rodar testes e ver PASS.
 
 ### Task 2: Handlers por tela
 **Files:**
@@ -42,10 +42,10 @@
 - Modify: `apps/web/src/tv/TvSeriesPage.tsx`, `apps/web/src/tv/TvPreviewPage.tsx`
 - Test: testes existentes das telas + novos asserts de refresh.
 
-- [ ] Escrever testes que registram handler e verificam refetch ao acionar refresh.
-- [ ] Implementar refresh da biblioteca + episódios, janela de lançamentos, feed de logs, série/preview.
-- [ ] Rodar testes focados e ver PASS.
+- [x] Escrever testes que registram handler e verificam refetch ao acionar refresh.
+- [x] Implementar refresh da biblioteca + episódios, janela de lançamentos, feed de logs, série/preview.
+- [x] Rodar testes focados e ver PASS.
 
 ### Task 3: Gate, quality e polimento visual
-- [ ] `pnpm -s format`, `pnpm -s quality --update --force` somente se justificado.
-- [ ] `node scripts/gate.sh` → `GATE: PASS`.
+- [x] `pnpm -s format`, `pnpm -s quality --update --force` somente se justificado.
+- [x] `node scripts/gate.sh` → `GATE: PASS`.

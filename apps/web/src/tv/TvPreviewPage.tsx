@@ -7,6 +7,7 @@ import type { AnimePreviewDTO } from '../api/types';
 import { previewActions } from './preview-screen/previewActions';
 import { useApi } from '../state/useApi';
 import { useAddToLibrary } from '../shared/preview/useAddToLibrary';
+import { useTvRefreshHandler } from './pullToRefresh';
 import { usePreviewLeave } from './preview-screen/usePreviewLeave';
 import { usePreviewSeams } from './preview-screen/usePreviewSeams';
 import { useTvFocus } from './useTvFocus';
@@ -55,6 +56,11 @@ export function TvPreviewPage(): ReactElement {
     [anilistId, validId],
   );
   const entry = preview.data;
+  const refreshPreview = preview.refresh;
+  const refreshScreen = useCallback(async (): Promise<void> => {
+    await refreshPreview();
+  }, [refreshPreview]);
+  useTvRefreshHandler(refreshScreen);
 
   const leave = usePreviewLeave();
 

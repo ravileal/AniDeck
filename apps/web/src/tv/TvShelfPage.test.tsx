@@ -32,6 +32,12 @@ import {
 import type { RecentHit } from './TvShelfPage';
 import type { TvEpisode, TvSeriesSummary, TvWatchAnswer } from './tvSeriesApi';
 import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
+import { TvRefreshProvider } from './pullToRefresh';
+import {
+  pullToRefreshForTests,
+  resetPullRefreshViewport,
+  setMobileViewportForPullRefresh,
+} from '../test/pullToRefreshGesture';
 
 /**
  * T37/F6 acceptance for `/` (S1 — the home as three poster walls, the search in an overlay).
@@ -366,6 +372,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetPullRefreshViewport();
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -1929,5 +1936,65 @@ describe('/tv — o anel do card de anime veste a capa (run anime-tracker-ui-v8,
     expect(ruleIn(shelfCss(), ".tv-shelf .tv-episode-tile[data-focused='true']")).toMatch(
       /0 0 0 3px var\(--tv-brand-from\)/,
     );
+  });
+});
+
+describe('spec 83 — pull-to-refresh da biblioteca', () => {
+  it('refaz a biblioteca e os episódios das séries ao soltar o gesto', async () => {
+    setMobileViewportForPullRefresh();
+    const { calls } = stubApi(seed());
+    render(
+      <MemoryRouter initialEntries={['/?tv=1']}>
+        <TvRefreshProvider>
+          <TvShelfPage gridColumns={2} />
+        </TvRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    const shelf = await screen.findByRole('region', { name: 'Estante da TV' });
+    const seriesReads = (): number =>
+      calls.filter((call) => call.url === '/api/v1/series' && call.method === 'GET').length;
+    const episodeReads = (): number =>
+      calls.filter((call) => /^\/api\/v1\/series\/\d+\/episodes$/.test(call.url)).length;
+    await waitFor(() => expect(seriesReads()).toBe(1));
+    await waitFor(() => expect(episodeReads()).toBeGreaterThan(0));
+    const seriesBefore = seriesReads();
+    const episodesBefore = episodeReads();
+
+    pullToRefreshForTests(shelf);
+
+    await waitFor(() => expect(seriesReads()).toBe(seriesBefore + 1));
+    await waitFor(() => expect(episodeReads()).toBeGreaterThan(episodesBefore));
+    expect(screen.queryByRole('status', { name: /Atualizando/ })).toBeNull();
+  });
+
+  it('descarta o cache antigo quando o refresh de episódios responde lista vazia', async () => {
+    setMobileViewportForPullRefresh();
+    const stub = seed();
+    const { calls } = stubApi(stub);
+    const tree = () => (
+      <MemoryRouter initialEntries={['/?tv=1']}>
+        <TvRefreshProvider>
+          <TvShelfPage gridColumns={2} />
+        </TvRefreshProvider>
+      </MemoryRouter>
+    );
+    const reads4 = (): number =>
+      calls.filter((call) => call.url === '/api/v1/series/4/episodes').length;
+    const first = render(tree());
+
+    const shelf = await screen.findByRole('region', { name: 'Estante da TV' });
+    await waitFor(() => expect(reads4()).toBe(1));
+
+    stub.episodes = { 4: [] };
+    pullToRefreshForTests(shelf);
+    expect(document.querySelector('[data-tv-refresh-indicator]')).not.toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-tv-refresh-indicator]')).toBeNull());
+    expect(reads4()).toBe(2);
+
+    first.unmount();
+    render(tree());
+    await screen.findByRole('region', { name: 'Estante da TV' });
+    await waitFor(() => expect(reads4()).toBe(3));
   });
 });

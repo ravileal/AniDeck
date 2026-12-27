@@ -368,8 +368,11 @@ healthcheck and the deploy gate refuse a wedged hub or database instead of trust
 segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRIBER_SECRET`,
 `HUB_LOGS_TOKEN` and `DB_PATH` are never in `/config`.
 
-The TV `/logs` screen is a read-only contextual view of the hub logs for `service=anideck`. The
-sandbox compose forwards `HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}` to the api and
+The TV `/logs` screen is a read-only contextual view of the hub logs for `service=anideck`. On mobile
+(or the app runtime), pulling the page down at the top reloads the feed in place; the same gesture
+reloads the active screen's data on `/`, `/season` and the series/preview screens without remounting
+the shell. Desktop mouse/keyboard is unaffected. The sandbox compose forwards
+`HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}` to the api and
 `infra/sandbox/.env.example` documents the empty key; set the scoped hub log token in the stack's
 untracked `.env` (never commit a value). Without it the proxy answers
 `503 {"error":"logs_unavailable"}` and the screen shows a pt-BR error with `Tentar novamente`. The api forwards only documented filters (`level,module,q,limit,cursor,order,

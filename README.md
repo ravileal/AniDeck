@@ -31,7 +31,9 @@ A pnpm + Nx monorepo with one HTTP process and one worker path:
   the importer, the hub webhook and the translation control plane (`translation_jobs`,
   `translation_lease`, executor client, authenticated callback and live `/cues` proxy). It also
   serves the built React bundle at `/`.
-- `apps/web` is the React UI (library, series detail, queue). There is no second server.
+- `apps/web` is the React UI (library, series detail, queue, and the TV shell). On mobile or the
+  app runtime, pulling down at the top of a TV screen refreshes that route's data without a full
+  reload; desktop mouse/keyboard layout is untouched. There is no second server.
 - `packages/domain`, `packages/indexers` and `packages/event-hub` are pure/shared libraries.
 - `infra/sandbox` is the isolated compose stack used for every integration proof. Its
   `events.json` is the whole topology, clock included: the `airing-scan` activity publishes

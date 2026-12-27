@@ -34,3 +34,18 @@ da rota atual, sem recarregar a página, sem perder o shell montado e sem voltar
   resolver); scroll fora do topo não dispara; gesto horizontal não dispara; campo editável não
   dispara; duplo disparo durante refresh não chama handler duas vezes.
 - `TvShellPage.test.tsx`/testes novos verdes; `node scripts/gate.sh` → `GATE: PASS`.
+
+
+## Resultado
+
+- Gesto/contexto/indicador em `apps/web/src/tv/pullToRefresh.tsx` e `pullToRefresh.css`, montado em
+  `TvShellPage` e `TvDetailShell`; tokens de `theme.css`, fonte 13px, safe-area e reduced-motion.
+- Refresh por tela em `useShelfEpisodes` (biblioteca + episódios, descartando cache em resposta
+  vazia), `useSeasonWindows` (janela ativa, página 1), `useLogsFeed`, `TvSeriesPage` e
+  `TvPreviewPage`; `/play` e `*` permanecem sem handler (no-op).
+- Reviewer read-only separado (`ses_d4916f32cffea96UVZwg4PwsEI`) apontou multi-touch como único
+  bloqueante: segundo dedo durante puxão armado não cancelava e `touchend` com toque restante
+  disparava o handler. Corrigido com testes RED→GREEN, além de reset do deslocamento ao voltar
+  dentro do slop, remoção do cache antigo em refresh vazio e retorno `Promise<void>` de `loadPage`.
+- Provas: `pullToRefresh.test.tsx` 23/23 e `TvShelfPage`/`spec 83` 25 passed no filtro focado;
+  `pnpm -s quality` → `QUALITY: PASS`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps).
