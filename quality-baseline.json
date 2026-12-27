@@ -5314,17 +5314,17 @@
       "complexity": 7,
       "cognitive": 9,
       "depth": 3,
-      "params": 3,
-      "statements": 26
+      "params": 2,
+      "statements": 18
     },
     "apps/web/src/tv/TvPlayPage.tsx": {
-      "lines": 271,
-      "functionLines": 159,
-      "complexity": 24,
+      "lines": 287,
+      "functionLines": 175,
+      "complexity": 22,
       "cognitive": 12,
       "depth": 1,
       "params": 2,
-      "statements": 27
+      "statements": 28
     },
     "apps/web/src/tv/TvPreviewPage.test.tsx": {
       "complexity": 7,
@@ -8620,8 +8620,8 @@
     "keyVersion": 2,
     "percentage": 0.258,
     "clones": 18,
-    "lines": 86275,
-    "tokens": 495041,
+    "lines": 86291,
+    "tokens": 495129,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

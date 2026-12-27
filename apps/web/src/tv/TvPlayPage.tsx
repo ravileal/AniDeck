@@ -234,6 +234,22 @@ export function TvPlayPage(): ReactElement {
     if (appRuntime && mounted && failure === null) requestFullscreen();
   }, [appRuntime, mounted, failure, requestFullscreen]);
 
+  useEffect(() => {
+    return () => {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const active = document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+      if (!active) return;
+      try {
+        void (document.exitFullscreen?.() ?? doc.webkitExitFullscreen?.());
+      } catch {
+        /* ignore */
+      }
+    };
+  }, []);
+
   return (
     <section
       className="tv-play"

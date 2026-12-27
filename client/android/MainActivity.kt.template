@@ -66,10 +66,14 @@ class MainActivity : TauriActivity() {
   override fun onWebViewHistoryChanged(webView: WebView) {
     super.onWebViewHistoryChanged(webView)
     val path = runCatching { Uri.parse(webView.url).path ?: "" }.getOrDefault("")
-    requestedOrientation = if (path.startsWith("/play")) {
+    val onPlay = path.startsWith("/play")
+    requestedOrientation = if (onPlay) {
       ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     } else {
       ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    if (!onPlay && fullscreenView != null) {
+      exitFullscreen()
     }
   }
 
