@@ -661,3 +661,11 @@ Spec: `spec/83-pull-to-refresh.md`. Plano: `docs/superpowers/plans/2026-12-27-pu
   - Prova: `pnpm -s format` exit 0; `pnpm -s quality` → `QUALITY: PASS` (1017 arquivos, duplicação 0.26%); baseline atualizado com `--update --force` porque a feature adiciona `pullToRefresh.tsx`, `pullToRefresh.test.tsx` e `pullToRefreshGesture.ts` e cresce as linhas das telas/hooks tocados — tudo dentro dos caps web (350 linhas/arquivo) e sem novo clone; `node scripts/gate.sh` → exit 0, `GATE: PASS` (8/10 steps verdes: lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; web 111 arquivos/1671 testes, api 199/2439, indexers 29/832, event-hub 6/39, domain 7/51; player-contract/visual pulados)
 - [done] Step 5: Reviewer read-only separado e commit local com paths explícitos
   - Reviewer `ses_d4916f32cffea96UVZwg4PwsEI` → 1 bloqueante (multi-touch: segundo dedo durante pull armado não cancelava e `touchend` com toque restante disparava) + não-bloqueantes (cache de episódios em resposta vazia, deslocamento preso dentro do slop, tipo `loadPage`); todos corrigidos com testes RED→GREEN: `pullToRefresh.test.tsx` 23/23, `TvShelfPage`/`spec 83` 25 passed; `pnpm -s format` exit 0; `pnpm -s quality` → `QUALITY: PASS` (baseline atualizado com `--update --force` só para as métricas novas de `pullToRefresh.tsx` e `useShelfEpisodes.ts`, sem clone novo); `node scripts/gate.sh` → `GATE: PASS` (8/10 steps, web 111 arquivos/1675 testes); commit local na branch com paths explícitos (hash no relatório final), sem push/merge/deploy
+
+# Player fullscreen em todos os layouts (spec 84)
+
+- [ ] Step 1: Escrever testes do botão de fullscreen (entrar, sair, evento, ausência no aviso) — prova: testes falhando antes
+- [ ] Step 2: Implementar botão/host fullscreen com fullscreenchange e fallback webkit — prova: testes focados verdes
+- [ ] Step 3: Estilo seguro (44px, foco, tokens, safe-area) — prova: CSS revisado
+- [ ] Step 4: Rodar gate — prova: `GATE: PASS`
+- [ ] Step 5: Reviewer read-only separado — prova: veredito por item de aceite
