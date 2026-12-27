@@ -30,6 +30,43 @@ const asThenable = (result: Promise<void> | void): Promise<void> | null =>
     ? (result as Promise<void>)
     : null;
 
+/**
+ * Tracks the player's own idle state (spec 85).
+ *
+ * The library hides its OSD after 5 s of playback without activity by toggling `is-idle` on the
+ * `.pl-stage` element it paints inside the host. The host's button is a sibling of the player, so
+ * it reads that class instead of owning a second timer: it hides and returns with the OSD, on the
+ * same activity signal (`pointermove` on the stage, a consumed key, focus inside the host).
+ */
+export function usePlayerIdle(hostRef: RefObject<HTMLElement | null>, active: boolean): boolean {
+  const [idle, setIdle] = useState(false);
+
+  useEffect(() => {
+    if (!active) {
+      setIdle(false);
+      return;
+    }
+    const host = hostRef.current;
+    if (host === null) return;
+
+    const read = (): boolean =>
+      host.querySelector('.pl-stage')?.classList.contains('is-idle') ?? false;
+    const sync = (): void => setIdle(read());
+    sync();
+
+    const observer = new MutationObserver(sync);
+    observer.observe(host, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+    return () => observer.disconnect();
+  }, [active, hostRef]);
+
+  return idle;
+}
+
 export interface PlayerFullscreen {
   isFullscreen: boolean;
   toggle: () => void;
@@ -124,9 +161,12 @@ function ExitFullscreenIcon(): ReactElement {
 
 export function TvPlayFullscreenButton({
   isFullscreen,
+  idle,
   onToggle,
 }: {
   isFullscreen: boolean;
+  /** Mirrors the player's OSD (`is-idle` on `.pl-stage`); the CSS hides the button in that state. */
+  idle: boolean;
   onToggle: () => void;
 }): ReactElement {
   const label = isFullscreen ? 'Sair da tela cheia' : 'Tela cheia';
@@ -137,6 +177,9 @@ export function TvPlayFullscreenButton({
       aria-label={label}
       title={label}
       data-fullscreen={isFullscreen ? 'true' : 'false'}
+      data-idle={idle ? 'true' : 'false'}
+      aria-hidden={idle ? 'true' : undefined}
+      tabIndex={idle ? -1 : 0}
       onClick={onToggle}
     >
       {isFullscreen ? <ExitFullscreenIcon /> : <EnterFullscreenIcon />}

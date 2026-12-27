@@ -33,7 +33,10 @@ A pnpm + Nx monorepo with one HTTP process and one worker path:
   serves the built React bundle at `/`.
 - `apps/web` is the React UI (library, series detail, queue, and the TV shell). On mobile or the
   app runtime, pulling down at the top of a TV screen refreshes that route's data without a full
-  reload; desktop mouse/keyboard layout is untouched. There is no second server.
+  reload; desktop mouse/keyboard layout is untouched. On `/play`, the host paints a fullscreen
+  button (hidden with the player OSD after inactivity); on Android the app wraps the WebView
+  chrome client so the page fullscreen request becomes a real fullscreen view. There is no second
+  server.
 - `packages/domain`, `packages/indexers` and `packages/event-hub` are pure/shared libraries.
 - `infra/sandbox` is the isolated compose stack used for every integration proof. Its
   `events.json` is the whole topology, clock included: the `airing-scan` activity publishes

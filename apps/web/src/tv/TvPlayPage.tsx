@@ -8,7 +8,7 @@ import { usePlayerKeys } from '../player/usePlayerKeys';
 import { tvRingSession, useTvRing } from '../player/useTvRing';
 import { useNextEpisode } from './episode/nextEpisode';
 import { TvPlayNotice } from './TvPlayChrome';
-import { TvPlayFullscreenButton, usePlayerFullscreen } from './TvPlayFullscreen';
+import { TvPlayFullscreenButton, usePlayerFullscreen, usePlayerIdle } from './TvPlayFullscreen';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import { tvPlayMountTarget, useTvPlayLoad, useTvPlayMount } from './useTvPlayMount';
 import './tvPlay.css';
@@ -155,13 +155,18 @@ export function TvPlayPage(): ReactElement {
   usePlayerKeys({ handleRef, beforeKey: ringKey });
 
   const mounted = state !== null && target.key !== null && loadPhase === 'ready';
+  const idle = usePlayerIdle(hostRef, mounted && failure === null);
 
   return (
     <section className="tv-play" aria-label="Player" data-tv-play ref={sectionRef}>
       <div className="tv-play-host" ref={hostRef} data-tv-play-host />
 
       {mounted && failure === null ? (
-        <TvPlayFullscreenButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
+        <TvPlayFullscreenButton
+          isFullscreen={isFullscreen}
+          idle={idle}
+          onToggle={toggleFullscreen}
+        />
       ) : null}
 
       <TvPlayNotice

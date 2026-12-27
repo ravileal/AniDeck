@@ -77,6 +77,30 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 220ms ease,
+    transform 220ms ease,
+    visibility 0s linear 0s;
+}
+
+.tv-play-fullscreen[data-idle='true'] {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 220ms ease,
+    transform 220ms ease,
+    visibility 0s linear 220ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-play-fullscreen,
+  .tv-play-fullscreen[data-idle='true'] {
+    transition: none;
+  }
 }
 
 .tv-play-fullscreen:hover {

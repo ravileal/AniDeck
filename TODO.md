@@ -669,3 +669,22 @@ Spec: `spec/83-pull-to-refresh.md`. Plano: `docs/superpowers/plans/2026-12-27-pu
 - [done] Step 3: Estilo seguro (44px, foco, tokens, safe-area) — prova: `.tv-play-fullscreen` com 44px, `env(safe-area-inset-top/right)`, tokens `--tv-*`, `:focus-visible`, hover, `touch-action: manipulation`; `web-design-guidelines` validada sem achados (botão nativo, `aria-label` dinâmico, SVG `aria-hidden`, sem cores literais)
 - [done] Step 4: Rodar gate — prova: `pnpm -s format` exit 0; `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (player-contract/visual skipped); quality baseline atualizado com `--update --force` só para `TvPlayFullscreen.tsx`, `TvPlayPage.tsx`, `TvPlayPage.test.tsx` e métrica de duplicação
 - [done] Step 5: Reviewer read-only separado — prova: reviewer `ses_d48ff8417ffe9wMBAp3Ds7Fzia` → PASS em todos os itens de aceite, sem bloqueantes (print em 390×844, 1280×800 e 1920×1080; `tv:true` e `#player-close` preservados)
+
+# Fullscreen no app Android e auto-hide do botão (spec 85)
+
+Spec: `spec/85-player-fullscreen-app-autohide.md`. Defeitos reportados pelo operador sobre a
+spec 84: fullscreen não funciona no modo app (funciona no browser) e o botão não some após alguns
+segundos de inatividade.
+
+- [done] Step 1: Spec 85 + plano no TODO; testes RED do auto-hide do botão (antes/durante/depois) e marcadores Android
+  - Prova: `spec/85-player-fullscreen-app-autohide.md`; `pnpm --dir apps/web exec vitest run src/tv/TvPlayPage.test.tsx` → exit 1, `2 failed | 39 passed (41)` (atributo `data-idle` e regra CSS ausentes)
+- [done] Step 2: Implementar hook de idle (`MutationObserver` em `.pl-stage`) + `data-idle`/CSS de ocultação
+  - Prova: `TvPlayFullscreen.tsx` (`usePlayerIdle`, `data-idle`), `TvPlayPage.tsx`, `tvPlay.css` (transição 220ms + `visibility` atrasada + reduced motion); focado → exit 0, `41 passed (41)`
+- [done] Step 3: Implementar fullscreen no app Android (wrapper do `WebChromeClient` no `MainActivity`, imersivo, voltar, delegação) e marcadores no `android-verify.sh`
+  - Prova: `client/android/MainActivity.kt.template` (wrapper pós-`webView.post`, `onShowCustomView` 2-arg + 3-arg deprecated, `onHideCustomView`, imersivo `WindowInsetsControllerCompat`, back callback, delegação wry); `client/scripts/android-verify.sh` exige marcadores template+dex; `bash -n client/scripts/android-verify.sh` OK; `android-build.sh init/build` (ANIDECK_URL=http://anideck.ravipc-cachy.local/) => APK universal debug 256.687.446 B, `android-verify.sh <apk>` PASS e `android-verify.sh` (gen) PASS
+- [done] Step 4: Rodar focados + `node scripts/gate.sh` + `quality` + `format:check` + `diff --check` + `bash -n`; build do APK se descartável
+  - Prova: `pnpm --dir apps/web exec vitest run src/tv/TvPlayPage.test.tsx` → 41 passed; `pnpm -s format:check` OK; `git diff --check` OK; `pnpm -s quality --update --force` (baseline atualizado só para `TvPlayFullscreen.tsx`/`TvPlayPage.tsx` pelos deltas da feature); `node scripts/gate.sh` → `GATE: PASS` (8/10: lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player-contract/visual pulados)
+- [done] Step 5: Prints mobile/desktop (botão visível e oculto) + `web-design-guidelines` + reviewer read-only separado
+  - Prova: prints (workspace): `/home/ravi/projects/AniDeck/fullscreen-visible-desktop.png`, `/home/ravi/projects/AniDeck/fullscreen-idle-desktop.png`, `/home/ravi/projects/AniDeck/fullscreen-visible-mobile.png`, `/home/ravi/projects/AniDeck/fullscreen-idle-mobile.png`; web-design-guidelines carregada (acessibilidade/foco/motion/touch conferidos); reviewer read-only `ses_d481c80d9ffeBUJNQupR0BXEZ8` apontou overload 3-arg faltante (corrigido) e pendências de registro/gates (fechadas)
+- [done] Step 6: Atualizar docs/Result/spec/TODO, commits com paths explícitos, worktree limpa; sem push/deploy sem ok
+  - Prova: spec 85 com Result; TODO/README/runbook atualizados; commit local com paths explícitos (ver hash abaixo); sem push/deploy sem ok

@@ -371,7 +371,9 @@ segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRI
 The TV `/logs` screen is a read-only contextual view of the hub logs for `service=anideck`. On mobile
 (or the app runtime), pulling the page down at the top reloads the feed in place; the same gesture
 reloads the active screen's data on `/`, `/season` and the series/preview screens without remounting
-the shell. Desktop mouse/keyboard is unaffected. The sandbox compose forwards
+the shell. Desktop mouse/keyboard is unaffected. The `/play` route's fullscreen button is host-owned
+(the library runs in `tv: true` with no close/fullscreen chrome); it follows the player's OSD idle
+state and, on Android, relies on the app's `WebChromeClient` fullscreen wrapper. The sandbox compose forwards
 `HUB_LOGS_TOKEN: ${HUB_LOGS_TOKEN:-}` to the api and
 `infra/sandbox/.env.example` documents the empty key; set the scoped hub log token in the stack's
 untracked `.env` (never commit a value). Without it the proxy answers

@@ -1049,6 +1049,44 @@ describe('/play — host fullscreen button (spec 84)', () => {
     expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
   });
 
+  it('acompanha o OSD: some com `.pl-stage.is-idle` e volta quando a atividade remove a classe', async () => {
+    renderPlay();
+    const mount = await mounted();
+    const stage = document.createElement('div');
+    stage.className = 'pl-stage';
+    mount.container.appendChild(stage);
+    const button = screen.getByRole('button', { name: 'Tela cheia' });
+
+    // ANTES: OSD ativo, botão presente, visível e fora do estado idle.
+    await waitFor(() => expect(button.getAttribute('data-idle')).toBe('false'));
+    expect(button.getAttribute('aria-label')).toBe('Tela cheia');
+    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
+
+    // DURANTE: a biblioteca marca inatividade no stage depois do timeout; o botão some.
+    stage.classList.add('is-idle');
+    await waitFor(() => expect(button.getAttribute('data-idle')).toBe('true'));
+    expect(button.getAttribute('aria-label')).toBe('Tela cheia');
+    expect(button.getAttribute('aria-hidden')).toBe('true');
+    expect(button.tabIndex).toBe(-1);
+
+    // DEPOIS: atividade (classe removida pelo player) traz o botão de volta.
+    stage.classList.remove('is-idle');
+    await waitFor(() => expect(button.getAttribute('data-idle')).toBe('false'));
+    expect(button.getAttribute('aria-hidden')).toBeNull();
+    expect(button.tabIndex).toBe(0);
+  });
+
+  it('o CSS esconde o botão no idle com a transição do OSD', () => {
+    const base = playRule('.tv-play-fullscreen');
+    expect(base).toMatch(/transition:[^;]*opacity/);
+    const idle = playRule(".tv-play-fullscreen[data-idle='true']");
+    expect(idle).not.toBe('');
+    expect(idle).toMatch(/opacity:\s*0/);
+    expect(idle).toMatch(/transform:\s*translateY\(-8px\)/);
+    expect(idle).toMatch(/pointer-events:\s*none/);
+    expect(idle).toMatch(/visibility:\s*hidden/);
+  });
+
   it('o CSS do botão garante alvo >= 44px, foco visível, safe-area e tokens do tema', () => {
     const base = playRule('.tv-play-fullscreen');
     expect(base).not.toBe('');

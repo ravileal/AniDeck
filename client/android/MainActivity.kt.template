@@ -2,14 +2,29 @@ package {{PACKAGE}}
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 // Android 17 (API 37) gates local network access behind the ACCESS_LOCAL_NETWORK runtime
 // permission (NEARBY_DEVICES group). Some updated Android 16 builds also expose/enforce it, so
@@ -26,20 +41,164 @@ class MainActivity : TauriActivity() {
   private var permissionRequestedThisRun = false
   private var openedSettingsForPermission = false
   private var permissionDialog: AlertDialog? = null
+  private var fullscreenView: View? = null
+  private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     localNetworkSupported = isLocalNetworkPermissionSupported()
     hadLocalNetworkPermission = hasLocalNetworkPermission()
+    installFullscreenBackNavigation()
   }
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     appWebView = webView
+    installFullscreenChromeClient(webView)
     if (localNetworkSupported && hasLocalNetworkPermission() && !hadLocalNetworkPermission) {
       hadLocalNetworkPermission = true
       retryWebViewLoad()
+    }
+  }
+
+  /**
+   * Fullscreen in the Android app (spec 85).
+   *
+   * Android WebView does not implement element fullscreen by itself: the page's
+   * `requestFullscreen()` is delivered to `WebChromeClient.onShowCustomView`, and wry's generated
+   * `RustWebChromeClient` calls `callback.onCustomViewHidden()` immediately without attaching the
+   * view — the page entered and left fullscreen in the same moment. Wrapping the chrome client
+   * after wry installs it gives the page a real fullscreen view (black, immersive) while every
+   * other callback (permissions, JS dialogs, file chooser, geolocation, console, title, poster)
+   * keeps going to wry unchanged.
+   */
+  private fun installFullscreenChromeClient(webView: WebView) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    // wry calls setWebView (which invokes onWebViewCreate) before setWebChromeClient; posting
+    // defers the wrap until that call finished and the WebView is attached.
+    webView.post {
+      val base = webView.webChromeClient ?: return@post
+      if (base is FullscreenChromeClient) return@post
+      webView.webChromeClient = FullscreenChromeClient(base)
+    }
+  }
+
+  private fun installFullscreenBackNavigation() {
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        if (fullscreenView != null) {
+          exitFullscreen()
+          return
+        }
+        isEnabled = false
+        onBackPressedDispatcher.onBackPressed()
+        isEnabled = true
+      }
+    })
+  }
+
+  private fun enterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+    if (fullscreenView != null) {
+      callback.onCustomViewHidden()
+      return
+    }
+    fullscreenView = view
+    fullscreenCallback = callback
+    view.setBackgroundColor(Color.BLACK)
+    val content = findViewById<ViewGroup>(android.R.id.content)
+    content.addView(
+      view,
+      ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+      )
+    )
+    appWebView?.visibility = View.GONE
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.systemBarsBehavior =
+      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.hide(WindowInsetsCompat.Type.systemBars())
+  }
+
+  private fun exitFullscreen() {
+    val view = fullscreenView ?: return
+    val callback = fullscreenCallback
+    fullscreenView = null
+    fullscreenCallback = null
+    (view.parent as? ViewGroup)?.removeView(view)
+    appWebView?.visibility = View.VISIBLE
+    WindowCompat.getInsetsController(window, window.decorView)
+      .show(WindowInsetsCompat.Type.systemBars())
+    callback?.onCustomViewHidden()
+  }
+
+  private inner class FullscreenChromeClient(
+    private val base: WebChromeClient
+  ) : WebChromeClient() {
+    override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
+      enterFullscreen(view, callback)
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onShowCustomView(
+      view: View,
+      requestedOrientation: Int,
+      callback: WebChromeClient.CustomViewCallback
+    ) {
+      enterFullscreen(view, callback)
+    }
+
+    override fun onHideCustomView() {
+      exitFullscreen()
+    }
+
+    override fun onPermissionRequest(request: PermissionRequest) {
+      base.onPermissionRequest(request)
+    }
+
+    override fun getDefaultVideoPoster(): Bitmap? = base.defaultVideoPoster
+
+    override fun onJsAlert(
+      view: WebView,
+      url: String,
+      message: String,
+      result: JsResult
+    ): Boolean = base.onJsAlert(view, url, message, result)
+
+    override fun onJsConfirm(
+      view: WebView,
+      url: String,
+      message: String,
+      result: JsResult
+    ): Boolean = base.onJsConfirm(view, url, message, result)
+
+    override fun onJsPrompt(
+      view: WebView,
+      url: String,
+      message: String,
+      defaultValue: String,
+      result: JsPromptResult
+    ): Boolean = base.onJsPrompt(view, url, message, defaultValue, result)
+
+    override fun onGeolocationPermissionsShowPrompt(
+      origin: String,
+      callback: GeolocationPermissions.Callback
+    ) {
+      base.onGeolocationPermissionsShowPrompt(origin, callback)
+    }
+
+    override fun onShowFileChooser(
+      webView: WebView,
+      filePathCallback: ValueCallback<Array<Uri?>?>,
+      fileChooserParams: WebChromeClient.FileChooserParams
+    ): Boolean = base.onShowFileChooser(webView, filePathCallback, fileChooserParams)
+
+    override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean =
+      base.onConsoleMessage(consoleMessage)
+
+    override fun onReceivedTitle(view: WebView, title: String) {
+      base.onReceivedTitle(view, title)
     }
   }
 

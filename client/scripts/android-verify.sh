@@ -89,7 +89,22 @@ verify_generated() {
     'getPermissionInfo' \
     'Build.VERSION.SDK_INT' \
     'showLocalNetworkPermissionDialog' \
-    'requestLocalNetworkPermissionIfNeeded'; do
+    'requestLocalNetworkPermissionIfNeeded' \
+    'installFullscreenChromeClient' \
+    'FullscreenChromeClient' \
+    'onShowCustomView' \
+    'requestedOrientation' \
+    'onHideCustomView' \
+    'enterFullscreen' \
+    'exitFullscreen' \
+    'installFullscreenBackNavigation' \
+    'WindowInsetsControllerCompat' \
+    'BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE' \
+    'onPermissionRequest' \
+    'onShowFileChooser' \
+    'onConsoleMessage' \
+    'onReceivedTitle' \
+    'webView.post'; do
     grep -qF "$marker" "$template" || fail "template sem $marker"
   done
   bash "$here/android-patch.sh" --check >/dev/null ||
@@ -178,7 +193,15 @@ verify_apk() {
       'showLocalNetworkPermissionDialog' \
       'requestLocalNetworkPermissionIfNeeded' \
       'loadUrl' \
-      'AniDeck precisa acessar a rede local'; do
+      'AniDeck precisa acessar a rede local' \
+      'installFullscreenChromeClient' \
+      'FullscreenChromeClient' \
+      'onShowCustomView' \
+      'onHideCustomView' \
+      'enterFullscreen' \
+      'exitFullscreen' \
+      'requestedOrientation' \
+      'BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE'; do
       grep -qF -- "$marker" "$dexstrings" ||
         check_fail "dex do APK sem o marcador runtime '$marker'"
     done
