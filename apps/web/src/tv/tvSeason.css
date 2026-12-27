@@ -356,3 +356,11 @@
     transform: none;
   }
 }
+
+@media (max-width: 640px) {
+  .tv-season [data-tv-season-grid].tv-home-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px 12px;
+    padding: 14px var(--tv-layout-mobile-page-padding-x, 16px) 12px;
+  }
+}
