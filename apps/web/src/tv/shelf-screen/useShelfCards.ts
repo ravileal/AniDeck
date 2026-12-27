@@ -55,6 +55,7 @@ export function useShelfScroll(options: ShelfScrollOptions): void {
   const { focusedId, sectionsKey, cardElements, scroller } = options;
   const wasSearching = useRef(false);
   const preSearchScrollTop = useRef<number | null>(null);
+  const didInitial = useRef(false);
 
   /* S54 item 5: leaving the search restores the scroll position it took over — remember it when
    * the search wall appears (`search:` heads the key), put it back when the shelves return. */
@@ -77,6 +78,12 @@ export function useShelfScroll(options: ShelfScrollOptions): void {
 
   useEffect(() => {
     if (focusedId === null) return;
+    if (!didInitial.current) {
+      didInitial.current = true;
+      const coarse =
+        typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches === true;
+      if (coarse) return;
+    }
     /*
      * A field owns the focus while it has it (T66 §2): the rail's search is a field, and the shelf
      * repaints itself under a query — stealing the caret mid-word would stop the search dead.

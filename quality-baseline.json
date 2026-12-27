@@ -7480,13 +7480,13 @@
       "statements": 9
     },
     "apps/web/src/tv/shelf-screen/useShelfCards.ts": {
-      "lines": 105,
-      "functionLines": 52,
-      "complexity": 10,
-      "cognitive": 8,
-      "depth": 1,
+      "lines": 112,
+      "functionLines": 59,
+      "complexity": 15,
+      "cognitive": 12,
+      "depth": 2,
       "params": 1,
-      "statements": 13
+      "statements": 17
     },
     "apps/web/src/tv/shelf-screen/useShelfClock.ts": {
       "lines": 27,
@@ -8620,8 +8620,8 @@
     "keyVersion": 2,
     "percentage": 0.258,
     "clones": 18,
-    "lines": 86291,
-    "tokens": 495129,
+    "lines": 86298,
+    "tokens": 495178,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
