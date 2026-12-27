@@ -8,6 +8,7 @@ import { usePlayerKeys } from '../player/usePlayerKeys';
 import { tvRingSession, useTvRing } from '../player/useTvRing';
 import { useNextEpisode } from './episode/nextEpisode';
 import { TvPlayNotice } from './TvPlayChrome';
+import { TvPlayFullscreenButton, usePlayerFullscreen } from './TvPlayFullscreen';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import { tvPlayMountTarget, useTvPlayLoad, useTvPlayMount } from './useTvPlayMount';
 import './tvPlay.css';
@@ -50,9 +51,11 @@ export function TvPlayPage(): ReactElement {
   // (it would destroy and remount the player): the route's own `state` is the identity.
   const routeState = location.state;
   const state = useMemo(() => readTvPlayState(routeState), [routeState]);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<PlayerHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { isFullscreen, toggle: toggleFullscreen } = usePlayerFullscreen(sectionRef);
 
   const seriesId = state?.seriesId ?? null;
   const target = useMemo(() => tvPlayMountTarget(state?.playback ?? null), [state]);
@@ -151,9 +154,15 @@ export function TvPlayPage(): ReactElement {
   const returnTo = state?.returnTo ?? tvPlayReturnPath(seriesId);
   usePlayerKeys({ handleRef, beforeKey: ringKey });
 
+  const mounted = state !== null && target.key !== null && loadPhase === 'ready';
+
   return (
-    <section className="tv-play" aria-label="Player" data-tv-play>
+    <section className="tv-play" aria-label="Player" data-tv-play ref={sectionRef}>
       <div className="tv-play-host" ref={hostRef} data-tv-play-host />
+
+      {mounted && failure === null ? (
+        <TvPlayFullscreenButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
+      ) : null}
 
       <TvPlayNotice
         message={failure}

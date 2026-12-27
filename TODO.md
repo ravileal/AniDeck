@@ -664,8 +664,8 @@ Spec: `spec/83-pull-to-refresh.md`. Plano: `docs/superpowers/plans/2026-12-27-pu
 
 # Player fullscreen em todos os layouts (spec 84)
 
-- [ ] Step 1: Escrever testes do botão de fullscreen (entrar, sair, evento, ausência no aviso) — prova: testes falhando antes
-- [ ] Step 2: Implementar botão/host fullscreen com fullscreenchange e fallback webkit — prova: testes focados verdes
-- [ ] Step 3: Estilo seguro (44px, foco, tokens, safe-area) — prova: CSS revisado
-- [ ] Step 4: Rodar gate — prova: `GATE: PASS`
-- [ ] Step 5: Reviewer read-only separado — prova: veredito por item de aceite
+- [done] Step 1: Escrever testes do botão de fullscreen (entrar, sair, evento, ausência no aviso) — prova: `pnpm --dir apps/web exec vitest run src/tv/TvPlayPage.test.tsx` → exit 1, `5 failed | 34 passed (39)` (botão/CSS inexistentes)
+- [done] Step 2: Implementar botão/host fullscreen com fullscreenchange e fallback webkit — prova: `pnpm --dir apps/web exec vitest run src/tv/TvPlayPage.test.tsx` → exit 0, `39 passed (39)`; `TvPlayFullscreen.tsx` criado, `TvPlayPage.tsx` mantém `tv: true`
+- [done] Step 3: Estilo seguro (44px, foco, tokens, safe-area) — prova: `.tv-play-fullscreen` com 44px, `env(safe-area-inset-top/right)`, tokens `--tv-*`, `:focus-visible`, hover, `touch-action: manipulation`; `web-design-guidelines` validada sem achados (botão nativo, `aria-label` dinâmico, SVG `aria-hidden`, sem cores literais)
+- [done] Step 4: Rodar gate — prova: `pnpm -s format` exit 0; `node scripts/gate.sh` → exit 0, `GATE: PASS`, 8/10 steps green (player-contract/visual skipped); quality baseline atualizado com `--update --force` só para `TvPlayFullscreen.tsx`, `TvPlayPage.tsx`, `TvPlayPage.test.tsx` e métrica de duplicação
+- [done] Step 5: Reviewer read-only separado — prova: reviewer `ses_d48ff8417ffe9wMBAp3Ds7Fzia` → PASS em todos os itens de aceite, sem bloqueantes (print em 390×844, 1280×800 e 1920×1080; `tv:true` e `#player-close` preservados)
