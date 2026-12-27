@@ -121,8 +121,16 @@
   }
 
   .tv-play-host video::-webkit-media-text-track-container {
-    transform: translateY(8%) !important;
-    position: relative !important;
+    transform: none !important;
+  }
+
+  /* Caption layer é posicionada por JS acima da HUD; no mobile desacopla para ficar perto do bottom. */
+  .tv-play-host .pl-captions {
+    bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 20px)) !important;
+  }
+
+  .tv-play-host .pl-captions-note {
+    bottom: max(44px, calc(env(safe-area-inset-bottom, 0px) + 52px)) !important;
   }
 }
 
