@@ -103,6 +103,18 @@
   }
 }
 
+/* Mobile: HUD do player menor (pedido do operador; espaçamentos acompanham a escala). */
+@media (max-width: 640px) {
+  .tv-play-host .pl-top,
+  .tv-play-host .pl-bottom {
+    zoom: 0.5;
+  }
+
+  .tv-play-host .pl-big-play {
+    zoom: 0.75;
+  }
+}
+
 .tv-play-fullscreen:hover {
   background: var(--tv-black-72);
 }
