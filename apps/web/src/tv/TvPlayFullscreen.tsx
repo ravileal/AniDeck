@@ -179,14 +179,17 @@ function BackIcon(): ReactElement {
 export function TvPlayBackButton({
   idle,
   onBack,
+  integrated = false,
 }: {
   idle: boolean;
   onBack: () => void;
+  /** When rendered inside the player's top bar, use inline layout instead of overlay. */
+  integrated?: boolean;
 }): ReactElement {
   return (
     <button
       type="button"
-      className="tv-play-back-btn"
+      className={`tv-play-back-btn${integrated ? ' is-integrated' : ''}`}
       aria-label="Voltar"
       title="Voltar"
       data-idle={idle ? 'true' : 'false'}

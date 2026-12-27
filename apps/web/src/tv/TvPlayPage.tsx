@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { ReactElement, RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { playerCredential } from '../player/playbackTarget';
 import type { PlayerHandle, PlayerReport } from '../player/playerMount';
@@ -18,6 +19,45 @@ import { isAppRuntime } from './layout';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import { tvPlayMountTarget, useTvPlayLoad, useTvPlayMount } from './useTvPlayMount';
 import './tvPlay.css';
+
+/** Localiza a barra superior do player e cria slot no início para o botão voltar. */
+function usePlayerTopBar(
+  hostRef: RefObject<HTMLDivElement | null>,
+  active: boolean,
+): HTMLElement | null {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!active) {
+      setSlot(null);
+      return;
+    }
+    const host = hostRef.current;
+    if (host === null) return;
+    const sync = (): void => {
+      const top = host.querySelector<HTMLElement>('.pl-top');
+      if (!top) {
+        setSlot(null);
+        return;
+      }
+      let next = top.querySelector<HTMLElement>('[data-tv-play-back-slot="true"]');
+      if (!next || next.parentElement !== top) {
+        next = document.createElement('div');
+        next.setAttribute('data-tv-play-back-slot', 'true');
+        next.style.display = 'contents';
+        top.insertBefore(next, top.firstChild);
+      }
+      setSlot((prev) => (prev === next ? prev : next));
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(host, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      host.querySelector('[data-tv-play-back-slot="true"]')?.remove();
+    };
+  }, [active, hostRef]);
+  return slot;
+}
 
 /** No app, abre o player em landscape e restaura ao sair. */
 function useAppLandscape(): void {
@@ -188,6 +228,7 @@ export function TvPlayPage(): ReactElement {
   const mounted = state !== null && target.key !== null && loadPhase === 'ready';
   const idle = usePlayerIdle(hostRef, mounted && failure === null);
   const appRuntime = isAppRuntime();
+  const topBar = usePlayerTopBar(hostRef, mounted && failure === null && appRuntime);
 
   useEffect(() => {
     if (appRuntime && mounted && failure === null) requestFullscreen();
@@ -212,7 +253,11 @@ export function TvPlayPage(): ReactElement {
       ) : null}
 
       {mounted && failure === null && appRuntime ? (
-        <TvPlayBackButton idle={idle} onBack={leave} />
+        topBar ? (
+          createPortal(<TvPlayBackButton idle={idle} onBack={leave} integrated />, topBar)
+        ) : (
+          <TvPlayBackButton idle={idle} onBack={leave} />
+        )
       ) : null}
 
       <TvPlayNotice
