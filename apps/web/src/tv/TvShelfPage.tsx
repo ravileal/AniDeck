@@ -172,7 +172,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   const { search } = useLocation();
   const stage = useTvStage();
   const tvSearch = useTvSearch();
-  const library = useApi((signal) => fetchSeries({ signal }));
+  const library = useApi((signal) => fetchSeries({ signal }), [], 'tv-shelf-library');
 
   /**
    * The shell's splash leaves on the first answer (T46 §4). A reload of the library does not re-arm

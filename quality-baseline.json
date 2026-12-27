@@ -5170,13 +5170,13 @@
       "statements": 33
     },
     "apps/web/src/state/useApi.ts": {
-      "lines": 111,
-      "functionLines": 73,
-      "complexity": 3,
-      "cognitive": 1,
+      "lines": 124,
+      "functionLines": 79,
+      "complexity": 4,
+      "cognitive": 2,
       "depth": 1,
-      "params": 2,
-      "statements": 13
+      "params": 3,
+      "statements": 14
     },
     "apps/web/src/test/fakeEventSource.ts": {
       "lines": 64,
@@ -5197,13 +5197,13 @@
       "statements": 6
     },
     "apps/web/src/test/setup.ts": {
-      "lines": 21,
-      "functionLines": 0,
-      "complexity": 0,
+      "lines": 29,
+      "functionLines": 4,
+      "complexity": 1,
       "cognitive": 0,
       "depth": 0,
       "params": 0,
-      "statements": 0
+      "statements": 2
     },
     "apps/web/src/tv/TvBackdrop.tsx": {
       "lines": 31,
@@ -7464,13 +7464,13 @@
       "statements": 4
     },
     "apps/web/src/tv/shelf-screen/useShelfEpisodes.ts": {
-      "lines": 83,
-      "functionLines": 40,
-      "complexity": 6,
-      "cognitive": 7,
+      "lines": 93,
+      "functionLines": 43,
+      "complexity": 7,
+      "cognitive": 10,
       "depth": 3,
       "params": 2,
-      "statements": 8
+      "statements": 9
     },
     "apps/web/src/tv/shelf-screen/useShelfFocus.ts": {
       "lines": 144,
@@ -8586,8 +8586,8 @@
     "keyVersion": 2,
     "percentage": 0.262,
     "clones": 18,
-    "lines": 85211,
-    "tokens": 487862,
+    "lines": 85234,
+    "tokens": 488005,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

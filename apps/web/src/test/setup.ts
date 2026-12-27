@@ -12,10 +12,18 @@
  * retry, and a spec that genuinely never produces the expected state still fails — it just spends
  * `asyncUtilTimeout` proving it instead of 1 s.
  */
+import { afterEach } from 'vitest';
 import { configure } from '@testing-library/react';
+import { resetApiCacheForTests } from '../state/useApi';
+import { resetShelfEpisodesCacheForTests } from '../tv/shelf-screen/useShelfEpisodes';
 
 configure({
   // Budget for `waitFor` and for the `findBy*` queries that do not pass their own `timeout`.
   // A spec that needs more than this for real work passes an explicit `{ timeout }` and says why.
   asyncUtilTimeout: 4000,
+});
+
+afterEach(() => {
+  resetApiCacheForTests();
+  resetShelfEpisodesCacheForTests();
 });

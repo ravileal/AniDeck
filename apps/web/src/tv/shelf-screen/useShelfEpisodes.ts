@@ -17,6 +17,13 @@ export const EPISODE_FANOUT = 4;
 
 type EpisodeMap = Readonly<Record<number, readonly TvEpisode[]>>;
 
+const episodeCache = new Map<number, readonly TvEpisode[]>();
+
+/** Test-only: clear the per-series episodes so suites do not share state. */
+export function resetShelfEpisodesCacheForTests(): void {
+  episodeCache.clear();
+}
+
 /** One batch of ids, each mapped to its rows; a failed read answers an empty list, not a rejection. */
 async function readBatch(
   ids: readonly number[],
@@ -45,8 +52,10 @@ export function useShelfEpisodes(
   series: readonly TvSeriesSummary[],
   seriesKey: string,
 ): EpisodeMap {
-  const [episodesById, setEpisodesById] = useState<EpisodeMap>({});
-  const loaded = useRef(new Set<number>());
+  const [episodesById, setEpisodesById] = useState<EpisodeMap>(() =>
+    Object.fromEntries(episodeCache),
+  );
+  const loaded = useRef(new Set<number>(episodeCache.keys()));
   const inFlight = useRef(new Set<number>());
   const seriesRef = useRef(series);
   seriesRef.current = series;
@@ -66,6 +75,7 @@ export function useShelfEpisodes(
         const batch = missing.slice(start, start + EPISODE_FANOUT);
         for (const [id, rows] of await readBatch(batch, controller.signal)) {
           answers[id] = rows;
+          if (rows.length > 0) episodeCache.set(id, rows);
           if (rows.length > 0 || !controller.signal.aborted) loaded.current.add(id);
         }
       }

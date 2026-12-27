@@ -36,10 +36,22 @@ export interface ApiState<T> {
   refresh: () => Promise<T | null>;
 }
 
-export function useApi<T>(loader: ApiLoader<T>, deps: readonly unknown[] = []): ApiState<T> {
-  const [data, setData] = useState<T | null>(null);
+const apiCache = new Map<string, unknown>();
+
+/** Test-only: clear the in-memory answers so suites do not share state. */
+export function resetApiCacheForTests(): void {
+  apiCache.clear();
+}
+
+export function useApi<T>(
+  loader: ApiLoader<T>,
+  deps: readonly unknown[] = [],
+  cacheKey?: string,
+): ApiState<T> {
+  const cached = cacheKey !== undefined ? (apiCache.get(cacheKey) as T | undefined) : undefined;
+  const [data, setData] = useState<T | null>(cached ?? null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(cached === undefined);
   const [generation, setGeneration] = useState(0);
 
   const loaderRef = useRef(loader);
@@ -70,6 +82,7 @@ export function useApi<T>(loader: ApiLoader<T>, deps: readonly unknown[] = []): 
     loaderRef.current(controller.signal).then(
       (result) => {
         if (!active) return;
+        if (cacheKey !== undefined) apiCache.set(cacheKey, result);
         setData(result);
         setError(null);
         setLoading(false);
@@ -87,7 +100,7 @@ export function useApi<T>(loader: ApiLoader<T>, deps: readonly unknown[] = []): 
       active = false;
       controller.abort();
     };
-  }, [generation, ...deps]);
+  }, [cacheKey, generation, ...deps]);
 
   // Unmount: a caller still awaiting a read that will never settle gets its answer instead of a
   // promise that outlives the screen.
