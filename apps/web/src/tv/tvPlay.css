@@ -114,12 +114,14 @@
     zoom: 0.75;
   }
 
+  .tv-play-host .pl-stage video::cue,
   .tv-play-host video::cue {
-    font-size: 3vh;
+    font-size: 2.2vh !important;
+    line-height: 1.3;
   }
 
   .tv-play-host video::-webkit-media-text-track-container {
-    transform: translateY(-4%);
+    transform: translateY(-3%) !important;
   }
 }
 
