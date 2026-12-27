@@ -190,14 +190,23 @@
 }
 
 /*
- * «Where I am» wears its own pill now (Frente B): a translucent light fill with a hairline inset
- * ring, under the same gradient underline as before. It stays deliberately quieter than the ring's
- * solid block — the focus rule below still wins while the ring is on the item.
+ * «Where I am»: only colored letters/icon (no pill background). The focus ring still wins.
  */
 .tv-topnav-item[data-current='true'] {
   color: var(--text);
-  background: rgb(255 255 255 / 12%);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+  background: transparent;
+  box-shadow: none;
+}
+
+.tv-topnav-item[data-current='true'] .tv-topnav-icon {
+  color: var(--tv-brand-from);
+}
+
+.tv-topnav-item[data-current='true'] .tv-topnav-label {
+  background: var(--tv-brand-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .tv-topnav-item[data-current='true']::after {
@@ -222,6 +231,17 @@
   box-shadow:
     0 0 0 3px rgb(234 240 248 / 20%),
     0 18px 44px rgb(0 0 0 / 45%);
+}
+
+.tv-topnav-item:focus .tv-topnav-icon,
+.tv-topnav-item:focus-visible .tv-topnav-icon {
+  color: var(--bg);
+}
+
+.tv-topnav-item:focus .tv-topnav-label,
+.tv-topnav-item:focus-visible .tv-topnav-label {
+  background: none;
+  color: var(--bg);
 }
 
 .tv-topnav-item:focus::after,

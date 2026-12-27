@@ -262,16 +262,21 @@ describe('the centred group is a floating glass pill (Frente B)', () => {
     expect(bar).not.toContain('backdrop-filter');
   });
 
-  it('marks the current screen with its own pill plus the gradient underline, distinct from the ring', () => {
+  it('marks the current screen with colored letters and gradient underline, without a white pill', () => {
     const current = blockOf(navCss(), ".tv-topnav-item[data-current='true']");
+    const label = blockOf(navCss(), ".tv-topnav-item[data-current='true'] .tv-topnav-label");
+    const icon = blockOf(navCss(), ".tv-topnav-item[data-current='true'] .tv-topnav-icon");
     const underline = blockOf(navCss(), ".tv-topnav-item[data-current='true']::after");
     const focus = blockOf(navCss(), '.tv-topnav-item:focus');
 
-    // POSITIVO: pill de destaque translúcida no item atual, sublinhado em gradiente mantido.
-    expect(current).toMatch(/background:\s*rgb\([^)]*\/\s*[0-9]/);
+    // POSITIVO: item atual sem pill branca; destaque por letras/ícone coloridos e underline.
+    expect(current).toContain('background: transparent');
+    expect(current).toContain('box-shadow: none');
+    expect(label).toContain('var(--tv-brand-grad)');
+    expect(icon).toContain('var(--tv-brand-from)');
     expect(underline).toContain('var(--tv-brand-grad)');
     expect(underline).toContain('content:');
-    // NEGATIVO: a pill do atual não é o bloco sólido do foco — os dois sinais seguem distintos.
+    // NEGATIVO: atual não vira bloco sólido do foco — foco continua distinto.
     expect(current).not.toContain('background: var(--text)');
     expect(focus).toContain('background: var(--text)');
   });
