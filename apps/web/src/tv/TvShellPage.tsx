@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { TvShelfPage } from './TvShelfPage';
@@ -96,6 +96,9 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const { pathname, search } = useLocation();
   const layout = useTvLayoutValue();
   const appRuntime = isAppRuntime();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
   const pickSection = useCallback(
     (_id: string): void => {
       /* On `/` the pick is the screen itself: no navigation, no scroll (S54 items 3/5). */

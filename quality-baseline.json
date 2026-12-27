@@ -5403,13 +5403,13 @@
       "statements": 28
     },
     "apps/web/src/tv/TvShellPage.tsx": {
-      "lines": 146,
-      "functionLines": 55,
+      "lines": 149,
+      "functionLines": 58,
       "complexity": 5,
       "cognitive": 2,
       "depth": 1,
       "params": 1,
-      "statements": 8
+      "statements": 9
     },
     "apps/web/src/tv/TvSplash.tsx": {
       "lines": 211,
@@ -8577,8 +8577,8 @@
     "keyVersion": 2,
     "percentage": 0.262,
     "clones": 18,
-    "lines": 85224,
-    "tokens": 487743,
+    "lines": 85239,
+    "tokens": 487849,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
