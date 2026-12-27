@@ -121,7 +121,8 @@
   }
 
   .tv-play-host video::-webkit-media-text-track-container {
-    transform: translateY(-1%) !important;
+    transform: translateY(8%) !important;
+    position: relative !important;
   }
 }
 
