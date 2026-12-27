@@ -194,7 +194,13 @@ export function TvPlayPage(): ReactElement {
   }, [appRuntime, mounted, failure, requestFullscreen]);
 
   return (
-    <section className="tv-play" aria-label="Player" data-tv-play ref={sectionRef}>
+    <section
+      className="tv-play"
+      aria-label="Player"
+      data-tv-play
+      data-app-runtime={appRuntime ? 'true' : 'false'}
+      ref={sectionRef}
+    >
       <div className="tv-play-host" ref={hostRef} data-tv-play-host />
 
       {mounted && failure === null && !appRuntime ? (

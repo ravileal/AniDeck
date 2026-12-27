@@ -154,6 +154,27 @@
   }
 }
 
+/* App runtime: botão voltar integrado ao topo do player (ao lado do título). */
+.tv-play[data-app-runtime='true'] .tv-play-host .pl-top {
+  padding-left: calc(env(safe-area-inset-left, 0px) + 68px);
+}
+
+@media (max-width: 920px), (hover: none) and (pointer: coarse) {
+  .tv-play[data-app-runtime='true'] .tv-play-host .pl-top {
+    padding-left: calc(env(safe-area-inset-left, 0px) + 60px);
+  }
+}
+
+.tv-play[data-app-runtime='true'] .tv-play-back-btn {
+  top: calc(env(safe-area-inset-top, 0px) + 20px);
+}
+
+@media (max-width: 920px), (hover: none) and (pointer: coarse) {
+  .tv-play[data-app-runtime='true'] .tv-play-back-btn {
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+  }
+}
+
 /* Caption layer é posicionada por JS acima da HUD; desacopla para ficar perto do bottom. */
 .tv-play-host .pl-captions {
   bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 20px)) !important;
