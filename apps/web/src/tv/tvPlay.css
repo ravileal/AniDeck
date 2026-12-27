@@ -255,7 +255,7 @@
 
 .tv-play-host #pl-seek:focus .pl-seek-track,
 .tv-play-host #pl-seek:focus-visible .pl-seek-track {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+  box-shadow: none;
 }
 
 .tv-play-host .pl-pill:focus,

@@ -845,7 +845,7 @@ describe('/play — slider limpo e fill azul (run anime-tracker-ui-v8, defeitos 
     expect(source).not.toMatch(/rgb\(\s*255\s+77\s+141|rgb\(\s*255\s+154\s+61/);
   });
 
-  it('o trilho focado pinta anel neutro, sem cor, e o foco continua legível', () => {
+  it('o trilho focado permanece limpo, sem borda/anel', () => {
     for (const selector of [
       '.tv-play-host #pl-seek:focus .pl-seek-track',
       '.tv-play-host #pl-seek:focus-visible .pl-seek-track',
@@ -855,8 +855,7 @@ describe('/play — slider limpo e fill azul (run anime-tracker-ui-v8, defeitos 
       expect(rule, selector).not.toMatch(/var\(--tv-brand/);
       expect(rule, selector).not.toMatch(/gradient/);
       expect(chromatic(rule), selector).toEqual([]);
-      // The ring is the one affordance the TV keeps: a neutral band, not a deletion.
-      expect(rule, selector).toMatch(/box-shadow:\s*0 0 0 \d+px/);
+      expect(rule, selector).toMatch(/box-shadow:\s*none/);
     }
   });
 
