@@ -20,6 +20,7 @@
 }
 
 .tv-shell[data-tv-runtime='app'] .tv-shell-main {
+  padding-top: 2vh;
   padding-bottom: 5vh;
   box-sizing: border-box;
 }
