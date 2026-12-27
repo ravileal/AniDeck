@@ -16,7 +16,7 @@
 
 /* App runtime (non-browser): add breathing room without moving the nav. */
 .tv-shell[data-tv-runtime='app'] .tv-topnav {
-  padding-top: 5vh;
+  padding-top: 6vh;
 }
 
 .tv-shell[data-tv-runtime='app'] .tv-shell-main {
