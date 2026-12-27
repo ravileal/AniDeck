@@ -799,7 +799,7 @@ describe('the top bar replaces the rail', () => {
 
   it('paints the focus as a block of light, and nothing below the 12px floor', () => {
     const item = declarations(navCss(), '.tv-topnav-item');
-    const focus = declarations(navCss(), '.tv-topnav-item:focus');
+    const focus = declarations(navCss(), '.tv-topnav-item:focus-visible');
     expect(px(item.height)).toBe(60);
     expect(px(item['border-radius'])).toBe(999);
     expect(px(item['font-size'])).toBeGreaterThanOrEqual(12);

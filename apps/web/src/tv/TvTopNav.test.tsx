@@ -267,7 +267,7 @@ describe('the centred group is a floating glass pill (Frente B)', () => {
     const label = blockOf(navCss(), ".tv-topnav-item[data-current='true'] .tv-topnav-label");
     const icon = blockOf(navCss(), ".tv-topnav-item[data-current='true'] .tv-topnav-icon");
     const underline = blockOf(navCss(), ".tv-topnav-item[data-current='true']::after");
-    const focus = blockOf(navCss(), '.tv-topnav-item:focus');
+    const focus = blockOf(navCss(), '.tv-topnav-item:focus-visible');
 
     // POSITIVO: item atual sem pill branca; destaque por letras/ícone coloridos e underline.
     expect(current).toContain('background: transparent');

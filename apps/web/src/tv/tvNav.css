@@ -222,7 +222,10 @@
 }
 
 /* A television has no pointer: the ring's paint is the browser's focus, and it is always visible. */
-.tv-topnav-item:focus,
+.tv-topnav-item:focus {
+  outline: none;
+}
+
 .tv-topnav-item:focus-visible {
   outline: none;
   background: var(--text);
@@ -233,18 +236,15 @@
     0 18px 44px rgb(0 0 0 / 45%);
 }
 
-.tv-topnav-item:focus .tv-topnav-icon,
 .tv-topnav-item:focus-visible .tv-topnav-icon {
   color: var(--bg);
 }
 
-.tv-topnav-item:focus .tv-topnav-label,
 .tv-topnav-item:focus-visible .tv-topnav-label {
   background: none;
   color: var(--bg);
 }
 
-.tv-topnav-item:focus::after,
 .tv-topnav-item:focus-visible::after {
   background: var(--bg);
 }
@@ -816,29 +816,26 @@
 
   /* The ring's block of light still wins on the active tab (and its ink stays readable). */
   .tv-topnav--home .tv-topnav-item:focus,
-  .tv-topnav--home .tv-topnav-item:focus-visible,
   .tv-topnav--detail .tv-topnav-item:focus,
+  .tv-topnav--logs .tv-topnav-item:focus {
+    outline: none;
+  }
+
+  .tv-topnav--home .tv-topnav-item:focus-visible,
   .tv-topnav--detail .tv-topnav-item:focus-visible,
-  .tv-topnav--logs .tv-topnav-item:focus,
   .tv-topnav--logs .tv-topnav-item:focus-visible {
     background: var(--text);
     color: var(--bg);
   }
 
-  .tv-topnav--home .tv-topnav-item:focus .tv-topnav-icon,
   .tv-topnav--home .tv-topnav-item:focus-visible .tv-topnav-icon,
-  .tv-topnav--detail .tv-topnav-item:focus .tv-topnav-icon,
   .tv-topnav--detail .tv-topnav-item:focus-visible .tv-topnav-icon,
-  .tv-topnav--logs .tv-topnav-item:focus .tv-topnav-icon,
   .tv-topnav--logs .tv-topnav-item:focus-visible .tv-topnav-icon {
     color: var(--bg);
   }
 
-  .tv-topnav--home .tv-topnav-item:focus .tv-topnav-label,
   .tv-topnav--home .tv-topnav-item:focus-visible .tv-topnav-label,
-  .tv-topnav--detail .tv-topnav-item:focus .tv-topnav-label,
   .tv-topnav--detail .tv-topnav-item:focus-visible .tv-topnav-label,
-  .tv-topnav--logs .tv-topnav-item:focus .tv-topnav-label,
   .tv-topnav--logs .tv-topnav-item:focus-visible .tv-topnav-label {
     background: none;
     color: var(--bg);
