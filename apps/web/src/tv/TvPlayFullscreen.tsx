@@ -70,6 +70,7 @@ export function usePlayerIdle(hostRef: RefObject<HTMLElement | null>, active: bo
 export interface PlayerFullscreen {
   isFullscreen: boolean;
   toggle: () => void;
+  request: () => void;
 }
 
 export function usePlayerFullscreen(containerRef: RefObject<HTMLElement | null>): PlayerFullscreen {
@@ -89,43 +90,50 @@ export function usePlayerFullscreen(containerRef: RefObject<HTMLElement | null>)
     };
   }, [containerRef]);
 
-  const toggle = useCallback((): void => {
-    const container = containerRef.current;
-    if (container === null || busyRef.current) return;
+  const runAction = useCallback(
+    (kind: 'toggle' | 'request'): void => {
+      const container = containerRef.current;
+      if (container === null || busyRef.current) return;
 
-    const doc = document as FullscreenDocument;
-    const fullContainer = container as FullscreenElement;
-    const exit =
-      typeof doc.exitFullscreen === 'function'
-        ? (): Promise<void> | void => doc.exitFullscreen()
-        : typeof doc.webkitExitFullscreen === 'function'
-          ? (): Promise<void> | void => doc.webkitExitFullscreen?.()
-          : null;
-    const request =
-      typeof fullContainer.requestFullscreen === 'function'
-        ? (): Promise<void> | void => fullContainer.requestFullscreen()
-        : typeof fullContainer.webkitRequestFullscreen === 'function'
-          ? (): Promise<void> | void => fullContainer.webkitRequestFullscreen?.()
-          : null;
+      const doc = document as FullscreenDocument;
+      const fullContainer = container as FullscreenElement;
+      const exit =
+        typeof doc.exitFullscreen === 'function'
+          ? (): Promise<void> | void => doc.exitFullscreen()
+          : typeof doc.webkitExitFullscreen === 'function'
+            ? (): Promise<void> | void => doc.webkitExitFullscreen?.()
+            : null;
+      const request =
+        typeof fullContainer.requestFullscreen === 'function'
+          ? (): Promise<void> | void => fullContainer.requestFullscreen()
+          : typeof fullContainer.webkitRequestFullscreen === 'function'
+            ? (): Promise<void> | void => fullContainer.webkitRequestFullscreen?.()
+            : null;
 
-    const action = fullscreenElementOf(document) === null ? request : exit;
-    if (action === null) return;
+      const action =
+        kind === 'request' ? request : fullscreenElementOf(document) === null ? request : exit;
+      if (action === null) return;
 
-    busyRef.current = true;
-    const settle = (): void => {
-      busyRef.current = false;
-      setIsFullscreen(fullscreenElementOf(document) === containerRef.current);
-    };
-    try {
-      const pending = asThenable(action());
-      if (pending === null) settle();
-      else void pending.then(settle, settle);
-    } catch {
-      settle();
-    }
-  }, [containerRef]);
+      busyRef.current = true;
+      const settle = (): void => {
+        busyRef.current = false;
+        setIsFullscreen(fullscreenElementOf(document) === containerRef.current);
+      };
+      try {
+        const pending = asThenable(action());
+        if (pending === null) settle();
+        else void pending.then(settle, settle);
+      } catch {
+        settle();
+      }
+    },
+    [containerRef],
+  );
 
-  return { isFullscreen, toggle };
+  const toggle = useCallback((): void => runAction('toggle'), [runAction]);
+  const request = useCallback((): void => runAction('request'), [runAction]);
+
+  return { isFullscreen, toggle, request };
 }
 
 const GLYPH = {
@@ -156,6 +164,38 @@ function ExitFullscreenIcon(): ReactElement {
     <svg {...GLYPH}>
       <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
     </svg>
+  );
+}
+
+function BackIcon(): ReactElement {
+  return (
+    <svg {...GLYPH}>
+      <path d="M15 18l-6-6 6-6" />
+    </svg>
+  );
+}
+
+/** App-only back control near the title (replaces fullscreen button in app runtime). */
+export function TvPlayBackButton({
+  idle,
+  onBack,
+}: {
+  idle: boolean;
+  onBack: () => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className="tv-play-back-btn"
+      aria-label="Voltar"
+      title="Voltar"
+      data-idle={idle ? 'true' : 'false'}
+      aria-hidden={idle ? 'true' : undefined}
+      tabIndex={idle ? -1 : 0}
+      onClick={onBack}
+    >
+      <BackIcon />
+    </button>
   );
 }
 

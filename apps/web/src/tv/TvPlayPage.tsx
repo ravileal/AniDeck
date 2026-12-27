@@ -8,7 +8,12 @@ import { usePlayerKeys } from '../player/usePlayerKeys';
 import { tvRingSession, useTvRing } from '../player/useTvRing';
 import { useNextEpisode } from './episode/nextEpisode';
 import { TvPlayNotice } from './TvPlayChrome';
-import { TvPlayFullscreenButton, usePlayerFullscreen, usePlayerIdle } from './TvPlayFullscreen';
+import {
+  TvPlayBackButton,
+  TvPlayFullscreenButton,
+  usePlayerFullscreen,
+  usePlayerIdle,
+} from './TvPlayFullscreen';
 import { isAppRuntime } from './layout';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import { tvPlayMountTarget, useTvPlayLoad, useTvPlayMount } from './useTvPlayMount';
@@ -77,7 +82,11 @@ export function TvPlayPage(): ReactElement {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<PlayerHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { isFullscreen, toggle: toggleFullscreen } = usePlayerFullscreen(sectionRef);
+  const {
+    isFullscreen,
+    toggle: toggleFullscreen,
+    request: requestFullscreen,
+  } = usePlayerFullscreen(sectionRef);
 
   const seriesId = state?.seriesId ?? null;
   const target = useMemo(() => tvPlayMountTarget(state?.playback ?? null), [state]);
@@ -178,17 +187,26 @@ export function TvPlayPage(): ReactElement {
 
   const mounted = state !== null && target.key !== null && loadPhase === 'ready';
   const idle = usePlayerIdle(hostRef, mounted && failure === null);
+  const appRuntime = isAppRuntime();
+
+  useEffect(() => {
+    if (appRuntime && mounted && failure === null) requestFullscreen();
+  }, [appRuntime, mounted, failure, requestFullscreen]);
 
   return (
     <section className="tv-play" aria-label="Player" data-tv-play ref={sectionRef}>
       <div className="tv-play-host" ref={hostRef} data-tv-play-host />
 
-      {mounted && failure === null ? (
+      {mounted && failure === null && !appRuntime ? (
         <TvPlayFullscreenButton
           isFullscreen={isFullscreen}
           idle={idle}
           onToggle={toggleFullscreen}
         />
+      ) : null}
+
+      {mounted && failure === null && appRuntime ? (
+        <TvPlayBackButton idle={idle} onBack={leave} />
       ) : null}
 
       <TvPlayNotice

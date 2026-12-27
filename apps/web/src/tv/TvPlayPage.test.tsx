@@ -1092,18 +1092,19 @@ describe('/play — host fullscreen button (spec 84)', () => {
     expect(base).not.toBe('');
     expect(base).toMatch(/position:\s*absolute/);
     expect(base).toMatch(/top:\s*calc\(env\(safe-area-inset-top/);
-    expect(base).toMatch(/right:\s*calc\(env\(safe-area-inset-right/);
+    const right = playCss();
+    expect(right).toMatch(
+      /\.tv-play-fullscreen\s*\{[^}]*right:\s*calc\(env\(safe-area-inset-right/,
+    );
     expect(base).toMatch(/min-width:\s*44px|width:\s*44px/);
     expect(base).toMatch(/min-height:\s*44px|height:\s*44px/);
     expect(base).toMatch(/touch-action:\s*manipulation/);
     expect(base).toMatch(/var\(--tv-/);
     expect(base).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
-    const focus = playRule('.tv-play-fullscreen:focus-visible');
-    expect(focus).not.toBe('');
-    expect(focus).toMatch(/outline:\s*\d+px solid/);
-    expect(focus).toMatch(/var\(--tv-/);
-    const hover = playRule('.tv-play-fullscreen:hover');
-    expect(hover).not.toBe('');
-    expect(hover).toMatch(/var\(--tv-/);
+    const focus = playCss();
+    expect(focus).toMatch(/\.tv-play-fullscreen:focus-visible[^{]*\{[^}]*outline:\s*\d+px solid/);
+    expect(focus).toMatch(/\.tv-play-fullscreen:focus-visible[^{]*\{[^}]*var\(--tv-/);
+    const hover = playCss();
+    expect(hover).toMatch(/\.tv-play-fullscreen:hover[^{]*\{[^}]*var\(--tv-/);
   });
 });

@@ -5302,10 +5302,10 @@
       "statements": 2
     },
     "apps/web/src/tv/TvPlayFullscreen.tsx": {
-      "lines": 188,
-      "functionLines": 55,
-      "complexity": 11,
-      "cognitive": 12,
+      "lines": 228,
+      "functionLines": 62,
+      "complexity": 12,
+      "cognitive": 14,
       "depth": 2,
       "params": 2,
       "statements": 14
@@ -5318,13 +5318,13 @@
       "statements": 26
     },
     "apps/web/src/tv/TvPlayPage.tsx": {
-      "lines": 202,
-      "functionLines": 135,
-      "complexity": 16,
-      "cognitive": 6,
+      "lines": 220,
+      "functionLines": 148,
+      "complexity": 20,
+      "cognitive": 8,
       "depth": 1,
       "params": 1,
-      "statements": 24
+      "statements": 26
     },
     "apps/web/src/tv/TvPreviewPage.test.tsx": {
       "complexity": 7,
@@ -8620,8 +8620,8 @@
     "keyVersion": 2,
     "percentage": 0.259,
     "clones": 18,
-    "lines": 86119,
-    "tokens": 494083,
+    "lines": 86206,
+    "tokens": 494552,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

@@ -57,10 +57,10 @@
  * the route offers it for every layout. It sits above the sealed player host, in the corner the
  * safe-area leaves free, with a 44px touch target and the theme's dark-glass tokens.
  */
-.tv-play-fullscreen {
+.tv-play-fullscreen,
+.tv-play-back-btn {
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 12px);
-  right: calc(env(safe-area-inset-right, 0px) + 12px);
   z-index: 45;
   display: inline-flex;
   align-items: center;
@@ -85,7 +85,16 @@
     visibility 0s linear 0s;
 }
 
-.tv-play-fullscreen[data-idle='true'] {
+.tv-play-fullscreen {
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+}
+
+.tv-play-back-btn {
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+}
+
+.tv-play-fullscreen[data-idle='true'],
+.tv-play-back-btn[data-idle='true'] {
   opacity: 0;
   transform: translateY(-8px);
   pointer-events: none;
@@ -96,9 +105,29 @@
     visibility 0s linear 220ms;
 }
 
+.tv-play-fullscreen:hover,
+.tv-play-back-btn:hover {
+  background: var(--tv-black-72);
+}
+
+.tv-play-fullscreen:focus-visible,
+.tv-play-back-btn:focus-visible {
+  outline: 3px solid var(--tv-brand-blue);
+  outline-offset: 2px;
+}
+
+.tv-play-fullscreen svg,
+.tv-play-back-btn svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tv-play-fullscreen,
-  .tv-play-fullscreen[data-idle='true'] {
+  .tv-play-fullscreen[data-idle='true'],
+  .tv-play-back-btn,
+  .tv-play-back-btn[data-idle='true'] {
     transition: none;
   }
 }
