@@ -104,7 +104,7 @@
 }
 
 /* Mobile: HUD do player menor (pedido do operador; espaçamentos acompanham a escala). */
-@media (max-width: 920px) {
+@media (max-width: 920px), (hover: none) and (pointer: coarse) {
   .tv-play-host .pl-top,
   .tv-play-host .pl-bottom {
     zoom: 0.5;
