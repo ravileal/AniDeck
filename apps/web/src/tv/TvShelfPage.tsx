@@ -26,6 +26,7 @@ import { useShelfMoves } from './shelf-screen/useShelfMoves';
 import { useShelfVerbs } from './shelf-screen/useShelfVerbs';
 import { useShelfView } from './shelf-screen/useShelfView';
 import { useTvSearch } from './tvSearch';
+import { useTvReady } from './tvReady';
 import { useTvStage } from './tvStage';
 
 /**
@@ -165,6 +166,8 @@ export interface TvShelfPageProps {
 }
 
 export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): ReactElement {
+  const contextReady = useTvReady();
+  const reportReady = onReady ?? contextReady;
   const navigate = useNavigate();
   const { search } = useLocation();
   const stage = useTvStage();
@@ -179,8 +182,8 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   useEffect(() => {
     if (library.loading || readyReported.current) return;
     readyReported.current = true;
-    onReady?.();
-  }, [library.loading, onReady]);
+    reportReady();
+  }, [library.loading, reportReady]);
 
   const series = useMemo<TvSeriesSummary[]>(
     () => (library.data ?? []).map(asTvSeries),

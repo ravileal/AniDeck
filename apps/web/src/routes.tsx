@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { EmptyState } from '@ravileal/ui';
 import { TvLogsPage } from './tv/TvLogsPage';
 import { TvDetailShell } from './tv/TvDetailShell';
@@ -33,39 +33,38 @@ export function NotFoundPage(): ReactElement {
   );
 }
 
-/*
- * The two detail screens, wrapped once: `TvDetailShell` docks the bar beside them without
- * moving a pixel of the page (they own the full viewport).
- */
-const TV_PREVIEW = (
-  <TvDetailShell>
-    <TvPreviewPage />
-  </TvDetailShell>
-);
-const TV_SERIES = (
-  <TvDetailShell>
-    <TvSeriesPage />
-  </TvDetailShell>
-);
-const TV_LOGS = (
-  <TvShellPage>
-    <TvLogsPage />
-  </TvShellPage>
-);
+function ShellLayout(): ReactElement {
+  return (
+    <TvShellPage>
+      <Outlet />
+    </TvShellPage>
+  );
+}
+
+function DetailLayout(): ReactElement {
+  return (
+    <TvDetailShell>
+      <Outlet />
+    </TvDetailShell>
+  );
+}
 
 export function AppRoutes(): ReactElement {
   return (
     <TvPageHistoryProvider>
       <Routes>
-        {/* Root route: TV shell with shelf as default child */}
-        <Route
-          path="/"
-          element={
-            <TvShellPage>
-              <TvShelfPage />
-            </TvShellPage>
-          }
-        />
+        <Route element={<ShellLayout />}>
+          <Route path="/" element={<TvShelfPage />} />
+          <Route path="/season" element={<TvSeasonPage />} />
+          <Route path="/logs" element={<TvLogsPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+
+        <Route element={<DetailLayout />}>
+          <Route path="/series/:id" element={<TvSeriesPage />} />
+          <Route path="/anilist/:anilistId" element={<TvPreviewPage />} />
+        </Route>
+
         {/* /tv alias redirects to / (302) */}
         <Route path="/tv" element={<Navigate to="/" replace />} />
         {/* Legacy /tv/* links redirect to the root routes */}
@@ -76,31 +75,9 @@ export function AppRoutes(): ReactElement {
           element={<Navigate to="/anilist/:anilistId" replace />}
         />
         <Route path="/tv/play" element={<Navigate to="/play" replace />} />
-        {/* Temporada tab */}
-        <Route
-          path="/season"
-          element={
-            <TvShellPage>
-              <TvSeasonPage />
-            </TvShellPage>
-          }
-        />
-        {/* TV series detail screen */}
-        <Route path="/series/:id" element={TV_SERIES} />
-        {/* TV AniList preview screen */}
-        <Route path="/anilist/:anilistId" element={TV_PREVIEW} />
-        <Route path="/logs" element={TV_LOGS} />
+
         {/* Player page */}
         <Route path="/play" element={<TvPlayPage />} />
-        {/* 404 - inside TV shell */}
-        <Route
-          path="*"
-          element={
-            <TvShellPage>
-              <NotFoundPage />
-            </TvShellPage>
-          }
-        />
       </Routes>
     </TvPageHistoryProvider>
   );

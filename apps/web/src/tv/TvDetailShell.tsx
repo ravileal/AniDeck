@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
 import { TvTopNav } from './components/TvTopNav';
 import { TvSearchProvider } from './tvSearch';
 import { TvStageProvider } from './tvStageProvider';
@@ -20,9 +20,10 @@ import { TvStageProvider } from './tvStageProvider';
  * `onPick` is the shell's own rule for «Biblioteca»: these routes have no `#tv-section-library`
  * anchor, so the item is the way back to the shelf — never a scroll that cannot happen.
  */
-export function TvDetailShell({ children }: { children: ReactNode }): ReactElement {
+export function TvDetailShell({ children }: { children?: ReactNode }): ReactElement {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
+  const outlet = useOutlet();
 
   const pickSection = useCallback(
     (id: string): void => {
@@ -41,7 +42,7 @@ export function TvDetailShell({ children }: { children: ReactNode }): ReactEleme
       <TvSearchProvider>
         <div className="tv-detail" data-tv-detail>
           <TvTopNav onPick={pickSection} />
-          <div className="tv-detail-main">{children}</div>
+          <div className="tv-detail-main">{children ?? outlet}</div>
         </div>
       </TvSearchProvider>
     </TvStageProvider>

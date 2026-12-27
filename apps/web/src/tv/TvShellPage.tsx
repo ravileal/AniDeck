@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
 import { TvShelfPage } from './TvShelfPage';
 import { TvShellBackdrop } from './TvBackdrop';
 import { TvTopNav } from './components/TvTopNav';
@@ -68,18 +68,8 @@ export interface TvShellPageProps {
   children?: ReactNode;
 }
 
-/**
- * "The screen inside the shell answered something": the splash's one signal. The shelf reports it
- * through its own `onReady` prop (it is the default child and the shell wires it), and a screen
- * mounted as a child — `/tv/season` — asks the context for the same callback, so a deep link leaves
- * the opening frame as soon as that screen has something to paint.
- */
-const TvReadyContext = createContext<() => void>(() => {});
-
-/** The shell's "first listing answered" callback; a no-op outside a shell (a bare page test). */
-export function useTvReady(): () => void {
-  return useContext(TvReadyContext);
-}
+import { TvReadyContext, useTvReady } from './tvReady';
+export { useTvReady };
 
 /**
  * The `/tv` route: rail on the left, the screen on the right, splash over both. The shelf reports
@@ -96,6 +86,7 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const { pathname, search } = useLocation();
   const layout = useTvLayoutValue();
   const appRuntime = isAppRuntime();
+  const outlet = useOutlet();
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
@@ -138,7 +129,7 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
             <TvTopNav onPick={pickSection} />
             <div className="tv-shell-main">
               <TvReadyContext.Provider value={markReady}>
-                {children ?? <TvShelfPage onReady={markReady} />}
+                {children ?? outlet ?? <TvShelfPage onReady={markReady} />}
               </TvReadyContext.Provider>
             </div>
           </TvSearchProvider>
