@@ -883,170 +883,41 @@ describe('/play — slider limpo e fill azul (run anime-tracker-ui-v8, defeitos 
 /* Spec 84 — botão de fullscreen do host em todos os layouts                  */
 /* ========================================================================== */
 
-describe('/play — host fullscreen button (spec 84)', () => {
-  const define = (target: object, key: string, value: unknown): void => {
-    Object.defineProperty(target, key, { configurable: true, writable: true, value });
-  };
-  const protoRecord = HTMLElement.prototype as unknown as Record<string, unknown>;
-
-  it('entra e sai do fullscreen no container .tv-play, alternando o rótulo', async () => {
-    const requestedOn: unknown[] = [];
-    const request = vi.fn(function (this: HTMLElement) {
-      requestedOn.push(this);
-      define(document, 'fullscreenElement', this);
-      document.dispatchEvent(new Event('fullscreenchange'));
-      return Promise.resolve();
-    });
-    const exit = vi.fn(() => {
-      define(document, 'fullscreenElement', null);
-      document.dispatchEvent(new Event('fullscreenchange'));
-      return Promise.resolve();
-    });
-    define(HTMLElement.prototype, 'requestFullscreen', request);
-    define(document, 'exitFullscreen', exit);
-    define(document, 'fullscreenElement', null);
-
+describe('/play — host back/fullscreen controls (spec 84/85)', () => {
+  it('mostra botão voltar integrado no topo do player e navega para a origem', async () => {
     renderPlay();
     const mount = await mounted();
-    expect(mount.options.tv).toBe(true);
+    const top = document.createElement('div');
+    top.className = 'pl-top';
+    const title = document.createElement('div');
+    title.className = 'pl-title';
+    title.textContent = 'Série · EP01';
+    top.appendChild(title);
+    mount.container.appendChild(top);
 
-    // ANTES: botão presente com o rótulo de entrar, nenhum Saír e o player montado.
-    const enter = screen.getByRole('button', { name: 'Tela cheia' });
-    expect(enter.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
-    expect(request).not.toHaveBeenCalled();
-    expect(exit).not.toHaveBeenCalled();
-    expect(document.querySelector('#player-close')).toBeNull();
-
-    // DURANTE: o clique pede fullscreen no container .tv-play e o rótulo vira sair.
-    fireEvent.click(enter);
-    expect(await screen.findByRole('button', { name: 'Sair da tela cheia' })).toBeTruthy();
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(requestedOn).toEqual([document.querySelector('.tv-play')]);
-    expect(exit).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Tela cheia' })).toBeNull();
-
-    // DEPOIS: o segundo clique chama exitFullscreen e o rótulo volta a entrar.
-    fireEvent.click(screen.getByRole('button', { name: 'Sair da tela cheia' }));
-    expect(await screen.findByRole('button', { name: 'Tela cheia' })).toBeTruthy();
-    expect(exit).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
-  });
-
-  it('protege contra clique duplo enquanto o pedido de fullscreen está pendente', async () => {
-    const pending: { resolve: (() => void) | null } = { resolve: null };
-    const request = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          pending.resolve = resolve;
-        }),
-    );
-    const exit = vi.fn(() => Promise.resolve());
-    define(HTMLElement.prototype, 'requestFullscreen', request);
-    define(document, 'exitFullscreen', exit);
-    define(document, 'fullscreenElement', null);
-
-    renderPlay();
-    await mounted();
-    const enter = screen.getByRole('button', { name: 'Tela cheia' });
-
-    // ANTES: sem chamadas.
-    expect(request).not.toHaveBeenCalled();
-    expect(exit).not.toHaveBeenCalled();
-
-    // DURANTE: dois cliques seguidos ainda contam como um só pedido, e não como saída.
-    fireEvent.click(enter);
-    fireEvent.click(enter);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(exit).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Tela cheia' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
-
-    // DEPOIS: o evento de mudança sincroniza o rótulo e o botão volta a aceitar clique.
-    define(document, 'fullscreenElement', document.querySelector('.tv-play'));
-    pending.resolve?.();
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Sair da tela cheia' })).toBeTruthy(),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Sair da tela cheia' }));
-    expect(exit).toHaveBeenCalledTimes(1);
-  });
-
-  it('sincroniza o rótulo quando o fullscreen muda por fora (Esc do sistema)', async () => {
-    define(
-      HTMLElement.prototype,
-      'requestFullscreen',
-      vi.fn(() => Promise.resolve()),
-    );
-    define(
-      document,
-      'exitFullscreen',
-      vi.fn(() => Promise.resolve()),
-    );
-    define(document, 'fullscreenElement', null);
-
-    renderPlay();
-    await mounted();
-
-    // ANTES: fora do fullscreen, o botão oferece entrar.
-    expect(screen.getByRole('button', { name: 'Tela cheia' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
-
-    // DURANTE: o browser entra em fullscreen sem passar pelo clique do botão.
-    define(document, 'fullscreenElement', document.querySelector('.tv-play'));
-    document.dispatchEvent(new Event('fullscreenchange'));
-    expect(await screen.findByRole('button', { name: 'Sair da tela cheia' })).toBeTruthy();
-
-    // DEPOIS: Esc/F11 do sistema sai e o evento devolve o rótulo de entrar.
-    define(document, 'fullscreenElement', null);
-    document.dispatchEvent(new Event('fullscreenchange'));
-    expect(await screen.findByRole('button', { name: 'Tela cheia' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
-  });
-
-  it('usa os fallbacks webkitRequestFullscreen/webkitExitFullscreen e webkitfullscreenchange', async () => {
-    const webkitRequest = vi.fn(function (this: HTMLElement) {
-      define(document, 'webkitFullscreenElement', this);
-      document.dispatchEvent(new Event('webkitfullscreenchange'));
-      return Promise.resolve();
+    await waitFor(() => {
+      const btn = screen.getByRole('button', { name: 'Voltar' });
+      expect(btn.classList.contains('tv-play-back-btn')).toBe(true);
+      expect(btn.classList.contains('is-integrated')).toBe(true);
     });
-    const webkitExit = vi.fn(() => {
-      define(document, 'webkitFullscreenElement', null);
-      document.dispatchEvent(new Event('webkitfullscreenchange'));
-      return Promise.resolve();
-    });
-    delete protoRecord.requestFullscreen;
-    define(HTMLElement.prototype, 'webkitRequestFullscreen', webkitRequest);
-    define(document, 'webkitExitFullscreen', webkitExit);
-    define(document, 'webkitFullscreenElement', null);
+    const children = Array.from(top.children);
+    expect(children[0]?.getAttribute('data-tv-play-back-slot')).toBe('true');
+    expect(children[1]?.className).toBe('pl-title');
 
-    renderPlay();
-    await mounted();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Tela cheia' }));
-    expect(await screen.findByRole('button', { name: 'Sair da tela cheia' })).toBeTruthy();
-    expect(webkitRequest).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sair da tela cheia' }));
-    expect(await screen.findByRole('button', { name: 'Tela cheia' })).toBeTruthy();
-    expect(webkitExit).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByTestId('series-route')).toBeTruthy();
   });
 
   it('não aparece na tela de aviso: sem estado para montar ou player inalcançável', async () => {
     renderPlay(null);
     expect(await screen.findByRole('alert')).toBeTruthy();
-    // AVISO 1: estado vazio pinta o aviso e nenhum botão de fullscreen.
-    expect(screen.queryByRole('button', { name: 'Tela cheia' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
+    expect(document.querySelector('.tv-play-back-btn')).toBeNull();
     cleanup();
 
     stubApi({ playerReachable: false });
     renderPlay();
     await screen.findByText(PLAYER_UNREACHABLE_MESSAGE);
-    // AVISO 2: player inalcançável também não oferece fullscreen.
-    expect(screen.queryByRole('button', { name: 'Tela cheia' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
+    expect(document.querySelector('.tv-play-back-btn')).toBeNull();
   });
 
   it('acompanha o OSD: some com `.pl-stage.is-idle` e volta quando a atividade remove a classe', async () => {
@@ -1055,21 +926,18 @@ describe('/play — host fullscreen button (spec 84)', () => {
     const stage = document.createElement('div');
     stage.className = 'pl-stage';
     mount.container.appendChild(stage);
-    const button = screen.getByRole('button', { name: 'Tela cheia' });
+    const button = screen.getByRole('button', { name: 'Voltar' });
 
-    // ANTES: OSD ativo, botão presente, visível e fora do estado idle.
     await waitFor(() => expect(button.getAttribute('data-idle')).toBe('false'));
-    expect(button.getAttribute('aria-label')).toBe('Tela cheia');
-    expect(screen.queryByRole('button', { name: 'Sair da tela cheia' })).toBeNull();
+    expect(button.getAttribute('aria-label')).toBe('Voltar');
+    expect(button.getAttribute('aria-hidden')).toBeNull();
 
-    // DURANTE: a biblioteca marca inatividade no stage depois do timeout; o botão some.
     stage.classList.add('is-idle');
     await waitFor(() => expect(button.getAttribute('data-idle')).toBe('true'));
-    expect(button.getAttribute('aria-label')).toBe('Tela cheia');
+    expect(button.getAttribute('aria-label')).toBe('Voltar');
     expect(button.getAttribute('aria-hidden')).toBe('true');
     expect(button.tabIndex).toBe(-1);
 
-    // DEPOIS: atividade (classe removida pelo player) traz o botão de volta.
     stage.classList.remove('is-idle');
     await waitFor(() => expect(button.getAttribute('data-idle')).toBe('false'));
     expect(button.getAttribute('aria-hidden')).toBeNull();
@@ -1077,14 +945,19 @@ describe('/play — host fullscreen button (spec 84)', () => {
   });
 
   it('o CSS esconde o botão no idle com a transição do OSD', () => {
-    const base = playRule('.tv-play-fullscreen');
-    expect(base).toMatch(/transition:[^;]*opacity/);
-    const idle = playRule(".tv-play-fullscreen[data-idle='true']");
-    expect(idle).not.toBe('');
-    expect(idle).toMatch(/opacity:\s*0/);
-    expect(idle).toMatch(/transform:\s*translateY\(-8px\)/);
-    expect(idle).toMatch(/pointer-events:\s*none/);
-    expect(idle).toMatch(/visibility:\s*hidden/);
+    const base = playCss();
+    expect(base).toMatch(
+      /\.tv-play-fullscreen,\s*\.tv-play-back-btn\s*\{[^}]*transition:[^;]*opacity/,
+    );
+    expect(base).toMatch(
+      /\.tv-play-fullscreen\[data-idle='true'\],\s*\.tv-play-back-btn\[data-idle='true'\]\s*\{[^}]*opacity:\s*0/,
+    );
+    expect(base).toMatch(
+      /\.tv-play-fullscreen\[data-idle='true'\],\s*\.tv-play-back-btn\[data-idle='true'\]\s*\{[^}]*pointer-events:\s*none/,
+    );
+    expect(base).toMatch(
+      /\.tv-play-fullscreen\[data-idle='true'\],\s*\.tv-play-back-btn\[data-idle='true'\]\s*\{[^}]*visibility:\s*hidden/,
+    );
   });
 
   it('o CSS do botão garante alvo >= 44px, foco visível, safe-area e tokens do tema', () => {
@@ -1101,10 +974,9 @@ describe('/play — host fullscreen button (spec 84)', () => {
     expect(base).toMatch(/touch-action:\s*manipulation/);
     expect(base).toMatch(/var\(--tv-/);
     expect(base).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
-    const focus = playCss();
-    expect(focus).toMatch(/\.tv-play-fullscreen:focus-visible[^{]*\{[^}]*outline:\s*\d+px solid/);
-    expect(focus).toMatch(/\.tv-play-fullscreen:focus-visible[^{]*\{[^}]*var\(--tv-/);
-    const hover = playCss();
-    expect(hover).toMatch(/\.tv-play-fullscreen:hover[^{]*\{[^}]*var\(--tv-/);
+    const css = playCss();
+    expect(css).toMatch(/\.tv-play-fullscreen:focus-visible[^{]*\{[^}]*outline:\s*\d+px solid/);
+    expect(css).toMatch(/\.tv-play-fullscreen:focus-visible[^{]*\{[^}]*var\(--tv-/);
+    expect(css).toMatch(/\.tv-play-fullscreen:hover[^{]*\{[^}]*var\(--tv-/);
   });
 });

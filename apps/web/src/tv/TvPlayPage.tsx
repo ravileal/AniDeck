@@ -9,12 +9,7 @@ import { usePlayerKeys } from '../player/usePlayerKeys';
 import { tvRingSession, useTvRing } from '../player/useTvRing';
 import { useNextEpisode } from './episode/nextEpisode';
 import { TvPlayNotice } from './TvPlayChrome';
-import {
-  TvPlayBackButton,
-  TvPlayFullscreenButton,
-  usePlayerFullscreen,
-  usePlayerIdle,
-} from './TvPlayFullscreen';
+import { TvPlayBackButton, usePlayerFullscreen, usePlayerIdle } from './TvPlayFullscreen';
 import { isAppRuntime } from './layout';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import { tvPlayMountTarget, useTvPlayLoad, useTvPlayMount } from './useTvPlayMount';
@@ -122,11 +117,7 @@ export function TvPlayPage(): ReactElement {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<PlayerHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const {
-    isFullscreen,
-    toggle: toggleFullscreen,
-    request: requestFullscreen,
-  } = usePlayerFullscreen(sectionRef);
+  const { request: requestFullscreen } = usePlayerFullscreen(sectionRef);
 
   const seriesId = state?.seriesId ?? null;
   const target = useMemo(() => tvPlayMountTarget(state?.playback ?? null), [state]);
@@ -228,7 +219,7 @@ export function TvPlayPage(): ReactElement {
   const mounted = state !== null && target.key !== null && loadPhase === 'ready';
   const idle = usePlayerIdle(hostRef, mounted && failure === null);
   const appRuntime = isAppRuntime();
-  const topBar = usePlayerTopBar(hostRef, mounted && failure === null && appRuntime);
+  const topBar = usePlayerTopBar(hostRef, mounted && failure === null);
 
   useEffect(() => {
     if (appRuntime && mounted && failure === null) requestFullscreen();
@@ -244,15 +235,7 @@ export function TvPlayPage(): ReactElement {
     >
       <div className="tv-play-host" ref={hostRef} data-tv-play-host />
 
-      {mounted && failure === null && !appRuntime ? (
-        <TvPlayFullscreenButton
-          isFullscreen={isFullscreen}
-          idle={idle}
-          onToggle={toggleFullscreen}
-        />
-      ) : null}
-
-      {mounted && failure === null && appRuntime ? (
+      {mounted && failure === null ? (
         topBar ? (
           createPortal(<TvPlayBackButton idle={idle} onBack={leave} integrated />, topBar)
         ) : (
