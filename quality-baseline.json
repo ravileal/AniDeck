@@ -5318,13 +5318,13 @@
       "statements": 26
     },
     "apps/web/src/tv/TvPlayPage.tsx": {
-      "lines": 180,
-      "functionLines": 134,
+      "lines": 202,
+      "functionLines": 135,
       "complexity": 16,
       "cognitive": 6,
       "depth": 1,
       "params": 1,
-      "statements": 23
+      "statements": 24
     },
     "apps/web/src/tv/TvPreviewPage.test.tsx": {
       "complexity": 7,
@@ -8620,8 +8620,8 @@
     "keyVersion": 2,
     "percentage": 0.259,
     "clones": 18,
-    "lines": 86066,
-    "tokens": 493559,
+    "lines": 86119,
+    "tokens": 494083,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

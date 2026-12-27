@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { playerCredential } from '../player/playbackTarget';
@@ -9,9 +9,30 @@ import { tvRingSession, useTvRing } from '../player/useTvRing';
 import { useNextEpisode } from './episode/nextEpisode';
 import { TvPlayNotice } from './TvPlayChrome';
 import { TvPlayFullscreenButton, usePlayerFullscreen, usePlayerIdle } from './TvPlayFullscreen';
+import { isAppRuntime } from './layout';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import { tvPlayMountTarget, useTvPlayLoad, useTvPlayMount } from './useTvPlayMount';
 import './tvPlay.css';
+
+/** No app, abre o player em landscape e restaura ao sair. */
+function useAppLandscape(): void {
+  useEffect(() => {
+    if (!isAppRuntime()) return;
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: string) => Promise<void>;
+      unlock?: () => void;
+    };
+    if (typeof orientation?.lock !== 'function') return;
+    void orientation.lock('landscape').catch(() => undefined);
+    return () => {
+      try {
+        orientation.unlock?.();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, []);
+}
 
 /**
  * `/tv/play` — the player, inside the app (T38).
@@ -45,6 +66,7 @@ import './tvPlay.css';
  * (`usePlayerLoad.ts`), which is the failure the TV and the desktop both reported as a frozen screen.
  */
 export function TvPlayPage(): ReactElement {
+  useAppLandscape();
   const location = useLocation();
   const navigate = useNavigate();
   // `readTvPlayState` builds a fresh object, and the mount must not see a new one on every render
