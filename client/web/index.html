@@ -761,9 +761,22 @@
       }
 
       async function probeKnown() {
+        const candidates = [
+          'http://anideck.ravipc-cachy.local',
+          'http://anideck.local',
+          'http://192.168.1.12',
+          'http://192.168.1.12:8481',
+          'http://localhost:8481',
+          'http://127.0.0.1:8481',
+        ];
+        known.forEach((url) => {
+          if (url && !candidates.includes(url)) candidates.unshift(url);
+        });
+        if (savedOfflineUrl && !candidates.includes(savedOfflineUrl))
+          candidates.unshift(savedOfflineUrl);
         const out = [];
         await Promise.all(
-          known.map(async (url) => {
+          candidates.map(async (url) => {
             const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const timer = setTimeout(() => {
               if (ctrl) ctrl.abort();
