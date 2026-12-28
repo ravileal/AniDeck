@@ -403,6 +403,29 @@
       .use-btn svg {
         flex: none;
       }
+      .forget-btn {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        flex: none;
+        min-height: 36px;
+        padding: 0 14px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #f3f6fb;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .server.offline .server-sub {
+        color: #f3a6a6;
+      }
+      .server.offline .server-icon {
+        color: #9aa6ba;
+      }
       .empty {
         padding: 18px 16px;
         border: 1px dashed var(--line);
@@ -574,6 +597,7 @@
       const countText = document.getElementById('countText');
       const formEl = document.getElementById('form');
       let busy = false;
+      let savedOfflineUrl = '';
 
       function invoke(cmd, args) {
         if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
@@ -630,13 +654,27 @@
         return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15" /><path d="M13.5 6.5 19 12l-5.5 5.5" /></svg>';
       }
 
+      async function forgetSavedServer() {
+        try {
+          await invoke('clear_server');
+        } catch (_) {}
+        savedOfflineUrl = '';
+        urlEl.value = '';
+        setStatus('Servidor esquecido.');
+        scan();
+      }
+
       function renderServers(list) {
         serversEl.innerHTML = '';
-        const items = list || [];
+        const found = Array.isArray(list) ? list.slice() : [];
+        const items = found.slice();
+        if (savedOfflineUrl && !items.includes(savedOfflineUrl)) {
+          items.unshift(savedOfflineUrl);
+        }
         countText.textContent =
-          items.length === 1
+          found.length === 1
             ? '1 servidor AniDeck detectado'
-            : items.length + ' servidores AniDeck detectados';
+            : found.length + ' servidores AniDeck detectados';
         if (!items.length) {
           const empty = document.createElement('div');
           empty.className = 'empty';
@@ -646,8 +684,9 @@
           return;
         }
         for (const url of items) {
+          const isOffline = !!(savedOfflineUrl && url === savedOfflineUrl && !found.includes(url));
           const row = document.createElement('div');
-          row.className = 'card server';
+          row.className = 'card server' + (isOffline ? ' offline' : '');
 
           const icon = document.createElement('div');
           icon.className = 'server-icon';
@@ -659,16 +698,22 @@
           name.className = 'server-url';
           name.textContent = url;
           const sub = document.createElement('div');
-          sub.className = 'server-sub';
-          sub.textContent = 'AniDeck detectado';
+          sub.className = 'server-sub' + (isOffline ? ' offline' : '');
+          sub.textContent = isOffline ? 'Sem resposta' : 'AniDeck detectado';
           info.append(name, sub);
 
           const btn = document.createElement('button');
-          btn.className = 'use-btn';
+          btn.className = isOffline ? 'forget-btn' : 'use-btn';
           btn.type = 'button';
-          btn.innerHTML = 'Usar ' + arrowSvg();
-          btn.setAttribute('aria-label', 'Usar servidor ' + url);
-          btn.onclick = () => connect(url);
+          if (isOffline) {
+            btn.textContent = 'Esquecer';
+            btn.setAttribute('aria-label', 'Esquecer servidor ' + url);
+            btn.onclick = () => forgetSavedServer();
+          } else {
+            btn.innerHTML = 'Usar ' + arrowSvg();
+            btn.setAttribute('aria-label', 'Usar servidor ' + url);
+            btn.onclick = () => connect(url);
+          }
 
           row.append(icon, info, btn);
           serversEl.appendChild(row);
@@ -701,6 +746,25 @@
         scan();
       }
 
+      async function probeSaved(url) {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = setTimeout(() => {
+          if (ctrl) ctrl.abort();
+        }, 2500);
+        try {
+          await fetch(url + '/', {
+            mode: 'no-cors',
+            cache: 'no-store',
+            signal: ctrl ? ctrl.signal : undefined,
+          });
+          return true;
+        } catch (_) {
+          return false;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
       formEl.addEventListener('submit', (event) => {
         event.preventDefault();
         connect();
@@ -723,7 +787,15 @@
           saved = null;
         }
         if (saved) {
-          window.location.replace(saved);
+          const ok = await probeSaved(saved);
+          if (ok) {
+            window.location.replace(saved);
+            return;
+          }
+          savedOfflineUrl = saved;
+          urlEl.value = saved;
+          setStatus('Servidor salvo não respondeu.', true);
+          showPicker();
           return;
         }
         showPicker();

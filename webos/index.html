@@ -660,6 +660,24 @@
         font-weight: 600;
         cursor: pointer;
       }
+      #picker .forget-btn {
+        min-height: 52px;
+        padding: 0 22px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background: rgba(255, 255, 255, 0.06);
+        color: #f3f6fb;
+        font: inherit;
+        font-size: 22px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #picker .server.offline .server-sub {
+        color: #f3a6a6;
+      }
+      #picker .server.offline .server-icon {
+        color: #9aa6ba;
+      }
       #picker .empty {
         padding: 20px;
         border: 1px dashed rgba(255, 255, 255, 0.18);
@@ -765,13 +783,28 @@
           status.className = 'visible';
         }
 
+        var savedOfflineUrl = '';
+
+        function forgetSavedServer() {
+          try {
+            localStorage.removeItem(SERVER_KEY);
+          } catch (e) {}
+          if (base === saved) base = '';
+          saved = '';
+          savedOfflineUrl = '';
+          serverInput.value = '';
+          pickerMsg.textContent = 'Servidor esquecido.';
+          pickerMsg.className = 'msg';
+          scanServers();
+        }
+
         function showPicker(message, isError) {
           if (splash) splash.classList.add('gone');
           status.className = '';
           picker.className = 'visible';
           pickerMsg.textContent = message || '';
           pickerMsg.className = 'msg' + (isError ? ' error' : '');
-          serverInput.value = base || 'http://192.168.1.12';
+          serverInput.value = base || savedOfflineUrl || 'http://192.168.1.12';
           serverInput.focus();
           scanServers();
         }
@@ -791,9 +824,13 @@
         });
 
         cancelPicker.addEventListener('click', function () {
-          if (base) {
+          if (base && !savedOfflineUrl) {
             picker.className = '';
             probe();
+          } else if (base && savedOfflineUrl) {
+            pickerMsg.textContent =
+              'O servidor salvo não respondeu. Escolha outro ou esqueça este.';
+            pickerMsg.className = 'msg error';
           } else {
             pickerMsg.textContent = 'Informe um servidor para continuar.';
             pickerMsg.className = 'msg error';
@@ -806,11 +843,15 @@
 
         function renderServers(list) {
           serversEl.innerHTML = '';
-          var items = list || [];
+          var found = (list || []).slice();
+          var items = found.slice();
+          if (savedOfflineUrl && items.indexOf(savedOfflineUrl) === -1) {
+            items.unshift(savedOfflineUrl);
+          }
           countText.textContent =
-            items.length === 1
+            found.length === 1
               ? '1 servidor AniDeck detectado'
-              : items.length + ' servidores AniDeck detectados';
+              : found.length + ' servidores AniDeck detectados';
           if (!items.length) {
             var empty = document.createElement('div');
             empty.className = 'empty';
@@ -820,8 +861,13 @@
             return;
           }
           items.forEach(function (url) {
+            var isOffline = !!(
+              savedOfflineUrl &&
+              url === savedOfflineUrl &&
+              found.indexOf(url) === -1
+            );
             var row = document.createElement('div');
-            row.className = 'server';
+            row.className = 'server' + (isOffline ? ' offline' : '');
             var icon = document.createElement('div');
             icon.className = 'server-icon';
             icon.textContent = 'HD';
@@ -831,15 +877,19 @@
             name.className = 'server-url';
             name.textContent = url;
             var sub = document.createElement('div');
-            sub.className = 'server-sub';
-            sub.textContent = 'AniDeck detectado';
+            sub.className = 'server-sub' + (isOffline ? ' offline' : '');
+            sub.textContent = isOffline ? 'Sem resposta' : 'AniDeck detectado';
             info.appendChild(name);
             info.appendChild(sub);
             var btn = document.createElement('button');
-            btn.className = 'use-btn';
+            btn.className = isOffline ? 'forget-btn' : 'use-btn';
             btn.type = 'button';
-            btn.textContent = 'Usar';
+            btn.textContent = isOffline ? 'Esquecer' : 'Usar';
             btn.addEventListener('click', function () {
+              if (isOffline) {
+                forgetSavedServer();
+                return;
+              }
               serverInput.value = url;
               saveServer.click();
             });
@@ -862,6 +912,7 @@
             'http://127.0.0.1:8481',
           ];
           if (base && candidates.indexOf(base) === -1) candidates.unshift(base);
+          if (saved && candidates.indexOf(saved) === -1) candidates.unshift(saved);
           var found = [];
           var pending = candidates.length;
           candidates.forEach(function (url) {
@@ -893,6 +944,11 @@
         });
 
         function showFailure() {
+          if (saved && base === saved) {
+            savedOfflineUrl = saved;
+            showPicker('Servidor salvo não respondeu.', true);
+            return;
+          }
           showStatus(
             'Sem servidor em ' +
               '<span class="url">' +
@@ -951,16 +1007,20 @@
         }
 
         function probe() {
-          fetch(base + '/', { mode: 'no-cors', cache: 'no-store' })
+          if (!base) return;
+          var target = base;
+          fetch(target + '/', { mode: 'no-cors', cache: 'no-store' })
             .then(function () {
+              if (base !== target) return;
               beacon(['stage=shell', 'app=animetracker', 'route=' + encodeURIComponent(route)]);
               reportEngine();
               afterSplash(function () {
-                if (picker.className === 'visible') return;
+                if (picker.className === 'visible' || base !== target) return;
                 location.replace(appUrl());
               });
             })
             .catch(function () {
+              if (base !== target) return;
               beacon(['stage=shell', 'app=animetracker', 'result=unreachable']);
               afterSplash(function () {
                 if (picker.className !== 'visible') showFailure();
