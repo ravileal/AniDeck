@@ -140,7 +140,7 @@ verify_apk() {
 
   check_grep "uses-permission: name='android.permission.ACCESS_LOCAL_NETWORK'" "$badging" \
     "APK sem uses-permission ACCESS_LOCAL_NETWORK"
-  check_grep "versionName='0.1.8'" "$badging" "APK não é versão 0.1.8"
+  check_grep "versionName='0.1.9'" "$badging" "APK não é versão 0.1.9"
   check_grep "targetSdkVersion:'37'" "$badging" "APK sem targetSdk 37"
   check_grep 'usesCleartextTraffic(0x010104ec)=true' "$manifest_xml" \
     "APK debug sem usesCleartextTraffic=true"
@@ -223,7 +223,7 @@ verify_apk() {
     echo "android-verify: FAIL: ${#errors[@]} falha(s) no APK $apk" >&2
     exit 1
   fi
-  ok "APK PASS (0.1.8, ACCESS_LOCAL_NETWORK+fluxo runtime no dex, icon #$EXPECTED_BG + round, URL embutida)"
+  ok "APK PASS (0.1.9, ACCESS_LOCAL_NETWORK+fluxo runtime no dex, icon #$EXPECTED_BG + round, URL embutida)"
 }
 
 if [ "$#" -ge 1 ] && [ -n "$1" ]; then
