@@ -661,6 +661,13 @@
         connectBtn.disabled = true;
         setStatus('Conectando em ' + url + '…');
         try {
+          const ok = await probeSaved(url);
+          if (!ok) {
+            setStatus('Não foi possível conectar: servidor não respondeu em ' + url, true);
+            connectBtn.disabled = false;
+            busy = false;
+            return;
+          }
           const saved = await invoke('save_server', { url });
           rememberServer(saved || url);
           window.location.replace(saved || url);
