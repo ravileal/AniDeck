@@ -5277,7 +5277,7 @@
       "statements": 30
     },
     "apps/web/src/tv/TvLogsPage.tsx": {
-      "lines": 130,
+      "lines": 146,
       "functionLines": 82,
       "complexity": 5,
       "cognitive": 2,
@@ -8620,8 +8620,8 @@
     "keyVersion": 2,
     "percentage": 0.258,
     "clones": 18,
-    "lines": 86298,
-    "tokens": 495178,
+    "lines": 86337,
+    "tokens": 495123,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -8635,7 +8635,7 @@
         "tokens": 103,
         "lines": 16,
         "instances": 2,
-        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:363-378"
+        "where": "apps/web/src/tv/shelf-screen/searchEmpty.css:58-73 <-> apps/web/src/tv/tvNav.css:389-404"
       },
       {
         "key": "0aeede65f13d13a4",
