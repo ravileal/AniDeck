@@ -60,7 +60,7 @@ const fontSizes = (source: string): number[] =>
   Array.from(source.matchAll(/font-size:\s*([0-9.]+)px/g), (match) => Number(match[1]));
 
 describe('mobile shelf sheet (max-width: 640px)', () => {
-  it('declares the 16px phone margins, 112px covers and the 4:3 hero with a 22px radius', () => {
+  it('declares the 16px phone margins, 112px covers and the 20:9 hero with a 22px radius', () => {
     const shelf = phoneShelf();
 
     expect(shelf).toMatch(/--tv-shelf-margin:\s*var\(--tv-layout-mobile-page-padding-x\)/);
@@ -76,7 +76,8 @@ describe('mobile shelf sheet (max-width: 640px)', () => {
     );
 
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-card')).toMatch(/border-radius:\s*22px/);
-    expect(ruleIn(shelf, '.tv-shelf .tv-continue-card')).toMatch(/aspect-ratio:\s*4 \/ 3/);
+    expect(ruleIn(shelf, '.tv-shelf .tv-continue-card')).toMatch(/aspect-ratio:\s*20 \/ 9/);
+    expect(ruleIn(shelf, '.tv-shelf .tv-continue-card')).toMatch(/max-height:\s*216px/);
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-card::before')).toContain('var(--tv-brand-grad)');
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-title')).toMatch(/white-space:\s*nowrap/);
     expect(ruleIn(shelf, '.tv-shelf .tv-continue-title')).toMatch(/text-overflow:\s*ellipsis/);
