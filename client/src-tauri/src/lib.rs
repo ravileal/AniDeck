@@ -90,6 +90,34 @@ fn probe_one(url: &str) -> Option<String> {
     }
 }
 
+fn mdns_candidates() -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(mdns) = mdns_sd::ServiceDaemon::new() else { return out; };
+    for service_type in ["_anideck._tcp.local.", "_http._tcp.local."] {
+        let Ok(receiver) = mdns.browse(service_type) else { continue; };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
+        while std::time::Instant::now() < deadline {
+            let Ok(event) = receiver.recv_timeout(std::time::Duration::from_millis(200)) else { continue; };
+            if let mdns_sd::ServiceEvent::ServiceResolved(info) = event {
+                let port = info.get_port();
+                for addr in info.get_addresses() {
+                    let host = addr.to_string();
+                    let url = if port == 80 { format!("http://{host}") } else { format!("http://{host}:{port}") };
+                    if !out.contains(&url) { out.push(url); }
+                }
+                let host = info.get_hostname().trim_end_matches('.').to_string();
+                if !host.is_empty() {
+                    let url = if port == 80 { format!("http://{host}") } else { format!("http://{host}:{port}") };
+                    if !out.contains(&url) { out.push(url); }
+                }
+            }
+        }
+        let _ = mdns.stop_browse(service_type);
+    }
+    let _ = mdns.shutdown();
+    out
+}
+
 #[tauri::command]
 fn probe_servers() -> Vec<String> {
     let hosts = [
@@ -101,6 +129,11 @@ fn probe_servers() -> Vec<String> {
     ];
     let ports = ["80", "8481", "8482", "3000"];
     let mut found: Vec<String> = Vec::new();
+    for candidate in mdns_candidates() {
+        if let Some(ok) = probe_one(&candidate) {
+            if !found.contains(&ok) { found.push(ok); }
+        }
+    }
     for host in hosts {
         for port in ports {
             let url = if port == "80" {

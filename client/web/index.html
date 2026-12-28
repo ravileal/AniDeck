@@ -44,6 +44,17 @@
         <div id="servers" class="servers"></div>
       </div>
 
+      <div id="savedBox" class="section hidden">
+        <strong>Servidor salvo</strong>
+        <div class="server" style="margin-top:10px;">
+          <div><strong id="savedUrl"></strong><small>Será aberto automaticamente</small></div>
+          <div class="row">
+            <button id="openSaved" class="primary">Abrir</button>
+            <button id="change">Trocar</button>
+          </div>
+        </div>
+      </div>
+
       <div id="status" class="status">Procurando servidores na rede…</div>
     </main>
     <script>
@@ -127,16 +138,39 @@
       urlEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); });
       scanBtn.onclick = scan;
 
+      async function showPicker() {
+        document.getElementById('savedBox').classList.add('hidden');
+        scan();
+      }
+
+      async function clearAndPick() {
+        try { await invoke('clear_server'); } catch (_) {}
+        urlEl.value = '';
+        setStatus('Escolha um servidor.');
+        showPicker();
+      }
+
+      document.getElementById('change').onclick = clearAndPick;
+      document.getElementById('openSaved').onclick = () => {
+        const url = document.getElementById('savedUrl').textContent;
+        if (url) window.location.replace(url);
+      };
+
       (async () => {
+        const params = new URLSearchParams(location.search);
+        const reset = params.get('reset') === '1';
         try {
           const saved = await invoke('get_saved_server');
-          if (saved) {
+          if (saved && !reset) {
+            document.getElementById('savedUrl').textContent = saved;
+            document.getElementById('savedBox').classList.remove('hidden');
             setStatus('Abrindo servidor salvo…');
-            window.location.replace(saved);
+            setTimeout(() => window.location.replace(saved), 700);
             return;
           }
+          if (reset && saved) await invoke('clear_server');
         } catch (_) {}
-        scan();
+        showPicker();
       })();
     </script>
   </body>
