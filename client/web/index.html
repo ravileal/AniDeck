@@ -777,21 +777,10 @@
         const out = [];
         await Promise.all(
           candidates.map(async (url) => {
-            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = setTimeout(() => {
-              if (ctrl) ctrl.abort();
-            }, 1800);
             try {
-              await fetch(url + '/', {
-                mode: 'no-cors',
-                cache: 'no-store',
-                signal: ctrl ? ctrl.signal : undefined,
-              });
+              await fetchWithTimeout(url + '/', 1800);
               out.push(url);
-            } catch (_) {
-            } finally {
-              clearTimeout(timer);
-            }
+            } catch (_) {}
           }),
         );
         return out;

@@ -985,22 +985,32 @@
             var timer = setTimeout(function () {
               if (ctrl) ctrl.abort();
             }, 1800);
+            var hard = setTimeout(function () {
+              done();
+            }, 2200);
+            var settled = false;
+            function done(ok) {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              clearTimeout(hard);
+              if (ok) found.push(url);
+              pending -= 1;
+              if (pending === 0) {
+                scanning = false;
+                renderServers(found);
+              }
+            }
             fetch(url + '/health', {
               mode: 'cors',
               cache: 'no-store',
               signal: ctrl ? ctrl.signal : undefined,
             })
               .then(function (res) {
-                if (res && res.ok) found.push(url);
+                done(!!(res && res.ok));
               })
-              .catch(function () {})
-              .finally(function () {
-                clearTimeout(timer);
-                pending -= 1;
-                if (pending === 0) {
-                  scanning = false;
-                  renderServers(found);
-                }
+              .catch(function () {
+                done(false);
               });
           });
         }
@@ -1077,24 +1087,46 @@
         function probe() {
           if (!base) return;
           var target = base;
-          fetch(target + '/', { mode: 'no-cors', cache: 'no-store' })
-            .then(function () {
-              if (base !== target) return;
-              beacon(['stage=shell', 'app=animetracker', 'route=' + encodeURIComponent(route)]);
-              reportEngine();
-              afterSplash(function () {
-                if (picker.className === 'visible' || base !== target) return;
-                location.replace(appUrl());
-              });
-            })
-            .catch(function () {
-              if (base !== target) return;
-              beacon(['stage=shell', 'app=animetracker', 'result=unreachable']);
-              afterSplash(function () {
-                if (picker.className !== 'visible') showFailure();
-              });
-              setTimeout(probe, 5000);
+          var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          var timer = setTimeout(function () {
+            if (ctrl) ctrl.abort();
+          }, 3500);
+          var hard = setTimeout(function () {
+            onFail();
+          }, 4000);
+          var settled = false;
+          function onOk() {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            clearTimeout(hard);
+            if (base !== target) return;
+            beacon(['stage=shell', 'app=animetracker', 'route=' + encodeURIComponent(route)]);
+            reportEngine();
+            afterSplash(function () {
+              if (picker.className === 'visible' || base !== target) return;
+              location.replace(appUrl());
             });
+          }
+          function onFail() {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            clearTimeout(hard);
+            if (base !== target) return;
+            beacon(['stage=shell', 'app=animetracker', 'result=unreachable']);
+            afterSplash(function () {
+              if (picker.className !== 'visible') showFailure();
+            });
+            setTimeout(probe, 5000);
+          }
+          fetch(target + '/', {
+            mode: 'no-cors',
+            cache: 'no-store',
+            signal: ctrl ? ctrl.signal : undefined,
+          })
+            .then(onOk)
+            .catch(onFail);
         }
 
         probe();
