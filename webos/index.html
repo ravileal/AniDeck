@@ -381,12 +381,12 @@
       }
       #picker { display:none; position:fixed; inset:0; overflow:auto; color:#f4f7fc; background:#070d18; }
       #picker.visible { display:block; }
-      #picker .bg { position:absolute; inset:0; background:radial-gradient(120% 65% at 50% 18%, #4653a0 0%, #253061 34%, #111a35 62%, #060b15 100%); }
-      #picker .bg:before { content:""; position:absolute; inset:0; background:url("splash-background.png") center/cover no-repeat; opacity:.35; filter:saturate(1.05); }
-      #picker .bg:after { content:""; position:absolute; inset:0; background:linear-gradient(180deg, rgba(7,10,18,.18) 0%, rgba(7,10,18,.08) 28%, rgba(7,10,18,.45) 68%, rgba(7,10,18,.88) 100%); }
-      #picker .wrap { position:relative; z-index:1; max-width:980px; margin:0 auto; padding:72px 64px 64px; }
-      #picker .brand { display:block; width:260px; height:auto; margin:0 0 28px; }
-      #picker .rule { height:1px; margin:0 0 34px; background:rgba(255,255,255,.14); }
+      #picker .bg { position:absolute; inset:0; background:#070d18; }
+      #picker .bg:before { content:""; position:absolute; inset:0; background:url("logs-backdrop.svg") center/cover no-repeat; filter:saturate(1.02); }
+      #picker .bg:after { content:""; position:absolute; inset:0; background:linear-gradient(180deg, rgba(7,10,18,.2) 0%, rgba(7,10,18,.08) 28%, rgba(7,10,18,.42) 68%, rgba(7,10,18,.84) 100%), radial-gradient(90% 40% at 50% 0%, rgba(74,100,170,.14), transparent 72%); }
+      #picker .wrap { position:relative; z-index:1; max-width:980px; margin:0 auto; padding:56px 64px 64px; }
+      #picker .brand { display:block; width:220px; height:auto; margin:0 0 8px; }
+      #picker .rule { height:1px; margin:0 -64px 34px; background:rgba(255,255,255,.14); }
       #picker h1 { margin:0 0 12px; font-size:46px; line-height:1.15; font-weight:800; }
       #picker .lead { margin:0 0 28px; color:rgba(214,219,234,.84); font-size:24px; line-height:1.45; max-width:760px; }
       #picker .card { border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.055); box-shadow:inset 0 1px 0 rgba(255,255,255,.05); border-radius:18px; padding:28px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
@@ -403,6 +403,19 @@
       #picker button:focus-visible, #picker input:focus-visible { outline:3px solid rgba(255,255,255,.85); outline-offset:3px; }
       #picker .msg { margin-top:18px; min-height:30px; color:rgba(200,212,230,.78); font-size:20px; }
       #picker .msg.error { color:#ffa5a5; }
+      #picker .section-head { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:36px; }
+      #picker .section-head h2 { margin:0; font-size:32px; font-weight:700; }
+      #picker .refresh { min-height:54px; padding:0 22px; border-radius:999px; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.085); color:#fff; font:inherit; font-size:22px; font-weight:600; cursor:pointer; }
+      #picker .count { display:flex; align-items:center; gap:10px; margin-top:12px; color:#a0a9ba; font-size:20px; }
+      #picker .dot { width:10px; height:10px; border-radius:999px; background:#3adc75; box-shadow:0 0 8px rgba(58,220,117,.55); flex:none; }
+      #picker .servers { display:grid; gap:14px; margin-top:20px; }
+      #picker .server { display:flex; align-items:center; gap:16px; min-height:92px; padding:16px 18px; border:1px solid rgba(255,255,255,.18); border-radius:16px; background:rgba(255,255,255,.045); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+      #picker .server-icon { width:56px; height:56px; border-radius:12px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.07); display:grid; place-items:center; color:#c3cde0; flex:none; font-size:20px; font-weight:700; }
+      #picker .server-info { min-width:0; flex:1; }
+      #picker .server-url { font-size:24px; font-weight:700; color:#fff; overflow-wrap:anywhere; }
+      #picker .server-sub { margin-top:4px; color:#4ade80; font-size:20px; }
+      #picker .use-btn { min-height:52px; padding:0 22px; border-radius:999px; border:1.5px solid #ff7a66; background:rgba(255,255,255,.07); color:#fff; font:inherit; font-size:22px; font-weight:600; cursor:pointer; }
+      #picker .empty { padding:20px; border:1px dashed rgba(255,255,255,.18); border-radius:14px; color:#a0a9ba; font-size:20px; text-align:center; background:rgba(255,255,255,.03); }
     </style>
   </head>
   <body>
@@ -429,6 +442,13 @@
           </div>
           <div id="pickerMsg" class="msg"></div>
         </div>
+
+        <div class="section-head">
+          <h2>Servidores na rede local</h2>
+          <button class="refresh" id="scanServers" type="button">Atualizar</button>
+        </div>
+        <div class="count" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="countText">Procurando servidores...</span></div>
+        <div class="servers" id="servers"></div>
       </div>
     </div>
     <script src="config.js"></script>
@@ -484,6 +504,7 @@
           pickerMsg.className = 'msg' + (isError ? ' error' : '');
           serverInput.value = base || 'http://192.168.1.12';
           serverInput.focus();
+          scanServers();
         }
 
         saveServer.addEventListener('click', function () {
@@ -507,6 +528,82 @@
             pickerMsg.className = 'msg error';
           }
         });
+
+        var serversEl = document.getElementById('servers');
+        var countText = document.getElementById('countText');
+        var scanBtn = document.getElementById('scanServers');
+
+        function renderServers(list) {
+          serversEl.innerHTML = '';
+          var items = list || [];
+          countText.textContent = items.length === 1 ? '1 servidor AniDeck detectado' : items.length + ' servidores AniDeck detectados';
+          if (!items.length) {
+            var empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.textContent = 'Nenhum servidor encontrado. Você pode adicionar o endereço manualmente.';
+            serversEl.appendChild(empty);
+            return;
+          }
+          items.forEach(function (url) {
+            var row = document.createElement('div');
+            row.className = 'server';
+            var icon = document.createElement('div');
+            icon.className = 'server-icon';
+            icon.textContent = 'HD';
+            var info = document.createElement('div');
+            info.className = 'server-info';
+            var name = document.createElement('div');
+            name.className = 'server-url';
+            name.textContent = url;
+            var sub = document.createElement('div');
+            sub.className = 'server-sub';
+            sub.textContent = 'AniDeck detectado';
+            info.appendChild(name);
+            info.appendChild(sub);
+            var btn = document.createElement('button');
+            btn.className = 'use-btn';
+            btn.type = 'button';
+            btn.textContent = 'Usar';
+            btn.addEventListener('click', function () {
+              serverInput.value = url;
+              saveServer.click();
+            });
+            row.appendChild(icon);
+            row.appendChild(info);
+            row.appendChild(btn);
+            serversEl.appendChild(row);
+          });
+        }
+
+        function scanServers() {
+          countText.textContent = 'Procurando servidores...';
+          serversEl.innerHTML = '';
+          var candidates = [
+            'http://anideck.ravipc-cachy.local',
+            'http://anideck.local',
+            'http://192.168.1.12',
+            'http://192.168.1.12:8481',
+            'http://localhost:8481',
+            'http://127.0.0.1:8481'
+          ];
+          if (base && candidates.indexOf(base) === -1) candidates.unshift(base);
+          var found = [];
+          var pending = candidates.length;
+          candidates.forEach(function (url) {
+            var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 1800);
+            fetch(url + '/health', { mode: 'cors', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+              .then(function (res) { if (res && res.ok) found.push(url); })
+              .catch(function () {})
+              .finally(function () {
+                clearTimeout(timer);
+                pending -= 1;
+                if (pending === 0) renderServers(found);
+              });
+          });
+        }
+
+        scanBtn.addEventListener('click', scanServers);
 
         document.addEventListener('webOSRelaunch', function () {
           if (base && picker.className !== 'visible') location.replace(appUrl());
@@ -567,12 +664,15 @@
               beacon(['stage=shell', 'app=animetracker', 'route=' + encodeURIComponent(route)]);
               reportEngine();
               afterSplash(function () {
+                if (picker.className === 'visible') return;
                 location.replace(appUrl());
               });
             })
             .catch(function () {
               beacon(['stage=shell', 'app=animetracker', 'result=unreachable']);
-              afterSplash(showFailure);
+              afterSplash(function () {
+                if (picker.className !== 'visible') showFailure();
+              });
               setTimeout(probe, 5000);
             });
         }
