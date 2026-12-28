@@ -603,6 +603,25 @@
       const formEl = document.getElementById('form');
       let busy = false;
       let savedOfflineUrl = '';
+      const SERVER_KEY = 'anideck.client.known';
+      let known = [];
+      try {
+        const rawKnown = JSON.parse(localStorage.getItem(SERVER_KEY) || '[]');
+        if (Array.isArray(rawKnown))
+          known = rawKnown
+            .filter((x) => typeof x === 'string' && x.trim())
+            .map((x) => x.replace(/\/+$/, ''));
+      } catch (_) {
+        known = [];
+      }
+      function rememberServer(url) {
+        if (!url) return;
+        const clean = url.replace(/\/+$/, '');
+        known = [clean, ...known.filter((x) => x !== clean)].slice(0, 8);
+        try {
+          localStorage.setItem(SERVER_KEY, JSON.stringify(known));
+        } catch (_) {}
+      }
 
       function invoke(cmd, args) {
         if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
@@ -643,7 +662,8 @@
         setStatus('Conectando em ' + url + '…');
         try {
           const saved = await invoke('save_server', { url });
-          window.location.replace(saved);
+          rememberServer(saved || url);
+          window.location.replace(saved || url);
         } catch (e) {
           setStatus('Não foi possível conectar: ' + (e && e.message ? e.message : e), true);
           connectBtn.disabled = false;
@@ -660,12 +680,14 @@
       }
 
       async function forgetSavedServer() {
+        const forgotten = savedOfflineUrl || normalizeUrl(urlEl.value);
         try {
           await invoke('clear_server');
         } catch (_) {}
+        if (forgotten) rememberServer(forgotten);
         savedOfflineUrl = '';
         urlEl.value = '';
-        setStatus('Servidor esquecido.');
+        setStatus('Servidor esquecido. Ele pode aparecer de novo na busca.');
         scan();
       }
 
@@ -731,6 +753,30 @@
         }
       }
 
+      async function probeKnown() {
+        const out = [];
+        await Promise.all(
+          known.map(async (url) => {
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = setTimeout(() => {
+              if (ctrl) ctrl.abort();
+            }, 1800);
+            try {
+              await fetch(url + '/', {
+                mode: 'no-cors',
+                cache: 'no-store',
+                signal: ctrl ? ctrl.signal : undefined,
+              });
+              out.push(url);
+            } catch (_) {
+            } finally {
+              clearTimeout(timer);
+            }
+          }),
+        );
+        return out;
+      }
+
       async function scan() {
         if (scanBtn.disabled) return;
         scanBtn.disabled = true;
@@ -746,10 +792,19 @@
         }
         setStatus('');
         try {
-          const list = await invoke('probe_servers');
-          renderServers(list);
-          if (Array.isArray(list) && list.length && !urlEl.value.trim()) {
-            urlEl.value = list[0];
+          const [list, extra] = await Promise.all([
+            invoke('probe_servers').catch(() => []),
+            probeKnown().catch(() => []),
+          ]);
+          const merged = [];
+          const add = (u) => {
+            if (u && !merged.includes(u)) merged.push(u);
+          };
+          (Array.isArray(list) ? list : []).forEach(add);
+          (Array.isArray(extra) ? extra : []).forEach(add);
+          renderServers(merged);
+          if (merged.length && !urlEl.value.trim()) {
+            urlEl.value = merged[0];
           }
         } catch (e) {
           renderServers([]);
@@ -806,6 +861,7 @@
           saved = null;
         }
         if (saved) {
+          rememberServer(saved);
           const ok = await probeSaved(saved);
           if (ok) {
             window.location.replace(saved);

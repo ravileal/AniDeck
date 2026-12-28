@@ -743,11 +743,41 @@
     <script>
       (function () {
         var SERVER_KEY = 'anideck.server.url';
+        var KNOWN_KEY = 'anideck.server.known';
         var params = new URLSearchParams(location.search);
         var saved = '';
         try {
           saved = (localStorage.getItem(SERVER_KEY) || '').trim();
         } catch (e) {}
+        var known = [];
+        try {
+          var rawKnown = JSON.parse(localStorage.getItem(KNOWN_KEY) || '[]');
+          if (Array.isArray(rawKnown))
+            known = rawKnown
+              .filter(function (x) {
+                return typeof x === 'string' && x.trim();
+              })
+              .map(function (x) {
+                return x.replace(/\/+$/, '');
+              });
+        } catch (e) {
+          known = [];
+        }
+        function rememberServer(url) {
+          if (!url) return;
+          var clean = url.replace(/\/+$/, '');
+          known = [clean]
+            .concat(
+              known.filter(function (x) {
+                return x !== clean;
+              }),
+            )
+            .slice(0, 8);
+          try {
+            localStorage.setItem(KNOWN_KEY, JSON.stringify(known));
+          } catch (e) {}
+        }
+        if (saved) rememberServer(saved);
         var base = (params.get('server') || saved || window.ANIME_TRACKER_SERVER || '').replace(
           /\/+$/,
           '',
@@ -794,14 +824,16 @@
         var savedOfflineUrl = '';
 
         function forgetSavedServer() {
+          var forgotten = saved || savedOfflineUrl || base;
           try {
             localStorage.removeItem(SERVER_KEY);
           } catch (e) {}
-          if (base === saved) base = '';
+          if (forgotten) rememberServer(forgotten);
+          if (base === saved || base === forgotten) base = '';
           saved = '';
           savedOfflineUrl = '';
           serverInput.value = '';
-          pickerMsg.textContent = 'Servidor esquecido.';
+          pickerMsg.textContent = 'Servidor esquecido. Ele pode aparecer de novo na busca.';
           pickerMsg.className = 'msg';
           scanServers();
         }
@@ -827,6 +859,7 @@
           try {
             localStorage.setItem(SERVER_KEY, url);
           } catch (e) {}
+          rememberServer(url);
           base = url;
           location.replace(location.pathname + '?server=' + encodeURIComponent(url));
         });
@@ -932,6 +965,9 @@
             'http://localhost:8481',
             'http://127.0.0.1:8481',
           ];
+          known.forEach(function (url) {
+            if (url && candidates.indexOf(url) === -1) candidates.unshift(url);
+          });
           if (base && candidates.indexOf(base) === -1) candidates.unshift(base);
           if (saved && candidates.indexOf(saved) === -1) candidates.unshift(saved);
           var found = [];
