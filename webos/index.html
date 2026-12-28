@@ -379,6 +379,18 @@
         color: #9fb4cd;
         font-size: 18px;
       }
+      #picker { display:none; position:fixed; inset:0; padding:48px 64px; background:#07111d; color:#eaf0f8; overflow:auto; }
+      #picker.visible { display:block; }
+      #picker h1 { margin:0 0 10px; font-size:42px; }
+      #picker p { margin:0 0 24px; color:#9fb4cd; font-size:22px; }
+      #picker label { display:block; margin:0 0 10px; font-size:20px; font-weight:600; }
+      #picker input { width:min(900px,100%); padding:18px 20px; border-radius:12px; border:1px solid #35506f; background:#0d1b2a; color:#eaf0f8; font-size:24px; }
+      #picker .row { display:flex; gap:14px; margin-top:20px; flex-wrap:wrap; }
+      #picker button { padding:16px 24px; border-radius:12px; border:0; font-size:22px; font-weight:700; cursor:pointer; }
+      #picker .primary { background:linear-gradient(90deg,#ff3d73,#ff813b); color:#fff; }
+      #picker .secondary { background:#17283d; color:#eaf0f8; border:1px solid #35506f; }
+      #picker .msg { margin-top:18px; min-height:28px; color:#9fb4cd; font-size:20px; }
+      #picker .msg.error { color:#ff9b9b; }
     </style>
   </head>
   <body>
@@ -386,68 +398,123 @@
       <img class="brand-first-frame" src="splash-lockup.svg" alt="" />
     </div>
     <div id="status"></div>
+    <div id="picker" aria-label="Selecionar servidor">
+      <h1>Conectar ao servidor</h1>
+      <p>Informe o endereço do AniDeck. Ele será salvo neste aparelho.</p>
+      <label for="serverInput">Endereço do servidor</label>
+      <input id="serverInput" type="url" inputmode="url" placeholder="http://192.168.1.12" autocomplete="off" />
+      <div class="row">
+        <button id="saveServer" class="primary" type="button">Conectar</button>
+        <button id="cancelPicker" class="secondary" type="button">Cancelar</button>
+      </div>
+      <div id="pickerMsg" class="msg"></div>
+    </div>
     <script src="config.js"></script>
     <script>
       (function () {
-        // The app URL may carry ?server=... and ?route=..., which beat config.js.
-        // Nothing else in this shell is configurable: it resolves one URL and hands
-        // the TV browser over to it.
+        var SERVER_KEY = 'anideck.server.url';
         var params = new URLSearchParams(location.search);
-        var base = (params.get('server') || window.ANIME_TRACKER_SERVER || '').replace(/\/+$/, '');
+        var saved = '';
+        try { saved = (localStorage.getItem(SERVER_KEY) || '').trim(); } catch (e) {}
+        var base = (params.get('server') || saved || window.ANIME_TRACKER_SERVER || '').replace(/\/+$/, '');
         var route = params.get('route') || window.ANIME_TRACKER_TV_ROUTE || '/';
         if (route.charAt(0) !== '/') route = '/' + route;
+        var resetServer = params.get('resetServer') === '1';
 
         var splash = document.getElementById('splash');
         var status = document.getElementById('status');
+        var picker = document.getElementById('picker');
+        var serverInput = document.getElementById('serverInput');
+        var saveServer = document.getElementById('saveServer');
+        var cancelPicker = document.getElementById('cancelPicker');
+        var pickerMsg = document.getElementById('pickerMsg');
         var splashStartedAt = Date.now();
         var SPLASH_MIN_MS = 200;
 
-        // Keep the opening frame for at least three seconds: a probe that answers in 40 ms must not
-        // flash the brand and hand over before the viewer can read it.
+        function normalizeUrl(raw) {
+          var v = (raw || '').trim();
+          if (!v) return '';
+          if (/^https?:\/\//i.test(v)) return v.replace(/\/+$/, '');
+          return 'http://' + v.replace(/\/+$/, '');
+        }
+
+        function appUrl() {
+          return base + route;
+        }
+
         function afterSplash(fn) {
           var remaining = Math.max(0, SPLASH_MIN_MS - (Date.now() - splashStartedAt));
           setTimeout(fn, remaining);
         }
 
-        // The shell only paints the dark field: the app owns the single, full GIF choreography.
-        // Passing `#splash` would make the app open on the final frame and show a second splash.
-        function appUrl() {
-          return base + route;
-        }
-
-        // handlesRelaunch=true: a second tap on the launcher icon arrives here as a `webOSRelaunch`
-        // event instead of a cold start. While the shell is still on screen, hand the TV straight to
-        // the app; after the handoff this document is gone, and the app owns the same event.
-        document.addEventListener('webOSRelaunch', function () {
-          if (base) location.replace(appUrl());
-        });
-
-        // The splash is textless by design; only a dead end replaces it, and that is the one place
-        // the configured URL and the retry hint are worth showing.
         function showStatus(html) {
+          if (picker) picker.className = '';
           if (splash) splash.classList.add('gone');
           status.innerHTML = html;
           status.className = 'visible';
         }
 
-        if (!base) {
+        function showPicker(message, isError) {
+          if (splash) splash.classList.add('gone');
+          status.className = '';
+          picker.className = 'visible';
+          pickerMsg.textContent = message || '';
+          pickerMsg.className = 'msg' + (isError ? ' error' : '');
+          serverInput.value = base || 'http://192.168.1.12';
+          serverInput.focus();
+        }
+
+        saveServer.addEventListener('click', function () {
+          var url = normalizeUrl(serverInput.value);
+          if (!url) {
+            pickerMsg.textContent = 'Informe o endereço do servidor.';
+            pickerMsg.className = 'msg error';
+            return;
+          }
+          try { localStorage.setItem(SERVER_KEY, url); } catch (e) {}
+          base = url;
+          location.replace(location.pathname + '?server=' + encodeURIComponent(url));
+        });
+
+        cancelPicker.addEventListener('click', function () {
+          if (base) {
+            picker.className = '';
+            probe();
+          } else {
+            pickerMsg.textContent = 'Informe um servidor para continuar.';
+            pickerMsg.className = 'msg error';
+          }
+        });
+
+        document.addEventListener('webOSRelaunch', function () {
+          if (base && picker.className !== 'visible') location.replace(appUrl());
+        });
+
+        function showFailure() {
           showStatus(
-            'Nenhum servidor configurado.<br>' +
-              '<span class="hint">Aponte ANIME_TRACKER_SERVER em config.js para o host do tracker.</span>',
+            'Sem servidor em ' +
+              '<span class="url">' +
+              base +
+              '</span>' +
+              '<span class="hint">Nova tentativa em 5s — confira se o tracker está no ar e na mesma rede.</span>' +
+              '<div style="margin-top:24px"><button id="changeServerBtn" style="padding:14px 20px;border-radius:10px;border:1px solid #35506f;background:#17283d;color:#eaf0f8;font-size:20px;cursor:pointer">Trocar servidor</button></div>'
           );
+          var btn = document.getElementById('changeServerBtn');
+          if (btn) btn.addEventListener('click', function () { showPicker('Escolha um novo servidor.', false); });
+        }
+
+        if ((!saved && !params.get('server')) || resetServer) {
+          afterSplash(function () { showPicker(resetServer ? 'Escolha um novo servidor.' : 'Escolha o servidor do AniDeck.', false); });
           return;
         }
 
         function beacon(fields) {
-          // Fire-and-forget: the app origin cannot read the response, so the only
-          // channel back from the TV is the request line in the server log.
           fetch(base + '/__tvdiag?' + fields.join('&'), {
             mode: 'no-cors',
             cache: 'no-store',
           }).catch(function () {});
         }
 
-        // What this TV engine actually supports, measured instead of assumed.
         function reportEngine() {
           var ms = typeof MediaSource !== 'undefined';
           function sup(type) {
@@ -457,7 +524,7 @@
               return 0;
             }
           }
-          var probe = document.createElement('video');
+          var probeEl = document.createElement('video');
           beacon([
             'stage=env',
             'app=animetracker',
@@ -468,23 +535,11 @@
             'h264hi=' + sup('video/mp4; codecs="avc1.4D401F,mp4a.40.2"'),
             'ts=' + sup('video/mp2t; codecs="avc1.42E01E,mp4a.40.2"'),
             'hevc=' + sup('video/mp4; codecs="hvc1.1.6.L93.B0"'),
-            'nhls=' + encodeURIComponent(probe.canPlayType('application/vnd.apple.mpegurl') || '-'),
+            'nhls=' + encodeURIComponent(probeEl.canPlayType('application/vnd.apple.mpegurl') || '-'),
           ]);
         }
 
-        function showFailure() {
-          showStatus(
-            'Sem servidor em ' +
-              '<span class="url">' +
-              base +
-              '</span>' +
-              '<span class="hint">Nova tentativa em 5s — confira se o tracker está no ar e na mesma rede.</span>',
-          );
-        }
-
         function probe() {
-          // mode:'no-cors' separates "host answers" (opaque response) from "no route";
-          // a rejection means the TV cannot see the server at all.
           fetch(base + '/', { mode: 'no-cors', cache: 'no-store' })
             .then(function () {
               beacon(['stage=shell', 'app=animetracker', 'route=' + encodeURIComponent(route)]);
