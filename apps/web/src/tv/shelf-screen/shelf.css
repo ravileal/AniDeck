@@ -611,8 +611,8 @@
 
   .tv-shelf .tv-continue-card {
     height: auto;
-    aspect-ratio: 4 / 3;
-    max-height: 360px;
+    aspect-ratio: 5 / 2;
+    max-height: 170px;
   }
 
   .tv-shelf .tv-continue-hud {
