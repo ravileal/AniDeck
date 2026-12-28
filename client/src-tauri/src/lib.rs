@@ -5,7 +5,10 @@ mod url_config;
 use std::path::{Path, PathBuf};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-fn config_path() -> Option<PathBuf> {
+fn config_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Ok(dir) = app.path().app_config_dir() {
+        return Some(dir.join("desktop.json"));
+    }
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(xdg).join("anideck").join("desktop.json"));
     }
@@ -47,29 +50,29 @@ fn remove_config(path: Option<&Path>) -> Result<(), String> {
     }
 }
 
-fn saved_server_url() -> Option<String> {
-    let path = config_path();
+fn saved_server_url(app: &tauri::AppHandle) -> Option<String> {
+    let path = config_path(app);
     let text = read_config(path.as_deref())?;
     url_config::url_from_config(&text).ok()
 }
 
 #[tauri::command]
-fn get_saved_server() -> Option<String> {
-    saved_server_url()
+fn get_saved_server(app: tauri::AppHandle) -> Option<String> {
+    saved_server_url(&app)
 }
 
 #[tauri::command]
-fn save_server(url: String) -> Result<String, String> {
+fn save_server(app: tauri::AppHandle, url: String) -> Result<String, String> {
     let normalized = url_config::validate_url(&url)
         .map(|u| u.to_string())
         .map_err(|r| format!("URL inválida: {r}"))?;
-    write_config(config_path().as_deref(), &normalized)?;
+    write_config(config_path(&app).as_deref(), &normalized)?;
     Ok(normalized)
 }
 
 #[tauri::command]
-fn clear_server() -> Result<(), String> {
-    remove_config(config_path().as_deref())
+fn clear_server(app: tauri::AppHandle) -> Result<(), String> {
+    remove_config(config_path(&app).as_deref())
 }
 
 fn looks_like_anideck(body: &str) -> bool {
