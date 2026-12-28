@@ -5277,10 +5277,10 @@
       "statements": 30
     },
     "apps/web/src/tv/TvLogsPage.tsx": {
-      "lines": 146,
+      "lines": 149,
       "functionLines": 82,
-      "complexity": 5,
-      "cognitive": 2,
+      "complexity": 6,
+      "cognitive": 3,
       "depth": 1,
       "params": 1,
       "statements": 12
@@ -8620,8 +8620,8 @@
     "keyVersion": 2,
     "percentage": 0.258,
     "clones": 18,
-    "lines": 86337,
-    "tokens": 495123,
+    "lines": 86340,
+    "tokens": 495147,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
