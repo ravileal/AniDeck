@@ -5405,13 +5405,13 @@
       "statements": 35
     },
     "apps/web/src/tv/TvShelfPage.tsx": {
-      "lines": 322,
-      "functionLines": 154,
-      "complexity": 11,
-      "cognitive": 3,
+      "lines": 328,
+      "functionLines": 161,
+      "complexity": 17,
+      "cognitive": 6,
       "depth": 2,
       "params": 1,
-      "statements": 35
+      "statements": 39
     },
     "apps/web/src/tv/TvShellPage.test.tsx": {
       "complexity": 7,
@@ -7497,14 +7497,21 @@
       "params": 1,
       "statements": 4
     },
+    "apps/web/src/tv/shelf-screen/useShelfEpisodes.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 8
+    },
     "apps/web/src/tv/shelf-screen/useShelfEpisodes.ts": {
-      "lines": 125,
-      "functionLines": 66,
+      "lines": 130,
+      "functionLines": 69,
       "complexity": 7,
       "cognitive": 11,
       "depth": 3,
       "params": 2,
-      "statements": 12
+      "statements": 13
     },
     "apps/web/src/tv/shelf-screen/useShelfFocus.ts": {
       "lines": 144,
@@ -8620,8 +8627,8 @@
     "keyVersion": 2,
     "percentage": 0.258,
     "clones": 18,
-    "lines": 86337,
-    "tokens": 495123,
+    "lines": 86348,
+    "tokens": 495252,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

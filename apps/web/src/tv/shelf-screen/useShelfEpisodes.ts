@@ -45,6 +45,8 @@ async function readBatch(
 
 export interface ShelfEpisodesApi {
   episodesById: EpisodeMap;
+  /** True once every current series has been attempted (or there are none). */
+  ready: boolean;
   /**
    * Revalidates every series on screen: forgets their ledger entries, reads them again and resolves
    * once the fresh answers are painted (failures resolve too, keeping the empty-list fallback).
@@ -64,6 +66,7 @@ export function useShelfEpisodes(
   const [episodesById, setEpisodesById] = useState<EpisodeMap>(() =>
     Object.fromEntries(episodeCache),
   );
+  const [ready, setReady] = useState(false);
   const [generation, setGeneration] = useState(0);
   const loaded = useRef(new Set<number>(episodeCache.keys()));
   const inFlight = useRef(new Set<number>());
@@ -78,14 +81,15 @@ export function useShelfEpisodes(
   }, []);
 
   useEffect(() => {
-    const missing = seriesRef.current
-      .map((item) => item.id)
-      .filter((id) => !loaded.current.has(id) && !inFlight.current.has(id));
+    const ids = seriesRef.current.map((item) => item.id);
+    const missing = ids.filter((id) => !loaded.current.has(id) && !inFlight.current.has(id));
     if (missing.length === 0) {
+      setReady(ids.every((id) => loaded.current.has(id)));
       settle();
       return undefined;
     }
 
+    setReady(false);
     const controller = new AbortController();
     for (const id of missing) inFlight.current.add(id);
 
@@ -102,6 +106,7 @@ export function useShelfEpisodes(
       }
       if (controller.signal.aborted) return;
       setEpisodesById((current) => ({ ...current, ...answers }));
+      setReady(seriesRef.current.map((item) => item.id).every((id) => loaded.current.has(id)));
       settle();
     })();
 
@@ -121,5 +126,5 @@ export function useShelfEpisodes(
     });
   }, []);
 
-  return { episodesById, refresh };
+  return { episodesById, ready, refresh };
 }

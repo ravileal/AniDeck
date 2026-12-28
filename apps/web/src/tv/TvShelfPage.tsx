@@ -27,7 +27,6 @@ import { useShelfVerbs } from './shelf-screen/useShelfVerbs';
 import { useShelfView } from './shelf-screen/useShelfView';
 import { useTvSearch } from './tvSearch';
 import { useTvRefreshHandler } from './pullToRefresh';
-import { useTvReady } from './tvReady';
 import { useTvStage } from './tvStage';
 
 /**
@@ -167,13 +166,11 @@ export interface TvShelfPageProps {
 }
 
 export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): ReactElement {
-  const contextReady = useTvReady();
-  const reportReady = onReady ?? contextReady;
   const navigate = useNavigate();
   const { search } = useLocation();
   const stage = useTvStage();
   const tvSearch = useTvSearch();
-  const library = useApi((signal) => fetchSeries({ signal }), [], 'tv-shelf-library');
+  const library = useApi((signal) => fetchSeries({ signal }));
 
   /**
    * The shell's splash leaves on the first answer (T46 §4). A reload of the library does not re-arm
@@ -183,15 +180,21 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   useEffect(() => {
     if (library.loading || readyReported.current) return;
     readyReported.current = true;
-    reportReady();
-  }, [library.loading, reportReady]);
+    onReady?.();
+  }, [library.loading, onReady]);
 
   const series = useMemo<TvSeriesSummary[]>(
     () => (library.data ?? []).map(asTvSeries),
     [library.data],
   );
   const seriesKey = series.map((item) => item.id).join(',');
-  const { episodesById, refresh: refreshEpisodes } = useShelfEpisodes(series, seriesKey);
+  const {
+    episodesById,
+    ready: episodesReady,
+    refresh: refreshEpisodes,
+  } = useShelfEpisodes(series, seriesKey);
+  const firstEpisodesReady = useRef(false);
+  if (episodesReady) firstEpisodesReady.current = true;
   const refreshLibrary = library.refresh;
   const refreshScreen = useCallback(async (): Promise<void> => {
     await Promise.all([refreshLibrary(), refreshEpisodes()]);
@@ -285,8 +288,14 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   useShelfScrollPasses({ focusedId, sectionsKey, cardElements, scroller: scrollerRef });
 
-  const loading = library.loading && series.length === 0;
-  const empty = !loading && series.length === 0;
+  const libraryLoading = library.loading && series.length === 0;
+  // Wait for the first episodes pass so continue/recent don't pop in above the library.
+  const episodesLoading =
+    !libraryLoading && series.length > 0 && !episodesReady && !firstEpisodesReady.current;
+  const loading = libraryLoading || episodesLoading;
+  const empty = !libraryLoading && series.length === 0;
+  const searchOwnsWall = tvSearch.active || tvSearch.browse;
+  const showWall = !episodesLoading || searchOwnsWall;
 
   /**
    * One selected control at a time (operator's v7 defect 4): while the bar or the search field owns
@@ -301,21 +310,18 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
     <section className="tv-home tv-shelf" aria-label="Estante da TV" ref={scrollerRef}>
       {/* The library's status lines belong to the library: a query — or the cour the field opens on
           — owns the wall (T66 §2; operator's v5 correction 8). */}
-      <ShelfStatus
-        error={library.error}
-        loading={loading}
-        empty={empty}
-        hidden={tvSearch.active || tvSearch.browse}
-      />
-      <ShelfWall
-        view={view}
-        paintedId={paintedId}
-        registerGrid={registerGrid}
-        registerCard={registerCard}
-        onActivate={activateAt}
-        columnsFor={columnsForSection}
-        band={{ entries: band.entries, index: band.index, onCycle: cycleBand }}
-      />
+      <ShelfStatus error={library.error} loading={loading} empty={empty} hidden={searchOwnsWall} />
+      {showWall ? (
+        <ShelfWall
+          view={view}
+          paintedId={paintedId}
+          registerGrid={registerGrid}
+          registerCard={registerCard}
+          onActivate={activateAt}
+          columnsFor={columnsForSection}
+          band={{ entries: band.entries, index: band.index, onCycle: cycleBand }}
+        />
+      ) : null}
       <ShelfPlayPending pending={pendingPlay} />
     </section>
   );
