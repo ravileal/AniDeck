@@ -379,18 +379,30 @@
         color: #9fb4cd;
         font-size: 18px;
       }
-      #picker { display:none; position:fixed; inset:0; padding:48px 64px; background:#07111d; color:#eaf0f8; overflow:auto; }
+      #picker { display:none; position:fixed; inset:0; overflow:auto; color:#f4f7fc; background:#070d18; }
       #picker.visible { display:block; }
-      #picker h1 { margin:0 0 10px; font-size:42px; }
-      #picker p { margin:0 0 24px; color:#9fb4cd; font-size:22px; }
-      #picker label { display:block; margin:0 0 10px; font-size:20px; font-weight:600; }
-      #picker input { width:min(900px,100%); padding:18px 20px; border-radius:12px; border:1px solid #35506f; background:#0d1b2a; color:#eaf0f8; font-size:24px; }
-      #picker .row { display:flex; gap:14px; margin-top:20px; flex-wrap:wrap; }
-      #picker button { padding:16px 24px; border-radius:12px; border:0; font-size:22px; font-weight:700; cursor:pointer; }
-      #picker .primary { background:linear-gradient(90deg,#ff3d73,#ff813b); color:#fff; }
-      #picker .secondary { background:#17283d; color:#eaf0f8; border:1px solid #35506f; }
-      #picker .msg { margin-top:18px; min-height:28px; color:#9fb4cd; font-size:20px; }
-      #picker .msg.error { color:#ff9b9b; }
+      #picker .bg { position:absolute; inset:0; background:radial-gradient(120% 65% at 50% 18%, #4653a0 0%, #253061 34%, #111a35 62%, #060b15 100%); }
+      #picker .bg:before { content:""; position:absolute; inset:0; background:url("splash-background.png") center/cover no-repeat; opacity:.35; filter:saturate(1.05); }
+      #picker .bg:after { content:""; position:absolute; inset:0; background:linear-gradient(180deg, rgba(7,10,18,.18) 0%, rgba(7,10,18,.08) 28%, rgba(7,10,18,.45) 68%, rgba(7,10,18,.88) 100%); }
+      #picker .wrap { position:relative; z-index:1; max-width:980px; margin:0 auto; padding:72px 64px 64px; }
+      #picker .brand { display:block; width:260px; height:auto; margin:0 0 28px; }
+      #picker .rule { height:1px; margin:0 0 34px; background:rgba(255,255,255,.14); }
+      #picker h1 { margin:0 0 12px; font-size:46px; line-height:1.15; font-weight:800; }
+      #picker .lead { margin:0 0 28px; color:rgba(214,219,234,.84); font-size:24px; line-height:1.45; max-width:760px; }
+      #picker .card { border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.055); box-shadow:inset 0 1px 0 rgba(255,255,255,.05); border-radius:18px; padding:28px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+      #picker label { display:block; margin:0 0 12px; font-size:22px; font-weight:700; color:#fff; }
+      #picker .input-wrap { display:flex; align-items:center; gap:14px; min-height:68px; padding:0 18px; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(255,255,255,.06); }
+      #picker .input-wrap:focus-within { border-color:rgba(255,255,255,.55); background:rgba(255,255,255,.09); }
+      #picker input { width:100%; min-width:0; border:0; outline:0; background:transparent; color:#f3f6fb; font:inherit; font-size:26px; }
+      #picker input::placeholder { color:rgba(196,206,224,.58); }
+      #picker .help { margin:14px 0 0; color:#aeb6cc; font-size:20px; line-height:1.4; }
+      #picker .row { display:flex; gap:16px; margin-top:24px; flex-wrap:wrap; }
+      #picker button { min-height:64px; padding:0 28px; border-radius:14px; border:0; font:inherit; font-size:24px; font-weight:700; cursor:pointer; }
+      #picker .primary { min-width:280px; background:linear-gradient(90deg,#fd3c71 0%,#fe5957 50%,#ff813b 100%); color:#fff; box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.3), 0 8px 26px -4px rgba(255,60,105,.45); }
+      #picker .secondary { background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.2); }
+      #picker button:focus-visible, #picker input:focus-visible { outline:3px solid rgba(255,255,255,.85); outline-offset:3px; }
+      #picker .msg { margin-top:18px; min-height:30px; color:rgba(200,212,230,.78); font-size:20px; }
+      #picker .msg.error { color:#ffa5a5; }
     </style>
   </head>
   <body>
@@ -399,15 +411,25 @@
     </div>
     <div id="status"></div>
     <div id="picker" aria-label="Selecionar servidor">
-      <h1>Conectar ao servidor</h1>
-      <p>Informe o endereço do AniDeck. Ele será salvo neste aparelho.</p>
-      <label for="serverInput">Endereço do servidor</label>
-      <input id="serverInput" type="url" inputmode="url" placeholder="http://192.168.1.12" autocomplete="off" />
-      <div class="row">
-        <button id="saveServer" class="primary" type="button">Conectar</button>
-        <button id="cancelPicker" class="secondary" type="button">Cancelar</button>
+      <div class="bg" aria-hidden="true"></div>
+      <div class="wrap">
+        <img class="brand" src="splash-lockup.svg" alt="AniDeck" />
+        <div class="rule" aria-hidden="true"></div>
+        <h1>Conectar ao Servidor</h1>
+        <p class="lead">Informe o endereço do servidor. Ele será salvo neste aparelho.</p>
+        <div class="card">
+          <label for="serverInput">Endereço do servidor</label>
+          <div class="input-wrap">
+            <input id="serverInput" type="url" inputmode="url" placeholder="http://192.168.1.12" autocomplete="off" />
+          </div>
+          <p class="help">Ex: http://192.168.1.100:8481 ou http://anideck.local</p>
+          <div class="row">
+            <button id="saveServer" class="primary" type="button">Conectar</button>
+            <button id="cancelPicker" class="secondary" type="button">Cancelar</button>
+          </div>
+          <div id="pickerMsg" class="msg"></div>
+        </div>
       </div>
-      <div id="pickerMsg" class="msg"></div>
     </div>
     <script src="config.js"></script>
     <script>
