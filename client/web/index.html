@@ -779,6 +779,7 @@
 
       async function scan() {
         if (scanBtn.disabled) return;
+        scanning = true;
         scanBtn.disabled = true;
         scanBtn.classList.add('spinning');
         countText.textContent = 'Procurando servidores...';
@@ -802,14 +803,17 @@
           };
           (Array.isArray(list) ? list : []).forEach(add);
           (Array.isArray(extra) ? extra : []).forEach(add);
+          scanning = false;
           renderServers(merged);
           if (merged.length && !urlEl.value.trim()) {
             urlEl.value = merged[0];
           }
         } catch (e) {
+          scanning = false;
           renderServers([]);
           setStatus('Falha ao buscar servidores: ' + (e && e.message ? e.message : e), true);
         } finally {
+          scanning = false;
           scanBtn.disabled = false;
           scanBtn.classList.remove('spinning');
         }

@@ -680,6 +680,10 @@
         font-weight: 600;
         cursor: pointer;
       }
+      #picker .forget-btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
       #picker .server.offline .server-sub {
         color: #f3a6a6;
       }
@@ -822,6 +826,7 @@
         }
 
         var savedOfflineUrl = '';
+        var scanning = false;
 
         function forgetSavedServer() {
           var forgotten = saved || savedOfflineUrl || base;
@@ -933,8 +938,10 @@
             btn.className = isOffline ? 'forget-btn' : 'use-btn';
             btn.type = 'button';
             btn.textContent = isOffline ? 'Esquecer' : 'Usar';
+            if (isOffline) btn.disabled = scanning;
             btn.addEventListener('click', function () {
               if (isOffline) {
+                if (scanning) return;
                 forgetSavedServer();
                 return;
               }
@@ -949,6 +956,7 @@
         }
 
         function scanServers() {
+          scanning = true;
           countText.textContent = 'Procurando servidores...';
           setCountDot('searching');
           serversEl.innerHTML = '';
@@ -989,7 +997,10 @@
               .finally(function () {
                 clearTimeout(timer);
                 pending -= 1;
-                if (pending === 0) renderServers(found);
+                if (pending === 0) {
+                  scanning = false;
+                  renderServers(found);
+                }
               });
           });
         }
