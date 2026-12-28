@@ -12,14 +12,36 @@ import { useLogsActions } from './logs/useLogsActions';
 import { useLogsFeed } from './logs/useLogsFeed';
 import './tvLogs.css';
 
+function webosShellUrl(): string | null {
+  const params = new URLSearchParams(location.search);
+  return params.get('webosShell');
+}
+
+function canChangeServer(): boolean {
+  if (isAppRuntime()) return true;
+  return webosShellUrl() !== null;
+}
+
 function openServerPicker(): void {
   const isTauriLocal = location.protocol === 'tauri:' || location.hostname === 'tauri.localhost';
-  const url = isTauriLocal ? '/index.html?reset=1' : 'https://tauri.localhost/index.html?reset=1';
-  window.location.assign(url);
+  if (isTauriLocal) {
+    window.location.assign('/index.html?reset=1');
+    return;
+  }
+  const shell = webosShellUrl();
+  if (shell) {
+    window.location.assign(shell + '?resetServer=1');
+    return;
+  }
+  if (/Android|Windows/i.test(navigator.userAgent)) {
+    window.location.assign('http://tauri.localhost/index.html?reset=1');
+    return;
+  }
+  window.location.assign('tauri://localhost/index.html?reset=1');
 }
 
 function LogsSidebar(): ReactElement {
-  const app = isAppRuntime();
+  const showServer = canChangeServer();
   return (
     <aside className="tv-logs-sidebar" aria-label="Configurações">
       <div className="tv-logs-sidebar-head">
@@ -40,7 +62,7 @@ function LogsSidebar(): ReactElement {
           </span>
           Logs do Sistema
         </button>
-        {app ? (
+        {showServer ? (
           <button type="button" className="tv-logs-sidebar-item" onClick={openServerPicker}>
             <span className="tv-logs-sidebar-item-icon" aria-hidden="true">
               <GearIcon />
