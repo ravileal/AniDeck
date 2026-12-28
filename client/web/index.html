@@ -1,32 +1,143 @@
 <!doctype html>
 <html lang="pt-BR">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AniDeck</title>
     <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        background: #03080d;
-        color: #eaf0f8;
-        font:
-          18px/1.5 system-ui,
-          sans-serif;
-      }
-      main {
-        display: grid;
-        place-content: center;
-        height: 100%;
-        text-align: center;
-      }
+      :root { color-scheme: dark; --bg:#0b1220; --panel:#121a2a; --line:#26324a; --text:#eef3fb; --muted:#aab6cc; --accent:#5da9ff; }
+      * { box-sizing: border-box; }
+      body { margin:0; min-height:100vh; font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:radial-gradient(circle at top,#16233a,var(--bg)); color:var(--text); display:grid; place-items:center; padding:24px; }
+      .card { width:min(760px,100%); background:rgba(18,26,42,.94); border:1px solid var(--line); border-radius:20px; padding:28px; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+      h1 { margin:0 0 8px; font-size:32px; }
+      p { margin:0 0 18px; color:var(--muted); }
+      .row { display:flex; gap:10px; flex-wrap:wrap; }
+      input { flex:1 1 320px; min-width:0; padding:14px 16px; border-radius:12px; border:1px solid var(--line); background:#0d1524; color:var(--text); font:inherit; }
+      button { padding:14px 18px; border-radius:12px; border:1px solid var(--line); background:#18243a; color:var(--text); font:inherit; cursor:pointer; }
+      button.primary { background:var(--accent); color:#08111f; border-color:transparent; font-weight:700; }
+      button:disabled { opacity:.6; cursor:wait; }
+      .section { margin-top:22px; }
+      .servers { display:grid; gap:10px; margin-top:12px; }
+      .server { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:14px 16px; border:1px solid var(--line); border-radius:12px; background:#0d1524; }
+      .server small { color:var(--muted); display:block; margin-top:4px; }
+      .status { margin-top:14px; min-height:24px; color:var(--muted); }
+      .error { color:#ff9b9b; }
+      .hidden { display:none; }
     </style>
   </head>
   <body>
-    <main>
+    <main class="card">
       <h1>AniDeck</h1>
-      <p>Configure a URL do servidor em <code>~/.config/anideck/desktop.json</code>.</p>
+      <p>Escolha o servidor do AniDeck. Na próxima abertura, o app vai direto para o servidor salvo.</p>
+
+      <label for="url">Endereço do servidor</label>
+      <div class="row" style="margin-top:8px;">
+        <input id="url" placeholder="http://anideck.ravipc-cachy.local" autocomplete="off" />
+        <button id="connect" class="primary">Conectar</button>
+      </div>
+
+      <div class="section">
+        <div class="row" style="justify-content:space-between;align-items:center;">
+          <strong>Servidores na rede</strong>
+          <button id="scan">Buscar</button>
+        </div>
+        <div id="servers" class="servers"></div>
+      </div>
+
+      <div id="status" class="status">Procurando servidores na rede…</div>
     </main>
+    <script>
+      const statusEl = document.getElementById('status');
+      const serversEl = document.getElementById('servers');
+      const urlEl = document.getElementById('url');
+      const connectBtn = document.getElementById('connect');
+      const scanBtn = document.getElementById('scan');
+
+      function invoke(cmd, args) {
+        if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
+          return window.__TAURI__.core.invoke(cmd, args);
+        }
+        if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) {
+          return window.__TAURI_INTERNALS__.invoke(cmd, args);
+        }
+        return Promise.reject(new Error('Tauri API indisponível'));
+      }
+
+      function setStatus(msg, err) {
+        statusEl.textContent = msg || '';
+        statusEl.className = 'status' + (err ? ' error' : '');
+      }
+
+      function normalizeUrl(raw) {
+        const v = (raw || '').trim();
+        if (!v) return '';
+        if (/^https?:\/\//i.test(v)) return v;
+        return 'http://' + v;
+      }
+
+      async function connect(raw) {
+        const url = normalizeUrl(raw || urlEl.value);
+        if (!url) { setStatus('Informe o endereço do servidor.', true); return; }
+        connectBtn.disabled = true;
+        setStatus('Conectando em ' + url + '…');
+        try {
+          const saved = await invoke('save_server', { url });
+          window.location.replace(saved);
+        } catch (e) {
+          setStatus('Não foi possível conectar: ' + (e && e.message ? e.message : e), true);
+          connectBtn.disabled = false;
+        }
+      }
+
+      function renderServers(list) {
+        serversEl.innerHTML = '';
+        if (!list || !list.length) {
+          serversEl.innerHTML = '<div class="status">Nenhum servidor encontrado. Você pode adicionar o endereço manualmente.</div>';
+          return;
+        }
+        for (const url of list) {
+          const row = document.createElement('div');
+          row.className = 'server';
+          row.innerHTML = '<div><strong>' + url + '</strong><small>AniDeck detectado</small></div>';
+          const btn = document.createElement('button');
+          btn.className = 'primary';
+          btn.textContent = 'Usar';
+          btn.onclick = () => connect(url);
+          row.appendChild(btn);
+          serversEl.appendChild(row);
+        }
+      }
+
+      async function scan() {
+        scanBtn.disabled = true;
+        setStatus('Buscando servidores na rede…');
+        try {
+          const list = await invoke('probe_servers');
+          renderServers(list);
+          setStatus(list && list.length ? 'Servidores encontrados.' : 'Nenhum servidor encontrado.');
+        } catch (e) {
+          renderServers([]);
+          setStatus('Falha ao buscar servidores: ' + (e && e.message ? e.message : e), true);
+        } finally {
+          scanBtn.disabled = false;
+        }
+      }
+
+      connectBtn.onclick = () => connect();
+      urlEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); });
+      scanBtn.onclick = scan;
+
+      (async () => {
+        try {
+          const saved = await invoke('get_saved_server');
+          if (saved) {
+            setStatus('Abrindo servidor salvo…');
+            window.location.replace(saved);
+            return;
+          }
+        } catch (_) {}
+        scan();
+      })();
+    </script>
   </body>
 </html>

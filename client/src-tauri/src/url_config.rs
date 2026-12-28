@@ -26,7 +26,7 @@ pub fn validate_url(raw: &str) -> Result<Url, String> {
     Ok(parsed)
 }
 
-fn url_from_config(config_text: &str) -> Result<String, String> {
+pub fn url_from_config(config_text: &str) -> Result<String, String> {
     #[derive(serde::Deserialize)]
     struct Config {
         url: String,
