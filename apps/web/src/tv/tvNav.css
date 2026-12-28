@@ -66,6 +66,8 @@
   backdrop-filter: blur(18px) saturate(1.4);
   color: var(--text);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
   box-shadow:
     0 12px 30px var(--tv-black-45),
     inset 0 1px 0 var(--tv-light-14);
@@ -326,6 +328,8 @@
   justify-content: center;
   height: 58px;
   padding: 0 18px;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
   -webkit-backdrop-filter: blur(18px) saturate(1.45);
   backdrop-filter: blur(18px) saturate(1.45);
   box-shadow:
