@@ -26,7 +26,13 @@
         margin: 0;
         min-height: 100vh;
         color: var(--text);
-        font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+        font-family:
+          Inter,
+          'Segoe UI',
+          system-ui,
+          -apple-system,
+          Roboto,
+          sans-serif;
         background: #070d18;
         -webkit-font-smoothing: antialiased;
         -webkit-tap-highlight-color: transparent;
@@ -37,22 +43,33 @@
         inset: 0;
         z-index: 0;
         overflow: hidden;
-        background:
-          radial-gradient(120% 65% at 50% 18%, #4653a0 0%, #253061 34%, #111a35 62%, #060b15 100%);
+        background: radial-gradient(
+          120% 65% at 50% 18%,
+          #4653a0 0%,
+          #253061 34%,
+          #111a35 62%,
+          #060b15 100%
+        );
       }
       .bg::before {
-        content: "";
+        content: '';
         position: absolute;
         inset: 0;
-        background: url("brand/logs-backdrop.svg") center / cover no-repeat;
+        background: url('brand/logs-backdrop.svg') center / cover no-repeat;
         filter: saturate(1.02);
       }
       .bg::after {
-        content: "";
+        content: '';
         position: absolute;
         inset: 0;
         background:
-          linear-gradient(180deg, rgba(7, 10, 18, 0.2) 0%, rgba(7, 10, 18, 0.08) 28%, rgba(7, 10, 18, 0.42) 68%, rgba(7, 10, 18, 0.84) 100%),
+          linear-gradient(
+            180deg,
+            rgba(7, 10, 18, 0.2) 0%,
+            rgba(7, 10, 18, 0.08) 28%,
+            rgba(7, 10, 18, 0.42) 68%,
+            rgba(7, 10, 18, 0.84) 100%
+          ),
           radial-gradient(90% 40% at 50% 0%, rgba(74, 100, 170, 0.14), transparent 72%);
       }
       .wrap {
@@ -60,7 +77,8 @@
         z-index: 1;
         width: min(100%, 504px);
         margin: 0 auto;
-        padding: calc(max(18px, env(safe-area-inset-top, 0px)) + 48px) 26px max(32px, env(safe-area-inset-bottom, 0px));
+        padding: calc(max(18px, env(safe-area-inset-top, 0px)) + 48px) 26px
+          max(32px, env(safe-area-inset-bottom, 0px));
       }
       .brand {
         display: block;
@@ -173,7 +191,9 @@
         box-shadow:
           inset 0 0 0 1.5px rgba(255, 255, 255, 0.3),
           0 8px 26px -4px rgba(255, 60, 105, 0.45);
-        transition: filter 0.15s ease, transform 0.15s ease;
+        transition:
+          filter 0.15s ease,
+          transform 0.15s ease;
       }
       .connect:active {
         filter: brightness(0.94);
@@ -221,7 +241,7 @@
         transition: background 0.15s ease;
       }
       .refresh::after {
-        content: "";
+        content: '';
         position: absolute;
         inset: -5px;
       }
@@ -346,23 +366,29 @@
         cursor: pointer;
         -webkit-backdrop-filter: blur(10px);
         backdrop-filter: blur(10px);
-        transition: filter 0.15s ease, transform 0.15s ease;
+        transition:
+          filter 0.15s ease,
+          transform 0.15s ease;
       }
       .use-btn::before {
-        content: "";
+        content: '';
         position: absolute;
         inset: 0;
         padding: 1.5px;
         border-radius: inherit;
         background: linear-gradient(90deg, #ff4e7a, #ff9a45);
-        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask:
+          linear-gradient(#000 0 0) content-box,
+          linear-gradient(#000 0 0);
         -webkit-mask-composite: xor;
-        mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        mask:
+          linear-gradient(#000 0 0) content-box,
+          linear-gradient(#000 0 0);
         mask-composite: exclude;
         pointer-events: none;
       }
       .use-btn::after {
-        content: "";
+        content: '';
         position: absolute;
         inset: -4px;
       }
@@ -448,24 +474,87 @@
 
       <form class="card form-card" id="form">
         <label class="field-label" for="url">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
           Endereço do Servidor
         </label>
         <div class="input-wrap">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></svg>
-          <input id="url" type="url" inputmode="url" placeholder="http://anideck.ravipc-cachy.local" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Endereço do servidor" />
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" />
+          </svg>
+          <input
+            id="url"
+            type="url"
+            inputmode="url"
+            placeholder="http://anideck.ravipc-cachy.local"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-label="Endereço do servidor"
+          />
         </div>
         <p class="help">Ex: http://192.168.1.100:8095 ou anideck.local</p>
         <button class="connect" id="connect" type="submit">
           Conectar
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15" /><path d="M13.5 6.5 19 12l-5.5 5.5" /></svg>
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 12h15" />
+            <path d="M13.5 6.5 19 12l-5.5 5.5" />
+          </svg>
         </button>
       </form>
 
       <div class="section-head">
         <h2>Servidores na rede local</h2>
         <button class="refresh" id="scan" type="button">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></svg>
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+            <path d="M8 16H3v5" />
+          </svg>
           Atualizar
         </button>
       </div>
@@ -544,11 +633,15 @@
       function renderServers(list) {
         serversEl.innerHTML = '';
         const items = list || [];
-        countText.textContent = items.length === 1 ? '1 servidor AniDeck detectado' : items.length + ' servidores AniDeck detectados';
+        countText.textContent =
+          items.length === 1
+            ? '1 servidor AniDeck detectado'
+            : items.length + ' servidores AniDeck detectados';
         if (!items.length) {
           const empty = document.createElement('div');
           empty.className = 'empty';
-          empty.textContent = 'Nenhum servidor encontrado. Você pode adicionar o endereço manualmente.';
+          empty.textContent =
+            'Nenhum servidor encontrado. Você pode adicionar o endereço manualmente.';
           serversEl.appendChild(empty);
           return;
         }
