@@ -324,6 +324,10 @@
         border: 2px solid rgba(16, 20, 38, 0.92);
         box-shadow: 0 0 10px rgba(58, 220, 117, 0.75);
       }
+      .server.offline .server-icon .online {
+        background: #ef6a6a;
+        box-shadow: 0 0 10px rgba(239, 106, 106, 0.55);
+      }
       .server-info {
         min-width: 0;
         flex: 1;
@@ -595,6 +599,7 @@
       const connectBtn = document.getElementById('connect');
       const scanBtn = document.getElementById('scan');
       const countText = document.getElementById('countText');
+      const countDot = document.querySelector('.dot');
       const formEl = document.getElementById('form');
       let busy = false;
       let savedOfflineUrl = '';
@@ -664,6 +669,11 @@
         scan();
       }
 
+      function setCountDot(state) {
+        if (!countDot) return;
+        countDot.className = 'dot' + (state ? ' ' + state : '');
+      }
+
       function renderServers(list) {
         serversEl.innerHTML = '';
         const found = Array.isArray(list) ? list.slice() : [];
@@ -675,6 +685,7 @@
           found.length === 1
             ? '1 servidor AniDeck detectado'
             : found.length + ' servidores AniDeck detectados';
+        setCountDot(found.length > 0 ? '' : 'off');
         if (!items.length) {
           const empty = document.createElement('div');
           empty.className = 'empty';
@@ -725,6 +736,14 @@
         scanBtn.disabled = true;
         scanBtn.classList.add('spinning');
         countText.textContent = 'Procurando servidores...';
+        setCountDot('searching');
+        if (savedOfflineUrl) {
+          renderServers([]);
+          countText.textContent = 'Procurando servidores...';
+          setCountDot('searching');
+        } else {
+          serversEl.innerHTML = '';
+        }
         setStatus('');
         try {
           const list = await invoke('probe_servers');

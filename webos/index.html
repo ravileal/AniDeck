@@ -590,6 +590,14 @@
         box-shadow: 0 0 8px rgba(58, 220, 117, 0.55);
         flex: none;
       }
+      #picker .dot.searching {
+        background: #f2c14e;
+        box-shadow: 0 0 8px rgba(242, 193, 78, 0.55);
+      }
+      #picker .dot.off {
+        background: #ef6a6a;
+        box-shadow: 0 0 8px rgba(239, 106, 106, 0.45);
+      }
       #picker .servers {
         display: grid;
         gap: 14px;
@@ -840,6 +848,12 @@
         var serversEl = document.getElementById('servers');
         var countText = document.getElementById('countText');
         var scanBtn = document.getElementById('scanServers');
+        var countDot = document.querySelector('#picker .dot');
+
+        function setCountDot(state) {
+          if (!countDot) return;
+          countDot.className = 'dot' + (state ? ' ' + state : '');
+        }
 
         function renderServers(list) {
           serversEl.innerHTML = '';
@@ -852,6 +866,7 @@
             found.length === 1
               ? '1 servidor AniDeck detectado'
               : found.length + ' servidores AniDeck detectados';
+          setCountDot(found.length > 0 ? '' : 'off');
           if (!items.length) {
             var empty = document.createElement('div');
             empty.className = 'empty';
@@ -902,7 +917,13 @@
 
         function scanServers() {
           countText.textContent = 'Procurando servidores...';
+          setCountDot('searching');
           serversEl.innerHTML = '';
+          if (savedOfflineUrl) {
+            renderServers([]);
+            countText.textContent = 'Procurando servidores...';
+            setCountDot('searching');
+          }
           var candidates = [
             'http://anideck.ravipc-cachy.local',
             'http://anideck.local',
