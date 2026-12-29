@@ -8625,10 +8625,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.258,
-    "clones": 18,
-    "lines": 86370,
-    "tokens": 495364,
+    "percentage": 0.273,
+    "clones": 19,
+    "lines": 86372,
+    "tokens": 495387,
     "blocks": [
       {
         "key": "019f9e6837ec0412",
@@ -8650,6 +8650,13 @@
         "lines": 11,
         "instances": 2,
         "where": "apps/web/src/tv/tvSeries.css:890-900 <-> apps/web/src/tv/tvSeries.css:969-979"
+      },
+      {
+        "key": "1bf1d25b0d007b6d",
+        "tokens": 84,
+        "lines": 13,
+        "instances": 2,
+        "where": "apps/web/src/tv/shelf-screen/shelf.css:297-309 <-> apps/web/src/tv/shelf-screen/shelf.css:713-725"
       },
       {
         "key": "22886dd839fdd0e6",
