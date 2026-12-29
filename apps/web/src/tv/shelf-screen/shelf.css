@@ -724,8 +724,12 @@
     pointer-events: none;
   }
 
+  .tv-shelf .tv-continue-card[data-focused='true'] {
+    box-shadow: none;
+  }
+
   .tv-shelf .tv-continue-card[data-focused='true']::before {
-    padding: 3px;
+    padding: 2px;
   }
 
   .tv-shelf .tv-continue-hud {
@@ -817,8 +821,18 @@
     border-radius: 14px;
   }
 
+  .tv-shelf .tv-episode-tile[data-focused='true'] {
+    box-shadow: none;
+  }
+
   .tv-shelf .tv-episode-tile[data-focused='true']::before {
-    border-radius: 17px;
+    inset: -2px;
+    padding: 2px;
+    border-radius: 16px;
+  }
+
+  .tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile) .tv-tile-thumb {
+    box-shadow: 0 0 0 2px var(--tv-brand-from);
   }
 
   .tv-shelf .tv-episode-body {
