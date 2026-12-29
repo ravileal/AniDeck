@@ -778,7 +778,7 @@
         await Promise.all(
           candidates.map(async (url) => {
             try {
-              await fetchWithTimeout(url + '/', 1800);
+              await fetchWithTimeout(url + '/', 3500);
               out.push(url);
             } catch (_) {}
           }),

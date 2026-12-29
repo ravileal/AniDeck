@@ -84,7 +84,7 @@ fn looks_like_anideck(body: &str) -> bool {
 
 fn probe_one(url: &str) -> Option<String> {
     let health = format!("{}/health", url.trim_end_matches('/'));
-    let resp = ureq::get(&health).timeout(std::time::Duration::from_millis(900)).call().ok()?;
+    let resp = ureq::get(&health).timeout(std::time::Duration::from_millis(2500)).call().ok()?;
     let body = resp.into_string().ok()?;
     if looks_like_anideck(&body) {
         Some(url.trim_end_matches('/').to_string())

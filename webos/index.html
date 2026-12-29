@@ -984,10 +984,10 @@
             var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             var timer = setTimeout(function () {
               if (ctrl) ctrl.abort();
-            }, 1800);
+            }, 3500);
             var hard = setTimeout(function () {
               done();
-            }, 2200);
+            }, 4000);
             var settled = false;
             function done(ok) {
               if (settled) return;
