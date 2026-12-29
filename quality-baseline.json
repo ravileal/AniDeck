@@ -70,9 +70,9 @@
       "statements": 10
     },
     "apps/api/src/airing/airing.service.ts": {
-      "lines": 201,
+      "lines": 206,
       "functionLines": 54,
-      "complexity": 7,
+      "complexity": 9,
       "cognitive": 8,
       "depth": 3,
       "params": 4,
@@ -8627,8 +8627,8 @@
     "keyVersion": 2,
     "percentage": 0.248,
     "clones": 17,
-    "lines": 86329,
-    "tokens": 494838,
+    "lines": 86334,
+    "tokens": 494868,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

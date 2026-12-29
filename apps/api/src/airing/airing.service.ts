@@ -121,17 +121,22 @@ export class AiringScanService {
     const airing = deriveAiring(media, now);
     schedules.set(series.id, media.airDates ?? {});
     await applyAdditiveMetadata(this.seriesRepo, series, media);
+    // A series already marked FINISHED is not downgraded by a stale/releasing response.
+    const resolved =
+      series.airingStatus === 'FINISHED' && airing.airingStatus !== 'FINISHED'
+        ? { ...airing, airingStatus: 'FINISHED' }
+        : airing;
 
     const unchangedColumns =
-      airing.airingStatus === series.airingStatus &&
-      airing.nextEpisodeNumber === series.nextEpisodeNumber &&
-      airing.nextEpisodeAt === series.nextEpisodeAt;
+      resolved.airingStatus === series.airingStatus &&
+      resolved.nextEpisodeNumber === series.nextEpisodeNumber &&
+      resolved.nextEpisodeAt === series.nextEpisodeAt;
     // No write when the three columns still describe what AniList answered.
-    if (unchangedColumns) return { airing, changed: false };
+    if (unchangedColumns) return { airing: resolved, changed: false };
 
     // A `null` answer means the series was deleted mid-run; it still counts as a rewrite attempt.
-    await this.seriesRepo.updateAiring(series.id, airing);
-    return { airing, changed: true };
+    await this.seriesRepo.updateAiring(series.id, resolved);
+    return { airing: resolved, changed: true };
   }
 
   /**
