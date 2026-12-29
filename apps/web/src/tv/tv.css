@@ -1711,10 +1711,7 @@
 .tv-preview-voltar-pill[data-focused='true'] {
   border-color: var(--tv-brand-from);
   background: rgb(8 17 28 / 78%);
-  box-shadow:
-    0 0 0 2px var(--tv-brand-from),
-    0 0 28px var(--tv-brand-from),
-    0 18px 44px var(--tv-black-46);
+  box-shadow: 0 0 0 2px var(--tv-brand-from);
 }
 
 .tv-preview-action[data-focused='true'] .tv-preview-action-icon {
