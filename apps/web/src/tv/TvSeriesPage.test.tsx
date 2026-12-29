@@ -1203,6 +1203,19 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(screen.getByRole('button', { name: 'Remover da biblioteca' })).toBeTruthy();
   });
 
+  it('hides the monitor toggle for a finished series', async () => {
+    renderPage(detail({ airingStatus: 'FINISHED' }));
+    await screen.findByRole('heading', { level: 1 });
+
+    expect(document.querySelectorAll('[data-chip-id]')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Monitorando' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Monitorar' })).toBeNull();
+    expect(
+      screen.getByText('série finalizada; novos episódios não serão monitorados'),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remover da biblioteca' })).toBeTruthy();
+  });
+
   it('paints no chips and no badge when the api has nothing to say', async () => {
     renderPage(detail({ genres: [], studios: [], averageScore: null }));
     await screen.findByRole('heading', { level: 1 });

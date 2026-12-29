@@ -30,11 +30,14 @@ export const TV_SERIES_STOP_ROWS = Object.freeze({
  * statement the screen uses instead of inferring it from the rendered order.
  */
 export function tvSeriesStopMap(chipCount: number, episodeCount: number): TvStopMap {
+  const left = chipCount > 0 ? CHIP_ROW : BACK_ROW;
   return [
-    // Back: ↓ hands over to the chips; ↑ has nowhere to go (it is the top of the screen). → is the
-    // season, which starts to the right of both left-hand lines.
-    { axis: 'horizontal', count: 1, down: CHIP_ROW, right: EPISODE_ROW },
-    // The first line: ←/→ walk back and the chips, ↑ returns to the back arrow, ↓ is removal.
+    {
+      axis: 'horizontal',
+      count: 1,
+      down: chipCount > 0 ? CHIP_ROW : REMOVE_ROW,
+      right: EPISODE_ROW,
+    },
     {
       axis: 'horizontal',
       count: Math.max(0, chipCount),
@@ -42,12 +45,7 @@ export function tvSeriesStopMap(chipCount: number, episodeCount: number): TvStop
       down: REMOVE_ROW,
       right: EPISODE_ROW,
     },
-    // Removal: a row of its own. ↑ is the first line, → is the season. ↓ has nowhere to go: the
-    // season is beside it, not under it, and the press used to drop the ring into the episode list
-    // from a button that has no neighbour below (the measured escape).
-    { axis: 'horizontal', count: 1, up: CHIP_ROW, right: EPISODE_ROW },
-    // The season: ↑/↓ walk it, ← is the first line. → is the row's own action, intercepted by the
-    // screen before the ring (Baixar / Cancelar / Excluir).
-    { axis: 'vertical', count: Math.max(0, episodeCount), left: CHIP_ROW },
+    { axis: 'horizontal', count: 1, up: left, right: EPISODE_ROW },
+    { axis: 'vertical', count: Math.max(0, episodeCount), left },
   ];
 }

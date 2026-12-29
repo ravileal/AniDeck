@@ -54,27 +54,29 @@ export function SituationColumn({
 }: SituationColumnProps): ReactElement {
   return (
     <>
-      <div className="tv-series-chips" role="group" aria-label="Situação da série">
-        {chips.map((chip, index) => (
-          <button
-            type="button"
-            key={chip.key}
-            className="tv-series-chip"
-            data-tv-card
-            data-chip-id={chip.key}
-            data-active={chip.active ? 'true' : 'false'}
-            data-focused={painted && ring.isFocused(CHIP_ROW, index) ? 'true' : 'false'}
-            tabIndex={-1}
-            ref={ring.registerCard(CHIP_ROW, index)}
-            onPointerDown={() => onFocusChip(index)}
-            onClick={() => onActivateChip(index)}
-            aria-pressed={chip.active}
-            aria-label={chip.label}
-          >
-            <span className="tv-series-chip-label">{chip.label}</span>
-          </button>
-        ))}
-      </div>
+      {chips.length > 0 ? (
+        <div className="tv-series-chips" role="group" aria-label="Situação da série">
+          {chips.map((chip, index) => (
+            <button
+              type="button"
+              key={chip.key}
+              className="tv-series-chip"
+              data-tv-card
+              data-chip-id={chip.key}
+              data-active={chip.active ? 'true' : 'false'}
+              data-focused={painted && ring.isFocused(CHIP_ROW, index) ? 'true' : 'false'}
+              tabIndex={-1}
+              ref={ring.registerCard(CHIP_ROW, index)}
+              onPointerDown={() => onFocusChip(index)}
+              onClick={() => onActivateChip(index)}
+              aria-pressed={chip.active}
+              aria-label={chip.label}
+            >
+              <span className="tv-series-chip-label">{chip.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <p className="tv-series-chip-hint" data-tv-chip-hint>
         {hint}

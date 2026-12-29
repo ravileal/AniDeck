@@ -109,9 +109,10 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
       }),
     );
   }, [episodes, transfers, playbackOf, removalKey, removingDelete, noticeKey]);
+  const finished = series?.airingStatus === 'FINISHED';
   const chips = useMemo<TvChip[]>(
-    () => seriesChips(situation.liveTracking),
-    [situation.liveTracking],
+    () => (finished ? [] : seriesChips(situation.liveTracking)),
+    [finished, situation.liveTracking],
   );
   /** The OK of the screen, resolved against the stop the ring names. */
   const activate = useSeriesActivate({
@@ -170,7 +171,10 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     chips,
     screen,
     paint: seriesPaint(series),
-    hint: chipHint(screen.removeStopFocused, screen.focusedChip),
+    hint:
+      finished && !screen.removeStopFocused
+        ? 'série finalizada; novos episódios não serão monitorados'
+        : chipHint(screen.removeStopFocused, screen.focusedChip),
     empty: !loading && error === null && answered && rows.length === 0,
     failure: { key: failureKey, open: openFailure, close: closeFailure },
   };
