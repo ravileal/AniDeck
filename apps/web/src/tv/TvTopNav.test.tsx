@@ -334,18 +334,18 @@ describe('the centred group is a floating glass pill (Frente B)', () => {
 });
 
 describe('the clear button wears the brand ring (defect 9-visual)', () => {
-  it('draws the 3px brand band and the glow from CSS, without the accent fill', () => {
+  it('draws the 2px brand band from CSS, without the accent fill', () => {
     const ring = blockOf(navCss(), '.tv-rail-search-clear::before');
     const focus = blockOf(navCss(), '.tv-rail-search-clear:focus,');
 
     expect(ring).not.toBe('');
     expect(ring).toContain('var(--tv-brand-grad)');
     expect(ring).toContain('mask-composite: exclude');
-    expect(ring).toContain('padding: 3px');
+    expect(ring).toContain('padding: 2px');
 
     expect(focus).not.toBe('');
-    expect(focus).toContain('255 77 141');
-    expect(focus).toContain('255 154 61');
+    expect(focus).not.toContain('255 77 141');
+    expect(focus).not.toContain('255 154 61');
     // The TV mode's focus is the brand ring: the green token never ranks as the focus colour.
     expect(ring + focus).not.toContain('var(--accent)');
   });

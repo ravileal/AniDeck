@@ -1999,7 +1999,7 @@ describe('the v5 corrections, measured in the stylesheets and assets', () => {
     expect(declarations(navCss(), '.tv-topnav-field').background).toBeUndefined();
   });
 
-  it('draws the arrow back as its own glass pill outside the field (S66), focus keeps the brand glow', () => {
+  it('draws the arrow back as its own glass pill outside the field (S66), focus has no glow shadow', () => {
     // POSITIVO: a seta é uma pill glass separada (fundo translúcido + borda neutra, raio total).
     const back = declarations(navCss(), '.tv-rail-search-back');
     expect(back.background).toBe('rgb(255 255 255 / 12%)');
@@ -2008,8 +2008,8 @@ describe('the v5 corrections, measured in the stylesheets and assets', () => {
     // NEGATIVO: sem banda de anel ::before — a cápsula em si é o botão.
     expect(declarations(navCss(), '.tv-rail-search-back::before')).toEqual({});
     const focus = declarations(navCss(), '.tv-rail-search-back:focus');
-    expect(focus['box-shadow']).toContain('28px');
-    expect(focus['box-shadow']).toContain('44px');
+    expect(focus['box-shadow']).not.toContain('28px');
+    expect(focus['box-shadow']).not.toContain('44px');
   });
 
   it('points the desktop and manifest icons at the D-forward mark', () => {

@@ -1130,8 +1130,8 @@ describe('o anel da temporada é da capa, não do card inteiro (run anime-tracke
   it('o anel e o zoom vivem no `.tv-tile-thumb`', () => {
     const thumb = seasonRule("[data-tv-season] .tv-tile[data-focused='true'] .tv-tile-thumb");
     expect(thumb).toMatch(/transform:\s*scale\(1\.06\)/);
-    expect(thumb).toMatch(/rgb\(255 77 141 \/ 45%\)/);
-    expect(thumb).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+    expect(thumb).not.toMatch(/rgb\(255 77 141 \/ 45%\)/);
+    expect(thumb).not.toMatch(/rgb\(255 154 61 \/ 30%\)/);
   });
 
   it('o card não pinta anel próprio nem desliga a banda do thumb', () => {

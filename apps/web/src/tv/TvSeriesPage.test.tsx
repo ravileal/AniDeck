@@ -3549,8 +3549,7 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     const ring = cssRule(".tv-series-chip[data-focused='true']");
     expect(ring).not.toMatch(/var\(--accent\b/);
     expect(ring).toMatch(/border-color:\s*transparent/);
-    expect(ring).toMatch(/rgb\(255 77 141 \/ 45%\)/);
-    expect(ring).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+    expect(ring).toMatch(/box-shadow:\s*none/);
 
     const band = cssRule(".tv-series-chip[data-focused='true']::before");
     expect(band).toMatch(/background:\s*var\(--tv-brand-grad\)/);
@@ -3576,8 +3575,7 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     const ring = cssRule(".tv-series-item[data-focused='true']");
     expect(ring).not.toMatch(/var\(--accent\b/);
     expect(ring).toMatch(/border-color:\s*transparent/);
-    expect(ring).toMatch(/rgb\(255 77 141 \/ 45%\)/);
-    expect(ring).toMatch(/rgb\(255 154 61 \/ 30%\)/);
+    expect(ring).toMatch(/box-shadow:\s*none/);
 
     const band = cssRule(".tv-series-item[data-focused='true']::before");
     expect(band).toMatch(/background:\s*var\(--tv-brand-grad\)/);
@@ -3605,7 +3603,7 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
       const rule = band(selector);
       expect(rule).not.toMatch(/var\(--accent\b/);
       expect(rule).toMatch(/border-color:\s*var\(--tv-brand-from\)/);
-      expect(rule).toMatch(/rgb\(255 77 141 \/ 45%\)/);
+      expect(rule).not.toMatch(/rgb\(255 77 141 \/ 45%\)/);
     }
   });
 

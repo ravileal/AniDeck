@@ -153,10 +153,7 @@
 
 .tv-shelf .tv-tile[data-focused='true']:not(.tv-episode-tile) .tv-tile-thumb {
   transform: scale(1.06);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%),
-    var(--ui-shadow-lg);
+  box-shadow: none;
 }
 
 /* The 16:9 episode still keeps its own outside ring, never a second glow on the image itself. */
@@ -287,10 +284,7 @@
 .tv-shelf .tv-continue-card[data-focused='true'] {
   z-index: 2;
   transform: scale(1.005);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%),
-    0 6px 20px rgb(0 0 0 / 35%);
+  box-shadow: none;
 }
 
 /* The band itself: 2px of the brand gradient on the card's inner edge, XOR-masked into a frame. */
@@ -480,19 +474,16 @@
  * (poster, continuation banner, season tile, series row) restates this same recipe.
  */
 .tv-shelf .tv-episode-tile[data-focused='true'] {
-  box-shadow:
-    0 0 0 3px var(--tv-brand-from),
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: 0 0 0 2px var(--tv-brand-from);
 }
 
 .tv-shelf .tv-episode-tile[data-focused='true']::before {
   position: absolute;
-  inset: -3px;
+  inset: -2px;
   z-index: 4;
-  padding: 3px;
+  padding: 2px;
   /* 16px of the card + the 3px the band is drawn outside it: the corners stay parallel. */
-  border-radius: calc(16px + 3px);
+  border-radius: calc(16px + 2px);
   background: var(--tv-brand-grad);
   -webkit-mask: var(--tv-frame-mask);
   -webkit-mask-composite: xor;

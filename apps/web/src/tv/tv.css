@@ -262,10 +262,7 @@
 
 /* The ring and its glow, painted from the engine's state — never from `:focus`. */
 .tv-tile[data-focused='true'] .tv-tile-thumb {
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%),
-    var(--ui-shadow-lg);
+  box-shadow: none;
 }
 
 /*
@@ -280,7 +277,7 @@
   position: absolute;
   inset: 0;
   z-index: 3;
-  padding: 3px;
+  padding: 2px;
   border-radius: inherit;
   background: var(--tv-brand-grad);
   -webkit-mask:

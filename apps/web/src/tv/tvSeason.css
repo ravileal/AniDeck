@@ -114,15 +114,13 @@
 
 [data-tv-season] .tv-season-tab[data-focused='true'] {
   color: var(--text);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
 }
 
 [data-tv-season] .tv-season-tab[data-focused='true']::before {
   position: absolute;
-  inset: -3px;
-  padding: 3px;
+  inset: -2px;
+  padding: 2px;
   /* Run anime-tracker-ui-v7, defeito 5: the ring's radius is the button's, never a guessed one. */
   border-radius: inherit;
   background: var(--tv-brand-grad);
@@ -217,10 +215,7 @@
 
 [data-tv-season] .tv-tile[data-focused='true'] .tv-tile-thumb {
   transform: scale(1.06);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%),
-    0 22px 48px -18px rgb(0 0 0 / 72%);
+  box-shadow: none;
 }
 
 [data-tv-season] .tv-tile-title {

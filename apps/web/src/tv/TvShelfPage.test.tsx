@@ -1841,18 +1841,19 @@ describe('<TvShelfPage /> — o anel de foco', () => {
       /255,\s*255,\s*255|#fff|white/i,
     );
 
-    // Since the v5 corrections the one ring of the mode is the brand gradient — the same band
-    // «Lançando recentemente» draws — with its glow, and the focused card still scales up. Both are
-    // painted from `data-focused`, the engine's state, and from no other selector.
-    expect(cssRule(".tv-tile[data-focused='true'] .tv-tile-thumb")).toMatch(
-      /0 0 28px rgb\(255 77 141/,
+    // The focused card scales up and uses a thin brand ring (no glow shadow).
+    const thumbRule = ruleIn(
+      shelfCss(),
+      ".tv-tile[data-focused='true']:not(.tv-episode-tile) .tv-tile-thumb",
     );
+    expect(thumbRule).toMatch(/scale\(1\.06\)/);
+    expect(thumbRule).not.toMatch(/28px/);
     expect(
       cssRule(".tv-tile[data-focused='true'] .tv-tile-thumb:not(.tv-episode-still)::before"),
     ).toMatch(/background: var\(--tv-brand-grad\)/);
     expect(
       cssRule(".tv-tile[data-focused='true'] .tv-tile-thumb:not(.tv-episode-still)::before"),
-    ).toMatch(/padding: 3px/);
+    ).toMatch(/padding: 2px/);
     expect(cssRule(".tv-tile[data-focused='true']")).toMatch(/transform: scale\(1\.06\)/);
     // Negative: the resting poster has no ring and no glow; only the focused rule draws them.
     expect(cssRule('.tv-tile-thumb')).not.toMatch(/28px/);
@@ -1918,13 +1919,12 @@ describe('/tv — o anel do card de anime veste a capa (run anime-tracker-ui-v8,
     expect(ruleIn(shelfCss(), `${CARD}::before`)).toMatch(/content:\s*none/);
   });
 
-  it('a capa cresce e veste a banda/glow, no retângulo dela', () => {
+  it('a capa cresce e veste a borda, no retângulo dela', () => {
     const thumb = ruleIn(shelfCss(), THUMB);
     expect(thumb).not.toBe('');
     expect(thumb).toMatch(/transform:\s*scale\(1\.06\)/);
-    expect(thumb).toMatch(/0 0 28px rgb\(255 77 141 \/ 45%\)/);
-    expect(thumb).toMatch(/0 0 44px rgb\(255 154 61 \/ 30%\)/);
-    expect(thumb).toMatch(/var\(--ui-shadow-lg\)/);
+    expect(thumb).not.toMatch(/28px/);
+    expect(thumb).not.toMatch(/0 0 44px/);
   });
 
   it('o card de episódio 16:9 mantém o próprio anel, sem glow duplicado na imagem', () => {
@@ -1934,7 +1934,7 @@ describe('/tv — o anel do card de anime veste a capa (run anime-tracker-ui-v8,
     expect(still).not.toMatch(/255 77 141|255 154 61/);
     // O anel externo do card de episódio continua escrito (não é este defeito que o remove).
     expect(ruleIn(shelfCss(), ".tv-shelf .tv-episode-tile[data-focused='true']")).toMatch(
-      /0 0 0 3px var\(--tv-brand-from\)/,
+      /0 0 0 2px var\(--tv-brand-from\)/,
     );
   });
 });

@@ -333,14 +333,14 @@ describe('S63 search paint contract (css)', () => {
     expect(fieldRule).not.toContain('border-box');
   });
 
-  it('draws the back arrow as a glass pill with no ring band — focus keeps only the brand glow', () => {
+  it('draws the back arrow as a glass pill with no ring band — focus keeps no glow shadow', () => {
     expect(blockOf(navCss(), '.tv-rail-search-back::before')).toBe('');
     const source = navCss();
     const focusStart = source.indexOf('.tv-rail-search-back:focus');
     expect(focusStart).toBeGreaterThanOrEqual(0);
     const focus = source.slice(focusStart, focusStart + 400);
     expect(focus).toContain('box-shadow:');
-    expect(focus).toContain('28px');
+    expect(focus).not.toContain('28px');
   });
 
   it('paints the recents dropdown as glass under the field, header in cyan', () => {

@@ -357,9 +357,7 @@
   border-color: rgb(255 255 255 / 45%);
   color: var(--text);
   background: rgb(255 255 255 / 10%);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
 }
 
 /* --- the clear button of the field (operator's v6 defect 9) ----------------- */
@@ -384,8 +382,8 @@
 .tv-topnav-field .tv-rail-search-clear::before {
   content: '';
   position: absolute;
-  inset: -3px;
-  padding: 3px;
+  inset: -2px;
+  padding: 2px;
   border-radius: 999px;
   background: var(--tv-brand-grad);
   -webkit-mask:
@@ -406,9 +404,7 @@
   outline: none;
   color: var(--text);
   background: rgb(255 255 255 / 8%);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
 }
 
 .tv-topnav-field .tv-rail-search-clear:focus::before,

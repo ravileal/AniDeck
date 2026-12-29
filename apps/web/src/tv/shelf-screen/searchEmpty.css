@@ -52,10 +52,10 @@
 .tv-empty-action::before {
   content: '';
   position: absolute;
-  inset: -3px;
-  padding: 3px;
+  inset: -2px;
+  padding: 2px;
   /* 16px of the action + 3px of the band drawn outside it. */
-  border-radius: calc(16px + 3px);
+  border-radius: calc(16px + 2px);
   background: var(--tv-brand-grad);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
@@ -74,9 +74,7 @@
 .tv-empty-action:focus-visible {
   outline: none;
   background: var(--tv-light-12);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
 }
 
 .tv-empty-action:focus::before,

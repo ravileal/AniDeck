@@ -141,18 +141,15 @@
   border-color: transparent;
   background: var(--tv-coal-84);
   transform: scale(1.06);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%),
-    0 8px 22px var(--tv-black-55);
+  box-shadow: none;
   outline: none;
 }
 
 .tv-series-back[data-focused='true']::before {
   position: absolute;
-  inset: -3px;
+  inset: -2px;
   z-index: 3;
-  padding: 3px;
+  padding: 2px;
   /* Run anime-tracker-ui-v7, defeito 5: the ring's radius is the button's, never a guessed one. */
   border-radius: inherit;
   background: var(--tv-brand-grad);
@@ -327,18 +324,15 @@
   z-index: 1;
   border-color: transparent;
   transform: scale(1.05);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%),
-    0 8px 22px var(--tv-black-55);
+  box-shadow: none;
   outline: none;
 }
 
 .tv-series-chip[data-focused='true']::before {
   position: absolute;
-  inset: -3px;
+  inset: -2px;
   z-index: 3;
-  padding: 3px;
+  padding: 2px;
   border-radius: inherit;
   background: var(--tv-brand-grad);
   -webkit-mask:
@@ -590,18 +584,15 @@
   border-color: transparent;
   background: var(--tv-light-16);
   transform: scale(1.012);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%),
-    0 12px 30px var(--tv-black-55);
+  box-shadow: none;
   outline: none;
 }
 
 .tv-series-item[data-focused='true']::before {
   position: absolute;
-  inset: -3px;
+  inset: -2px;
   z-index: 4;
-  padding: 3px;
+  padding: 2px;
   /*
    * Run anime-tracker-ui-v7, defeito 5: `inherit` and not 17px. The pseudo's containing block is the
    * card's padding box, so `inset:-3px` lands exactly on the border box: a 17px radius there was the
@@ -717,7 +708,7 @@
   position: absolute;
   inset: -2px;
   border-radius: 50%;
-  padding: 3px;
+  padding: 2px;
   background: conic-gradient(
     from 0turn,
     var(--tv-brand-from) 0turn,
@@ -838,9 +829,7 @@
   border-color: var(--tv-brand-from);
   background: var(--tv-light-18);
   opacity: 1;
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
   outline: none;
 }
 
@@ -866,9 +855,7 @@
   background: var(--tv-light-18);
   opacity: 1;
   transform: scale(1.06);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
   outline: none;
 }
 
@@ -920,9 +907,7 @@
   background: var(--tv-light-18);
   opacity: 1;
   transform: scale(1.1);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
   outline: none;
 }
 
@@ -1115,9 +1100,7 @@
   background: var(--tv-light-18);
   opacity: 1;
   transform: scale(1.06);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
   outline: none;
 }
 
@@ -1126,9 +1109,7 @@
   background: var(--tv-light-18);
   opacity: 1;
   transform: scale(1.06);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
   outline: none;
 }
 
@@ -2009,8 +1990,6 @@
 .tv-dialog-action[data-focused='true'] {
   border-color: var(--tv-brand-from);
   background: var(--tv-light-18);
-  box-shadow:
-    0 0 28px rgb(255 77 141 / 45%),
-    0 0 44px rgb(255 154 61 / 30%);
+  box-shadow: none;
   outline: none;
 }
