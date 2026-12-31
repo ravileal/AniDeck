@@ -4979,7 +4979,7 @@
       "statements": 1
     },
     "apps/web/src/player/liveplay-player.d.ts": {
-      "lines": 100,
+      "lines": 105,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -7797,8 +7797,8 @@
       "statements": 0
     },
     "apps/web/src/tv/useTvPlayMount.ts": {
-      "lines": 159,
-      "functionLines": 62,
+      "lines": 161,
+      "functionLines": 64,
       "complexity": 9,
       "cognitive": 5,
       "depth": 1,
@@ -8627,8 +8627,8 @@
     "keyVersion": 2,
     "percentage": 0.248,
     "clones": 17,
-    "lines": 86334,
-    "tokens": 494868,
+    "lines": 86336,
+    "tokens": 494872,
     "blocks": [
       {
         "key": "019f9e6837ec0412",

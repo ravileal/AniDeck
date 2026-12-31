@@ -139,6 +139,8 @@ export function useTvPlayMount({
         // The TV asks for TV (T40 §2): no fullscreen button and no (x), and `onNext` is what makes
         // the "Próximo episódio" pill exist at all.
         tv: true,
+        // Opt into the player's state engine (0.6.35); the library defaults it off.
+        stateEngine: true,
         ...(next === null ? {} : { onNext }),
         onClose,
         onReport,

@@ -48,6 +48,11 @@ declare module '@ravileal/liveplay-player' {
      */
     tv?: boolean;
     /**
+     * Enables the isolated state engine inside the player (0.6.35). The library defaults it to
+     * `false` (legacy path); the host opts in explicitly.
+     */
+    stateEngine?: boolean;
+    /**
      * The bar's label. A string is kept verbatim (cleaned of release tags, then split on ` · ` when
      * it leads with an episode marker); `{episode, series}` is painted as the hierarchy it is. The
      * host's value is authoritative (0.4.0): the library no longer replaces it with the local file

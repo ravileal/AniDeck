@@ -241,6 +241,31 @@ describe('/play — mounting the library', () => {
     expect(document.querySelector('iframe')).toBeNull();
   });
 
+  it('opts the mounted player into the state engine', async () => {
+    // ANTES: no player was mounted yet and no mount record exists.
+    expect(playerMounts).toHaveLength(0);
+    expect(lastPlayerMount()).toBeNull();
+
+    const view = render(
+      <MemoryRouter initialEntries={[{ pathname: '/play', state: playState() }]}>
+        <Routes>
+          <Route path="/play" element={<TvPlayPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // DURANTE: the library receives `stateEngine: true` (the 0.6.35 opt-in) and only one handle.
+    const mount = await mounted();
+    expect(mount.options.stateEngine).toBe(true);
+    expect(mount.options.stateEngine).not.toBe(false);
+    expect(playerMounts).toHaveLength(1);
+
+    // DEPOIS: unmount destroys the handle that opted in; no second mount was left behind.
+    view.unmount();
+    expect(lastPlayerMount()?.destroyed).toBe(true);
+    expect(playerMounts).toHaveLength(1);
+  });
+
   it('mounts a library file as a local target, from the ref the api put in the deep link', async () => {
     const ref = Buffer.from('/animes/Tokyo Revengers/S04E06.mkv', 'utf8').toString('base64url');
     renderPlay(

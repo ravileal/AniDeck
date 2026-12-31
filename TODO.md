@@ -688,3 +688,11 @@ segundos de inatividade.
   - Prova: prints (workspace): `/home/ravi/projects/AniDeck/fullscreen-visible-desktop.png`, `/home/ravi/projects/AniDeck/fullscreen-idle-desktop.png`, `/home/ravi/projects/AniDeck/fullscreen-visible-mobile.png`, `/home/ravi/projects/AniDeck/fullscreen-idle-mobile.png`; web-design-guidelines carregada (acessibilidade/foco/motion/touch conferidos); reviewer read-only `ses_d481c80d9ffeBUJNQupR0BXEZ8` apontou overload 3-arg faltante (corrigido) e pendências de registro/gates (fechadas)
 - [done] Step 6: Atualizar docs/Result/spec/TODO, commits com paths explícitos, worktree limpa; sem push/deploy sem ok
   - Prova: spec 85 com Result; TODO/README/runbook atualizados; commit local com paths explícitos (ver hash abaixo); sem push/deploy sem ok
+
+# Task: enable liveplay-player state engine (0.6.35)
+
+- [x] Step 1: Vendor liveplay-player 0.6.35 and verify with check-vendored-player.mjs
+- [x] Step 2: Add `stateEngine?: boolean` to player typings and pass `stateEngine: true` in `useTvPlayMount`
+- [x] Step 3: Add test proving `mountPlayer` receives `stateEngine: true`
+- [x] Step 4: Run typecheck/test/gate validation (typecheck web and test web green: 1683 tests; gate PASS)
+- [x] Step 5: Commit explicit paths and write report
